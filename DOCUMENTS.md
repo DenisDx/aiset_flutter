@@ -11,7 +11,7 @@ statuses stay in their source documents.
 |---|---|---|
 | `AGENTS.md` | Universal agent workflow code, version 2.0.1 | Protected. Strictly read-only for every agent; corrections go to `AGENTS_.md` as proposals. **Git-ignored by user request — not versioned, so it does not travel with a clone** |
 | `SPEC.md` | Baseline project specification: the full normative requirement set for aiset-flutter, 37 numbered sections (1-36 plus 24a) including the acceptance matrix | **Protected, strictly read-only for every agent.** Consolidated by the user on 2026-11-10 from the draft and the overlay, and committed as `f7bb62b`. Agents never create, edit, rename or merge into it; corrections and later approved amendments are proposed in the `SPEC_.md` overlay |
-| `SPEC_.md` | Approved-amendment overlay per `AGENTS.md` | **Exists; five amendments recorded (37-41)**, created 2026-11-10 on the user's authorization after the previous overlay was consolidated. Numbering continues the baseline. Only approved or explicitly confirmed requirements go here; agents never merge it into `SPEC.md`. It additionally requests eight acceptance IDs that are absent from the protected `SPEC.md` table |
+| `SPEC_.md` | Approved-amendment overlay per `AGENTS.md` | **Exists; eight amendments recorded (37-46)**, created 2026-11-10 on the user's authorization after the previous overlay was consolidated. Numbering continues the baseline. Only approved or explicitly confirmed requirements go here; agents never merge it into `SPEC.md`. It additionally requests eight acceptance IDs that are absent from the protected `SPEC.md` table |
 | `AGENTS_.md` | Correction proposals for `AGENTS.md` | Not an active instruction. **Does not exist yet** |
 
 The Russian specification draft `local_aiset_flutter_specification.md` v1.2 was **deleted on 2026-11-10** by
@@ -25,8 +25,8 @@ No `local_AGENTS.md` or `local_SPEC.md` overrides exist; the unprefixed files ar
 | Path | Purpose | Restrictions |
 |---|---|---|
 | `README.md` | User-facing installation, configuration, startup, usage | **Does not exist yet.** Must show the zero-override connection path; implementation facts separated from roadmap |
-| `ARCHITECTURE.md` | File structure, logical component boundaries, data structures and flows | Describes the **target** architecture while nothing is implemented; each section carries a status marker and must be rewritten to actual state as stages land |
-| `TEST.md` | Test protocols, prerequisites, commands, scenarios, expected outcomes | **Does not exist yet.** Created when the first runnable tests appear; execution results go to memory, not appended here |
+| `ARCHITECTURE.md` | File structure, logical component boundaries, data structures and flows | **Refreshed 2026-11-13**: stage 1 and the stage-2 core are implemented with per-row status markers; UI/AI/live-remote/platform-matrix sections remain explicit target architecture. Keep rewriting as stages land |
+| `TEST.md` | Test protocols, prerequisites, run commands (all six packages incl. the aggregator), scenario index | **Exists (2026-11-13, tester slices A/B).** Owned by the **tester** agent per `AGENTS.md`; execution results go to shared memory, never appended here |
 | `commands.md` | Debugging, maintenance and service commands | **Does not exist yet.** Optional; must not duplicate installation and usage docs |
 | `DOCUMENTS.md` | This catalog | Update when a document's inventory, path, purpose or restrictions change — not merely because a proposal closes |
 | `docs/overview.md` | Human-readable description of how the system works — the readable counterpart of `SPEC.md` and `ARCHITECTURE.md`, linking to them for normative detail instead of restating it | **Planned** (`SPEC_.md` 39). Owned by the **documenter**; other agents report errors and gaps rather than rewriting |
@@ -90,7 +90,7 @@ they are disposable: the requirement that the project work without them is `SPEC
 |---|---|---|
 | `https://github.com/DenisDx/aiset` @ `d4adb45` | Python behavioral authority: modules, 436 library tests + 55 demo tests, service contract. Newest commit wins (`SPEC.md` 32) | **Read-only.** Anonymous HTTPS read works; the container has no push credentials. Its own `SPEC.md`, `SPEC.md` and `SPEC_service.md` describe the Python project, not this one, and are not governing documents here |
 | *(operator environment)* container runbook | Toolchain paths, Flutter Web and emulator startup, browser and search MCP, safety rules | Lives outside this repository and is named here without a path (`SPEC.md` 36). Applies to every project in that environment; it is not a project specification |
-| `/run/flutterdev/topology.json`, `fd-info` | Resolved non-secret runtime topology | Never guess addresses or ports; never print secret values |
+| *(operator environment)* runtime topology | Resolved non-secret runtime parameters (addresses, ports, tool paths) and the helper command that prints them | **Named here without any environment path or host name (`SPEC.md` 36).** Values are read from the environment at run time, never written into this repository; agents never guess addresses and never print secret values |
 
 ## Repository directories
 
@@ -101,6 +101,7 @@ the operator-only `local_tools/` directory listed further down.
 
 | Path | Purpose | Restrictions |
 |---|---|---|
+| `packages/aiset_functional/` | Dev-only cross-adapter functional suite (CAS integrity, capability honesty, durability ordering); test-only, `publish_to: none`, no `lib/` | **Implemented 2026-11-13.** Test files land here via sessions allowed to edit `packages/**` (see `TEST.md` §7 and the tester-permission matter) |
 | `tool/generate_corpus.dart` | Entry point that derives the compatibility corpus by executing the Python baseline | Project code, tracked. Takes the clone from `AISET_PYTHON_BASELINE` or `--baseline`; must contain no machine path. Any edit changes the recorded generator sha256, so the corpus must be regenerated |
 | `tool/corpus_cases.dart` | The case catalog the generator walks | Project code, tracked. Same sha256 rule as the generator |
 | `tool/python/corpus_driver.py` | Thin driver running the baseline over a JSON protocol | Project code, tracked. Runs with `PYTHONDONTWRITEBYTECODE=1` and no pytest cache so the reference clone stays pristine |

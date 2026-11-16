@@ -73,8 +73,10 @@ abstract final class DescriptorGrammar {
   static const Set<String> bindingKeys = {'tag', 'scope', 'settings'};
 
   /// Keys of the wrapper form of `description` and `title`
-  /// (`SPEC_.md` amendment 41).
-  static const Set<String> localizedTextKeys = {'default', 'text'};
+  /// (`SPEC_.md` amendments 41 and 46). `key` is the stable translation
+  /// key of the text; an unrecognized member stays an error, so a
+  /// misspelled `default` cannot silently disable the default-language rule.
+  static const Set<String> localizedTextKeys = {'default', 'text', 'key'};
 
   /// Node properties that build a composite value.
   static const Set<String> compositeKeys = {

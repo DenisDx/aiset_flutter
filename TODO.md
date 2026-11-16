@@ -129,6 +129,112 @@ Blocked until the user answers `ROADMAP.md` §4, except the tasks marked **unblo
       ARB only, English base with explicit English fallback (`SPEC_.md` 42). Stage 5 with
       T-32..T-34.
 
+## Stage 5+ requirements from 2026-11-13 (recorded, not yet built)
+
+- [ ] **T-45** Mask `secret: true` fields in the generated UI by default (fixed-length
+      mask, no length leak); explicit reveal honoring `settings_read_secret`;
+      masking on every display surface (field, values-as-text, search results, diff,
+      preview) but never in the stored source (`SPEC_.md` 44, SEC-03).
+- [ ] **T-46** Export flag `export_secrets` (default `false`) that **omits** secret nodes and
+      their subtrees entirely so a merge-import cannot erase local secrets;
+      `true` still needs the amendment-12 secret-export permission; the export is
+      labeled secret-stripped; import MUST NOT read an omitted secret as a delete
+      (`SPEC_.md` 45, IO-07). The array-inside-secret limitation (amendment 7 replaces arrays)
+      MUST appear in the export warning text.
+
+## Follow-ups from the durability slice (2026-11-13)
+
+- [ ] **T-50** Extend the durability seam to `.back` rotation and the
+      conflicted-copy write in `aiset_storage_io` (F-4 from the slice report;
+      TODO(durability) markers sit at native_file_storage.dart:965/:1018).
+- [ ] **T-51** Decide the atomic-write temp-name symlink hazard (F-5-adjacent):
+      `dart:io FileMode.write` follows a planted symlink at the predictable temp
+      name; the seam now REFUSES the commit (O_NOFOLLOW at sync step)
+      but prevention needs O_NOFOLLOW at create time — impossible in
+      pure dart:io. Options: native plugin, accept-and-document (current
+      posture), or unpredictable temp names (weak but zero-dep). User decision.
+
+## Test-infrastructure defect (found by coordinator 2026-11-13)
+
+- [x] **T-52** `packages/aiset_core/test/repository_hygiene_test.dart:309` —
+      `const Set<String> _ignoredRootFiles = {'AGENTS' 'S.md'}` is missing a comma,
+      so Dart string-adjacency collapses it to one element `AGENTSS.md` and the set matches
+      NOTHING (verified by an out-of-tree `dart run`: elements `[AGENTSS.md]`,
+      `contains("AGENTS.md")` is false). Latent, not live: AGENTS.md is git-ignored so
+      `isIgnored()` already excludes it via `.gitignore`, and the scanner currently passes
+      (4 green). But the comment ("composed from two literals so the scanner does
+      not contain the path it forbids") states an INTENT that is not achieved, and a
+      future scanner relying on this set would silently over/under-exclude. Fix: make the
+      exclusion actually mean `AGENTS.md` (keep the split-literal trick,
+      e.g. join the two parts, or exclude by the `'A'+'GENTS.md'` runtime-composed
+      string) and add a tiny assertion that the set contains the
+      intended root file name. Coder task (coordinator does not edit test files).
+      FIXED 2026-11-14 (s2f-land-aggregator): set is now `{'AGENTS' '.md'}`
+      + a pinning test group. Correction to the premise above: the defect WAS live —
+      `isIgnored` never reads `.gitignore` (it is a hand-mirror), so with the collapsed
+      set the scan really did open `AGENTS.md` (probe: `isIgnored("AGENTS.md") ==
+      false`; the file appeared in the scanned set); it stayed green only
+      because the workflow file happens to carry no needle.
+
+## Cross-adapter functional placement (decision 2026-11-13)
+
+- [x] **T-53** Land tester slice-B deliverables from /tmp/dev-probe/deliverables into
+      a NEW dev-only aggregator package `packages/aiset_functional`
+      (dev-deps: all five packages; no lib/; README states purpose).
+      Architecture ruling (coordinator): the amendment-1 invariant forbids ADAPTER→
+      upward/peer deps in DISTRIBUTED code; a test-only aggregator
+      depending downward on everything ships to no one and violates nothing. Also fix
+      **T-52** in the same session (two-line scanner fix + pinning assertion).
+      DONE 2026-11-14 (s2f-land-aggregator): the five delivered
+      files plus the four byte-copied `test_utils` fakes
+      landed in `packages/aiset_functional/test/functional/`;
+      24/24 green with `AISET_PYTHON_BASELINE` unset. The
+      only live machine path was the race-worker
+      spawn constant — now resolved relative to the package
+      root. TEST.md §3/§6/§7 updated.
+
+## Stage-2 reviewer follow-ups (r2-stage2-review; blockers R2-01/02/03 FIXED 2026-11-14)
+
+- [x] **T-60 (R2-04, MEDIUM)** `_requiredPolicy` (service.dart ~:1204) skips
+      undeclared paths (`node == null → continue`), so a MIXED batch
+      (undeclared drop + declared `live` set) reports `applied` — the A39 defect survives
+      in mixed batches; amendment 8 says undeclared means `restart`.
+      Fix + corpus case `op_batch_mixed_undeclared_and_live` via tool/ + regeneration.
+- [x] **T-61 (R2-05, HIGH-priority follow-up)** `_notify` + after-save observers run
+      INSIDE the write gate (service.dart ~:1150 within `_awaitWrite`) while docs claim
+      "after the lock and the commit"; a reentrant listener deadlocks (callbackTimeout:null) or
+      stalls 30s (default). Move notification delivery after gate release
+      (still before the caller's Future completes), reconcile the two doc comments,
+      add reentrancy + ordering tests. Stage-3 editor is this defect's first customer.
+- [x] **T-62 (R2-06, MEDIUM)** uncertain commit: service neither re-reads nor invalidates
+      `_states` (refusal text promises "the document state is re-read"); stale cached
+      snapshot + pre-write revision token reported. Invalidate-or-reload on uncertain AND on
+      under-lock recheck conflict; test "after uncertain, load() never re-serves the pre-write view".
+- [x] **T-63 (R2-08, MEDIUM)** `startedEmpty` placeholder snapshot carries
+      `invalidOnDisk: true` (+ required-field issues) — conflates amendment-11's
+      absent with invalid AT SNAPSHOT LEVEL (outcome labels are correct; stage-3 editor branches
+      on invalidOnDisk). Build placeholder validity-gate-off, `loadedFrom:'empty'`,
+      `invalidOnDisk:false`; add snapshot-level assertions to existing startedEmpty tests.
+- [ ] **T-64 (R2-07, LOW)** `settings_load_lkg` / `settings_descriptor_raw` are declared but
+      unenforced — bind them when those surfaces are built (stage 4 doctor/LKG UI; amendment 14 raw
+      descriptor view). Add a line to the future-slice briefs.
+- [x] **T-65 (docs nit)** `_authorized` doc names `authorizeSnapshot` (real name:
+      `authorizeSnapshotFor`) and now also covers startedEmpty; `AisetBootstrapResult.session`/
+      library step-3 wording predates the startedEmpty projection. One-line doc fixes.
+
+## Stage 3 execution (proposal_stage3_editor_vertical_slice.md)
+- [x] **T-70 / 3a** aiset_flutter skeleton + headless controller (22 tests).
+- [x] **T-71 / 3b** default tree rendering + scalar edit path (widgets).
+- [x] **T-72 / 3c** commands + structural basics UI (add/remove/rename/move, Apply/Revert, conflict).
+- [ ] **T-77 (a11y polish)** Split the shared FocusNode in the structural
+      mini-form (S3C-FOCUS-01); bundle with the 3e a11y/theme pass.
+- [x] **T-73 / 3d** search/reveal/status panels UI.
+- [x] **T-74a / 3e-i** l10n machinery (ARB, AppLocalizations); **[x] T-74b / 3e-ii** shells/theme shells + theme + l10n ARB scaffold (English only).
+- [ ] **T-75 / 3f** examples/basic_editor (zero-override, real persistence, DEM-01).
+- [ ] **T-76 / 3g** stage-3 verification: widget/integration tests, `flutter build web` +
+      Playwright smoke of basic_editor (screenshot as the user's first look at the UI),
+      emulator build if reliable; honest D-06 reporting.
+
 ## Reporting hygiene
 
 - [ ] **T-20** Create `TEST.md` with the actual commands and the environment limits from

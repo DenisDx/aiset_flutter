@@ -1,0 +1,33 @@
+{
+  // basic_editor seed settings.
+  //
+  // This file is a TRACKED ASSET: the running example never
+  // writes it. It is the seed the bootstrap copies into the runtime
+  // file ONCE, when the runtime file is confirmed absent
+  // (`SPEC.md` 24a / DEM-01). Edit it to change what a FIRST
+  // run starts with; the runtime file lives where the README says.
+
+  player: {
+    // the loudness knob
+    volume: 3,
+    muted: false,
+    speed: "normal",
+    subtitle_languages: ["en", "de"],
+  },
+
+  profile: {
+    // A placeholder: the effective value comes from the
+    // host-injected resolver layer (here the compile-time define
+    // AISET_DEMO_VAR), while this stored text is preserved verbatim.
+    name: "${AISET_DEMO_VAR:-anonymous}",
+    buildChannel: "beta",
+    installDirectory: "/opt/demo",
+  },
+
+  api: {
+    // A declared secret: hidden from principals without the
+    // secret-read permission, and the example's own editor shows
+    // the honest redacted row instead of the value.
+    token: "VkkLocalDemoToken9",
+  },
+}

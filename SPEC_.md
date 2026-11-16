@@ -5,8 +5,8 @@ process. An explicitly identified approved amendment takes precedence over the c
 provision; every unaffected baseline provision stays in force. Agents never merge this file into
 `SPEC.md` and never delete it as part of a merge.
 
-Status: **one amendment recorded.** Created 2026-11-10 on the user's authorization, after the previous
-overlay was consolidated into `SPEC.md` (commit `f7bb62b`).
+Status: **eight amendments recorded (37–46).** Created 2026-11-10 on the user's
+authorization, after the previous overlay was consolidated into `SPEC.md` (commit `f7bb62b`).
 
 ## 37. Repository neutrality toward other authors and their tools
 Affected: `SPEC.md` "Repository and packages", "Deliverables and documentation", "Test matrix".
@@ -225,6 +225,101 @@ Change:
   `zh-Hant` is a Traditional-Chinese script tag and MUST NOT be used as a stand-in for
   Cantonese. This closes the open language-tag question recorded in amendment 40 (D-10).
 Reference: `ROADMAP.md` D-10 resolved; handoff notes item F2; amendments 40, 41.
+
+## 44. Secret values are masked in the UI by default
+Affected: `SPEC.md` "Generated Flutter editor" (amendment 15) and "UI, themes and localization"
+(amendment 20); extends amendments 5, 9.
+Approval: user instruction 2026-11-13 — when the descriptor marks a node `secret: true`, the UI
+must show the value masked by default.
+State: confirmed requirement (not yet implemented)
+Change:
+- A field whose node has `secret: true` displays its stored value **masked by
+  default** (a fixed number of placeholder characters, not the value length, so the mask
+  does not leak length).
+- Reveal is an explicit user action, never the default, and MUST respect the
+  existing permissions: a principal without `settings_read_secret` MUST NOT be able to
+  reveal at all (SEC-01), not merely be prompted to.
+- Masking applies to every display surface of that value — the field, the values-as-text
+  view, search results, diffs and change previews — and never to the authoritative
+  stored source, which keeps the real bytes.
+- The mask is presentation only: editing a masked field still edits the real
+  value through the normal `edit_secret` path, and the mask MUST NOT change what is saved.
+
+## 45. Export omits secret fields entirely unless `export_secrets` is set
+Affected: `SPEC.md` "Save As, Export and Import" (amendment 12); qualifies amendment 12's
+"excludes them or replaces them per a confirmed scheme".
+Approval: user instruction 2026-11-13 — add an `export_secrets` flag, default `false`; when it
+is not `true`, `secret` fields are not exported at all — the field is **absent**, not redacted —
+so a later merge-import will not overwrite the user's local secrets. Arrays are replaced by
+merge, so a secret inside an array is still overwritten; this limitation is acknowledged,
+array-merge is a possible future revision.
+State: confirmed requirement (not yet implemented)
+Change:
+- Export (both the file form and the JSON form) takes a boolean `export_secrets`, **default
+  `false`**.
+- When `export_secrets` is `false`, a node with `secret: true` and its whole subtree are
+  **omitted from the exported document** — the key is absent, not replaced by a placeholder,
+  star string or null. This is precisely so that merging the exported file back later
+  does not overwrite or erase the user's local secret: under base-or-update merge an absent
+  key is not a write to that key.
+- When `export_secrets` is `true`, secret values are exported; this still requires the separate
+  secret-export permission of amendment 12 and never bypasses a remote source or secret
+  read ban.
+- Omission can make the exported document incomplete for the descriptor (a `required`
+  secret is now absent). The export MUST be labeled a **secret-stripped copy**, and import
+  of such a copy MUST NOT treat the absent secret as "delete my secret" — base-or-update
+  merge preserves the existing value; explicit whole-document replacement still warns, per
+  amendment 12.
+- Acknowledged limitation, recorded and not hidden: merge **replaces** arrays wholesale
+  (`SPEC.md` amendment 7: no element-wise or by-id array merge), so a secret stored
+  **inside an array** is overwritten by an import merge even under this
+  rule, because omission cannot express "keep my array item". Making arrays
+  merge (element-wise or by an id field) is a candidate future revision the user flagged
+  for reconsideration — see `ROADMAP.md` deferred directions. It is **not** part of this
+  requirement, and this limitation MUST be surfaced in the export UI
+  warning text rather than left implicit.
+Reference: acceptance IDs SEC-01, IO-02; new requested IDs **SEC-03** (secret masking) and
+**IO-07** (secret-omission export round-trip preserves the local secret).
+
+## 46. Stable translation key for localized descriptor text
+Affected: `SPEC.md` "Descriptor grammar" (amendment 5) and `SPEC_.md` 41 (two text forms);
+qualifies amendment 41's resolution order.
+Approval: user instruction 2026-11-13 — use a translation key (`description_key`, or just
+`key` inside the localized-text object, which is self-evident from context); compatibility is
+preserved: a plain string (not an object) means exactly a text string in the descriptor default
+language (English default), and a translation MAY be attached to it, but that is not the
+recommended path — the key is.
+State: confirmed requirement (not yet implemented)
+Change:
+- The localized-text wrapper (amendment 41) recognizes one additional optional member `key`:
+  a non-empty string identifying this text for translation lookup. The recognized member set
+  becomes `{ default, text, key }`; any other member stays an error (amendment 41 R9).
+- `key` identifies the **text**, not the node: two nodes MAY share one `key` deliberately (one
+  glossary entry, many fields), and moving a node in the tree MUST NOT orphan its
+  translations because the key does not embed the path.
+- Resolution order for user-facing descriptor text becomes: (1) if `key` is present, the host
+  translator's entry for `key` in the active locale; (2) the object's entry for the active locale
+  (amendment 43 tag matching and fallback); (3) if `key` is present, the translator's entry for
+  `key` in the descriptor default language; (4) the default-language entry (amendment 41
+  R3); (5) the plain string itself, unchanged (amendment 41 R2). A value produced at one step is
+  never fed to a later step.
+- Plain strings keep working exactly as before: a plain string IS the default-language text
+  (English when the descriptor declares no default) and a host translator MAY attach to that
+  literal text — supported for compatibility, **not recommended**; new descriptors SHOULD
+  carry `key`, and every descriptor this product generates or scaffolds
+  includes it.
+- The one residual weakness of the literal-text path is named rather than
+  hidden: editing a plain string orphans translations attached to the old text. That is why
+  `key` is the recommended path, not why the literal path is removed.
+- Legacy export (the copy for consumers that cannot read the Flutter extension, amendment 5) drops
+  `key` like other extension metadata; the exported default-language text remains a valid
+  plain-string `description`.
+- Compatibility window (the F1 pattern again): the current Python validator rejects `key`
+  inside the wrapper as an unknown member. Requested from the Python team as handoff item
+  **F3**; the user decided on 2026-11-13 that on grammar questions of this kind
+  Python follows the open standard adopted here, so the extension is expected to
+  converge on both sides.
+Reference: acceptance DSC-02, DSC-03, LOC-04; amendments 5, 41, 43; handoff notes F2/F3.
 
 ## Recording rules
 

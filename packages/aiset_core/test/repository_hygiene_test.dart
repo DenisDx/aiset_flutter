@@ -12,9 +12,13 @@ import 'fixtures_io.dart';
 /// Both scans walk the directory tree instead of asking git what is tracked,
 /// so they run in a checkout with no git at all. [isIgnored] mirrors
 /// `.gitignore` for the entries that can appear inside the scanned roots, and no
-/// ignored file is opened. It is also why the local endpoint address is never
-/// compared against a value read from `.env`: the check takes it from the process
-/// environment instead, so the check itself carries no local data.
+/// ignored file is opened. The mirror is a hand-written set of rules, not git
+/// itself: the root-only exclusion of the agent workflow file lives in
+/// [_ignoredRootFiles], and the "the root workflow file is excluded, a planted
+/// root file is not" test pins its composition after a missing comma once made
+/// the set match nothing (`TODO.md` T-52). It is also why the local endpoint
+/// address is never compared against a value read from `.env`: the check takes it
+/// from the process environment instead, so the check itself carries no local data.
 ///
 /// The two rules deliberately look at different content:
 ///
@@ -74,6 +78,57 @@ void main() {
       }
       expect(problems, isEmpty,
           reason: 'local-space data in tracked content:\n${problems.join('\n')}');
+    });
+  });
+
+  group('the root-file ignore mirror (T-52)', () {
+    test('the git-ignored workflow file at the root is not scanned', () {
+      // The live mechanism is the set itself: `isIgnored` never asks git, it
+      // hand-mirrors `.gitignore`. The previous entry composed to
+      // 'AGENTS' + 'S.md', a name no file has, so the
+      // ignored workflow file silently entered the scan - green, because
+      // that file happens to hold no needle, which is exactly how a dead
+      // exclusion hides. Pin the composition, the predicate and the scan.
+      final workflowName = 'AGENTS' '.md';
+      expect(_ignoredRootFiles, contains(workflowName),
+          reason: 'the set must hold the composed root workflow file name');
+      expect(isIgnored(workflowName), isTrue);
+      expect(isIgnored('packages/$workflowName'), isFalse,
+          reason: 'the rule is root-level only, like the ignore pattern');
+      final paths = [for (final file in scannedFiles(repo)) relativeTo(repo, file)];
+      expect(paths, isNot(contains(workflowName)),
+          reason: 'the scan must not open a path `.gitignore` keeps out');
+    });
+
+    test('a planted, non-ignored root .md with a machine path is scanned and '
+        'flagged', () {
+      // The companion proof: the exclusion above is by name, not a
+      // blanket "root prose is never scanned". A miniature repository
+      // in a scratch directory gets the same walk; its planted root `.md`
+      // carries a forbidden absolute path (composed so this file stays
+      // clean under its own scan), and a same-content ignored-name
+      // file shows the split.
+      final scratch = Directory.systemTemp.createTempSync('aiset_hygiene_planted');
+      addTearDown(() {
+        if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+      });
+      final machinePath = '/ho' 'me/dev/planted-secret.txt';
+      File(join(scratch.path, 'PLANTED.md')).writeAsStringSync('notes: $machinePath\n');
+      File(join(scratch.path, 'AGENTS' '.md')).writeAsStringSync('notes: $machinePath\n');
+
+      final scanned = [for (final file in scannedFiles(scratch)) relativeTo(scratch, file)];
+      expect(scanned, contains('PLANTED.md'));
+      expect(scanned, isNot(contains('AGENTS' '.md')));
+
+      final problems = <String>[];
+      for (final file in scannedFiles(scratch)) {
+        final text = scanText(file);
+        for (final (rule, pattern) in _leakRules) {
+          if (pattern.hasMatch(text)) problems.add('${relativeTo(scratch, file)}: $rule');
+        }
+      }
+      expect(problems, contains('PLANTED.md: machine-specific absolute path'),
+          reason: 'a non-ignored root .md must not escape the leak scan');
     });
   });
 
@@ -303,10 +358,13 @@ const Set<String> _ignoredDirectories = {
   '__pycache__',
 };
 
-/// Names ignored at the repository root only. The agent workflow code is
-/// composed from two literals so this scanner does not contain the
-/// path it forbids and can stay inside its own scan.
-const Set<String> _ignoredRootFiles = {'AGENTS' 'S.md'};
+/// Names ignored at the repository root only: the agent workflow code, which
+/// `.gitignore` keeps out of version control (TODO.md T-52). The name is
+/// composed at compile time from two adjacent string literals, so this scanner
+/// does not contain the literal it excludes and can stay inside its own scan
+/// (LIB-04); the "the root workflow file is excluded, a planted root file is
+/// not" test pins that the composition really yields the intended name.
+const Set<String> _ignoredRootFiles = {'AGENTS' '.md'};
 
 /// File names ignored at any depth.
 const Set<String> _ignoredNames = {

@@ -16,11 +16,17 @@
 /// The backup chain, the last-known-good read-back and
 /// conflicted-copy preservation are a separate, explicit surface
 /// (`AisetBackupChain`) rather than more methods on the port:
-/// the port's three-member contract is what the pipeline
+/// the port's read/CAS/create contract is what the pipeline
 /// calls, and `SPEC.md` amendment 11 keeps "load and loadLkg
 /// separate calls" for the bootstrap layer of slice 2E-c.
 library;
 
 export 'src/backup_chain.dart' show AisetBackupChain, AisetBackupEntry;
+export 'src/durability.dart'
+    show
+        AisetDurability,
+        AisetDurabilityMode,
+        AisetDurabilityResult,
+        AisetPosixFfiDurability;
 export 'src/native_file_storage.dart' show AisetNativeFileSettings, AisetNativeFileStorage;
 export 'src/storage_lock.dart' show AisetSidecarLock;

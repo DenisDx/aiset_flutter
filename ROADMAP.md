@@ -159,6 +159,11 @@ into D-04.
 - **Bounded regex engine or isolate-backed evaluation** to replace the upstream practice of forbidding
   lookarounds and backreferences outright.
 - **Virtualized huge-tree rendering** beyond the resource limits themselves.
+- **Element-wise / by-id array merge** instead of wholesale array replacement
+  (`SPEC.md` amendment 7). Surfaced by `SPEC_.md` 45: while arrays are replaced, a
+  secret stored **inside an array** is overwritten by a merge-import even with
+  `export_secrets=false`. Flagged by the user for reconsideration; a tier-1 merge-semantics
+  change needs the Python side to move with us.
 - **Schema migration pipeline** as a first-class trusted API with its own fixtures; the draft requires the
   contract but no real migration exists yet.
 - **Descriptor and extension grammar reference** in `docs/`, generated from the compiler rather than

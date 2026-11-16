@@ -1,0 +1,90 @@
+{
+  descriptor_version: "1.0",
+  project: "basic-editor-demo",
+  config_version: "1",
+  root: {
+    type: "object",
+    title: "Settings",
+    children: {
+      player: {
+        type: "object",
+        title: "Player",
+        description: "Playback",
+        children: {
+          volume: {
+            type: "int",
+            default: 5,
+            minimum: 0,
+            maximum: 10,
+            apply: "live",
+            title: "Volume",
+            description: "Playback volume",
+          },
+          muted: {
+            type: "bool",
+            default: false,
+            apply: "live",
+            title: "Muted",
+            description: "Mute the audio output",
+          },
+          speed: {
+            type: "string",
+            enum: ["slow", "normal", "fast"],
+            default: "normal",
+            apply: "live",
+            title: "Speed",
+            description: "Which playback speed to use",
+          },
+          subtitle_languages: {
+            type: "array",
+            title: "Subtitle languages",
+            description: "Preferred subtitle languages, most preferred first",
+            children: { type: "string" },
+          },
+        },
+      },
+      profile: {
+        type: "object",
+        title: "Profile",
+        children: {
+          name: {
+            type: "string",
+            title: "Display name",
+            description:
+              "May hold a ${VAR} placeholder that the host resolves",
+            env: { allowed: true },
+          },
+          buildChannel: {
+            type: "string",
+            const: "beta",
+            title: "Build channel",
+            description: "Fixed by the installed package",
+          },
+          installDirectory: {
+            type: "string",
+            read_only: true,
+            title: "Install directory",
+            description: "Chosen at install time",
+          },
+        },
+      },
+      api: {
+        type: "object",
+        title: "API",
+        children: {
+          token: {
+            type: "string",
+            secret: true,
+            title: "API token",
+            description: "Secret; hidden without the secret-read permission",
+          },
+          endpoint: {
+            type: "string",
+            default: "https://example.invalid/api",
+            title: "Endpoint",
+          },
+        },
+      },
+    },
+  },
+}

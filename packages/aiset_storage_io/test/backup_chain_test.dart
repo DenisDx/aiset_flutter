@@ -9,7 +9,7 @@ import 'test_utils/helpers.dart';
 /// The `.back` chain of `SPEC.md` amendment 11: rotation at the
 /// default depth of five, once per editing session, the baseline
 /// naming discipline, the newest-valid backup rule, rollback,
-/// retention, and the PENDING-A42 divergences — each pinned against
+/// retention, and the A42–A44 divergences — each pinned against
 /// facts verified by executing the reference clone during slice 2E-a
 /// (commands and outputs in the slice report; nothing here invokes
 /// Python).
@@ -178,7 +178,7 @@ void main() {
       );
     });
 
-    test('a slot with undecodable bytes is skipped (PENDING-A42c divergence)', () async {
+    test('a slot with undecodable bytes is skipped (A44 divergence)', () async {
       // The baseline's `_newest_valid_backup` decodes every slot,
       // so ONE slot of invalid UTF-8 crashes the whole LKG read with
       // `UnicodeDecodeError`. Here that slot simply is not valid
@@ -310,7 +310,7 @@ void main() {
       // The flow the bootstrap of slice 2E-c runs when the on-disk
       // revision fails to load: the baseline's invalid-reread
       // restore, verified by execution — including its
-      // PENDING-A42b defect: `write_unchecked(last_validated)`
+      // A43 defect: `write_unchecked(last_validated)`
       // runs the ORDINARY rotation, so the corrupt current bytes
       // land in `.back` (byte-identical to the conflicted copy) and
       // the LKG slot can hold garbage. This adapter preserves
@@ -334,7 +334,7 @@ void main() {
       expect(conflicted, hasLength(1));
       expect(File('${dir.path}/${conflicted.single}').readAsStringSync(), '{ a: <<garbage');
       expect(File('${dir.path}/cfg.json5.back').existsSync(), isFalse,
-          reason: 'PENDING-A42b: corrupt bytes must not become the session backup');
+          reason: 'A43: corrupt bytes must not become the session backup');
     });
 
     test('a restore over a revision that moved is refused', () async {

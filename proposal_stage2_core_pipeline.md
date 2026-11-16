@@ -44,7 +44,7 @@ Each slice is a separate sequential delegation: one writer at a time, one model,
       revisions plus internal layer revisions; authorize → revisions → candidate → resolve → validate →
       preserve → probe → recheck → commit → apply → audit; dry-run and failure leave the source
       byte-identical; subscriptions and callbacks with timeout and ordering.
-- [ ] **2E** Storage port, adapters and bootstrap: capability model that reports what an adapter
+- [ ] **2E** (sub-stepped 2026-11-13: 2E-a native done; 2E-b web package; 2E-b2 app_storage + FFI-fsync + amendment-46/43 grammar; 2E-c remote profiles + host bridge + bootstrap + `createIfAbsent` on the port — user ratified A/B/C decisions this date): capability model that reports what an adapter
       cannot do; `native_file` with lock, atomic replace, backup chain and LKG;
       `app_storage`; `web_local_storage` and `web_indexed_db` with their real, different
       guarantees; the two remote profiles; the host bridge; bootstrap source selection before the main
@@ -428,3 +428,122 @@ write, not in isolation. Stage 3 (the vertical slice with a real editor) is bloc
   not filled under the union; scalar union with stored value), each expected produced by
   executing the baseline. The pin lands with the first 2E session so a later refactor
   cannot drift from the decision unnoticed.
+- 2026-11-13 **Slice plan for the rest of 2E (user: keep moving, control
+  continuation):**
+  1. **2E-b** — `packages/aiset_storage_web`: `web_local_storage` +
+     `web_indexed_db` adapters against a thin backend interface, fakes for VM tests,
+     real bindings behind conditional imports; honest capabilities per SPEC.md 10/11
+     (no cross-tab promises localStorage cannot keep; IndexedDB CAS claims only if
+     the transaction discipline is proven in tests).
+  2. **2E-b2** — port `createIfAbsent` amendment (decision A; both web adapters +
+     storage_io already have adapter-level versions awaiting it — see 2E-b report
+     "what 2E-c must know"), then `packages/aiset_storage_app` (Flutter + secure-storage plugin, platform-channel
+     tests), FFI `fsync` durability for aiset_storage_io (decision B), and
+     the amendment 46 (`key`) + amendment 43 (tag grammar) descriptor-layer work (authored
+     tests; corpus untouched during the compatibility window).
+  3. **2E-c** — remote profiles (`aiset_service`, `document_api`) [DONE 2E-c1,
+     see entry below], host bridge, bootstrap source selection (STO-06),
+     `createIfAbsent` wiring [2E-c2, in progress].
+  4. Stage 2 exit: full re-run by the coordinator, then **tester** deep functional pass over
+     the whole core, then **reviewer** on storage/CAS/SEC semantics. No stage-3
+     start until all three agree.
+- 2026-11-13 **2E-b2 landed and coordinator-verified** in two micro-sessions
+  (the decomposition itself was the fix for the four empty-result deaths):
+  (i) PORT `createIfAbsent(String sourceText)` on `AisetStorage` + new
+  `AisetCommitStatus.alreadyExists` (decision A); memory store + io (same sidecar
+  lock, `race-create` two-process test) + both web adapters now satisfy it;
+  3 existing web assertions flipped revisionConflict→alreadyExists (strictly more precise, listed).
+  (ii) `SPEC_.md` 46 (`key` member, 5-step resolution matrix, compatibility-flavored
+  translator signature) and 43 (primary 2–3/5–8 letters, RFC-4647 truncation, `yue`≠`zh-Hant`)
+  with 45 new authored tests; corpus/fixtures untouched; descriptorRevision verified still source-bytes.
+  Counts after: core **1460**, storage_io **75**, storage_web **73**;
+  analyze clean everywhere; one legit skip without the clone; clone pristine.
+  NOTE: the second report misnamed the clone directory (a stale probe dir); the
+  REAL clone was verified clean by the coordinator directly.
+- 2026-11-13 **2E-b landed and coordinator-verified**: `packages/aiset_storage_web`
+  — web_local_storage (honest `conditionalWrite:false / crossContextConcurrency:false`, single-writer
+  opt-in via pipeline gate) and web_indexed_db (real single-transaction CAS, both claims true,
+  anti-inflation tests fail if flags are ever inflated). Verification: package analyze clean,
+  70 tests passed, `dart compile js` proof of the real package:web binding layer
+  (14,005,769 input bytes), core 1403 / storage_io 67 unchanged, hygiene green, clone pristine.
+  Carried lessons recorded in memory (conditional-export form for
+  js_interop bindings; never use utf8 encode/decode round-trip as BOM validity check).
+- 2026-11-13 **2E-c1 landed and coordinator-verified**: `packages/aiset_remote` (24 files;
+  109 tests; analyze clean; pure fake-transport VM tests; dart2js compiles the
+  stub leaf). Both profiles on the 4-member port; envelope codec enumerates all
+  18 stable codes with the baseline status table; every fake behavior
+  file:line-cited to the baseline (citations spot-checked by the coordinator).
+  **Decisive finding (A45, filed in the live notes after the coordinator re-verified
+  it from httpd.py/service.py/store.py):** create-if-absent is NOT expressible over the
+  `aiset_service` HTTP API — no create route exists, `expected_revision=null` means
+  REVISION_REQUIRED (428), and absent-vs-unreadable both surface as
+  `500 STORAGE_ERROR`, so an honest bootstrap cannot seed safely on that profile.
+  The service profile therefore reports `createIfAbsent` as `UNSUPPORTED_CAPABILITY`
+  (never emulated), and bootstrap must route first-run creation through the operator
+  (out of band) or the document_api profile (`If-None-Match: *` — atomic,
+  implemented, tested).
+  **One secondary coder observation was DISPROVED and not filed:**
+  the claimed "foreign disk write caught under-lock with 500 not 409" is
+  wrong — service.apply_operations raises RevisionConflict (409) from its own
+  under-lock disk re-compare; the 500 belongs to `store.write()`, which the service does
+  not use. A reminder that the no-guessing rule binds the reviewers
+  of reports too.
+- 2026-11-13 **2E-c2 landed and coordinator-verified** (split: a code session died
+  with lib complete but ZERO tests; a follow-up test micro-session finished it and
+  caught three real lib bugs). Delivered: `packages/aiset_storage_host`
+  (`AisetHostStorage` sealed read/commit/create outcomes; bridge maps host tokens
+  opaquely, never re-labels a capability, never computes a revision) and
+  `packages/aiset_core/lib/src/bootstrap/**` (`AisetBootstrap.run()`: parameters
+  decided before any storage call (STO-06), seed only on CONFIRMED absence
+  (STO-05), A45 first-run create blocked honestly → `firstRunBlocked` + out-of-band
+  guidance, LKG consulted only when the adapter declares it).
+  114 new tests (50 host + 64 bootstrap). **Bugs the tests exposed and
+  the session fixed** (each with a revert-and-fail negative check):
+  F1 host `invalid` read lost the invalid-on-source marker → corrupt host docs misread as
+  unavailable, making the LKG seam unreachable via host mode;
+  F2 host create-uncertain mapped to `rejected`, which asserts 'nothing written'
+  and invites exactly the blind create-repeat amendment 8 forbids;
+  F3 bootstrap step 1 caught only `DescriptorException`, so a non-parseable
+  descriptor escaped `run()` as a raw throw instead of the documented `invalidParameters`.
+  Counts after: core **1524** (1523 + 1 skip w/o clone), host **50**, io 75, web 73, remote 109.
+- 2026-11-13 **Stage-2 functional gate (tester slices A/B, coordinator-verified).**
+  Slice A: `packages/aiset_core/test/functional/` (25 tests; hermetic, pass without
+  `AISET_PYTHON_BASELINE`) + `TEST.md` skeleton. It discovered a NEW baseline defect:
+  `apply_add('/list/-')` on an inline array ending in a trailing comma emits `[1, 2,, 3]`
+  which fails to re-parse — reproduced by the coordinator on both
+  engines and filed as **A46**; our engine produces `[1, 2, 3,]` (pinned as a correction with
+  baseline bytes kept as evidence, `SPEC_.md` 38).
+  Slice B authored the cross-adapter suite but hit two real blockers and handled them
+  honestly (tests validated green in a faithful out-of-repo harness; TEST.md marked
+  PENDING, not falsely Covered): **B1** no single package can import all five
+  adapters (dependency direction), and **B2** the tester agent's edit permissions do not
+  reach `packages/**`. Coordinator rulings: (a) new **dev-only aggregator package
+  `packages/aiset_functional`** (no lib/, `publish_to: none`, dev-deps on all five) —
+  production packages keep depending only on core; (b) the B1/B2 placement work was executed by a
+  coder session. Landing also fixed the latent hygiene-scanner defect **T-52**
+  (`{'AGENTS' 'S.md'}` collapsed to one element; `isIgnored` never reads `.gitignore`, so the
+  scan was silently OPENING the ignored root workflow file — now excluded and
+  pinned by two new tests).
+  Counts after the landing (coordinator re-ran every suite myself, baseline unset where required):
+  core **1550** (+1 skip), io **92**, web **73**, host **50**, remote **109**,
+  functional aggregator **24**, all analyze-clean; Python clone pristine; corpus still
+  1100 with fresh generation byte-identical to committed.
+- 2026-11-14 **Reviewer pass (r2-stage2-review) + SEC-01 blocker closure.**
+  Review verdict NO-GO on two HIGH SEC-01 surfaces; both independently
+  reproduced by the coordinator on probes before dispatching fixes:
+  R2-01 `confirmApplied` returned full snapshots (incl. `sourceText`) to ANY principal
+  (even `Principal('zero', {})`); R2-02 a scalar `secret:true` ROOT descriptor leaked
+  via load/reread while get/candidate correctly refused; plus same-class
+  R2-03 (bootstrap LKG snapshot) and newly-found R2-03b (startedEmpty placeholder).
+  All four CLOSED through ONE gate: `_governingNode` now backs `_authorized`,
+  the candidate projection AND the bootstrap seam (`authorizeSnapshotFor`,
+  package-internal top-level — do not "tidy" into a method). Structural prevention landed as
+  the 120-cell surface matrix (15 surfaces × 4 fixtures × 2 unauthorized principals;
+  throws on unmapped result types; anti-vacuity guards).
+  Counts after: core **1583+1skip / 1584**, functional 92, io 92 / web 73 / host 50 / remote 109,
+  analyze clean ×6, clone pristine. Reviewer's non-blocking follow-ups are now
+  TODO **T-60..T-65** (mixed-batch policy A39-survivor R2-04; notifications-inside-gate
+  R2-05 with reentrancy deadlock evidence; uncertain-commit stale cache R2-06;
+  startedEmpty invalidOnDisk flag R2-08; unenforced LKG/raw-descriptor permissions R2-07;
+  doc nits R2-65→T-65). Reviewer re-verification handles: /tmp/dev-probe/r2 probes p1-p21
+  + 3 mutation checks (MUT-1..3) documented in the review report.

@@ -98,8 +98,11 @@ __pycache__/
 venv/
 .mypy_cache/
 .ruff_cache/
-# Local copies of the upstream reference clone or source export, if placed inside this tree.
-/aiset-python/
+# Local copies of the upstream reference clone or a source export, if placed inside this tree.
+# The pattern is spelled generically: the clone's real location on a given
+# machine is environment data and stays out of tracked files (`SPEC.md` 36).
+/aiset*python*/
+/aiset*python*
 /aiset_sources*
 
 # --- Secrets and credentials: never commit ---

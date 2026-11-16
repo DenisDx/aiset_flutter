@@ -10,7 +10,7 @@
 /// newest-valid-backup rule, and the "a read failure is never an
 /// absent document" separation — and diverges where the baseline is
 /// wrong, per `SPEC_.md` amendment 38. Each divergence carries a
-/// `PENDING-A42…` comment at the code; the tests pin the
+/// `A42–A44` comment at the code; the tests pin the
 /// executed-baseline facts they replace (the notes-file numbering
 /// continues after A41; the coordinator re-verifies and files the
 /// entries).
@@ -23,6 +23,10 @@
 ///   loser is refused, and the file never interleaves —
 ///   `test/two_process_cas_test.dart` proves it, and that proof is
 ///   what makes `conditionalWrite: true` honest.
+/// * [createIfAbsent] takes the same lock around its
+///   exists-check and its create, so two processes launching for
+///   the first time also race honestly: one creates and the
+///   other reports the existing revision.
 /// * Within one PROCESS, `dart:io`'s POSIX record locks do not exclude
 ///   two opens of the sidecar, and closing any duplicate descriptor
 ///   drops the process's locks — both verified by executed probes. The
@@ -40,6 +44,7 @@ import 'dart:typed_data';
 import 'package:aiset_core/aiset_core.dart';
 
 import 'backup_chain.dart';
+import 'durability.dart';
 import 'storage_lock.dart';
 
 part 'io_bytes.dart';
@@ -52,7 +57,9 @@ part 'io_bytes.dart';
 /// depth 5, conflicted retention 5, a 5 s lock timeout, three write
 /// attempts.
 final class AisetNativeFileSettings {
-  /// Creates a parameter set; every field has the baseline default.
+  /// Creates a parameter set; every field has its default, which for
+  /// the policy values is the baseline's executed `Settings` value
+  /// and for [durability] the platform's best available sync.
   const AisetNativeFileSettings({
     this.backupDepth = 5,
     this.conflictedRetention = 5,
@@ -60,6 +67,7 @@ final class AisetNativeFileSettings {
     this.writeAttempts = 3,
     this.symlinksAllowed = true,
     this.limits = Limits.defaultProfile,
+    this.durability,
   });
 
   /// How many `.back` slots the chain keeps; 0 disables rotation and
@@ -93,6 +101,19 @@ final class AisetNativeFileSettings {
   /// amendment 26: the storage adapters enforce it, not the value
   /// walk).
   final Limits limits;
+
+  /// The durability seam: what makes a committed write durable in
+  /// storage after `dart:io` flushed its buffer. `null` means the
+  /// shipped [AisetPosixFfiDurability] (real `fsync` on
+  /// POSIX, a reported `flush_only` elsewhere).
+  ///
+  /// Injectable so a test can assert the durability ORDER of the
+  /// commit — write, flush, sync file, rename, sync
+  /// directory — without simulating a power loss; see
+  /// `test/durability_seam_test.dart`. The seam is consulted
+  /// per commit and never mutates the document, so a host may share
+  /// one instance across adapters.
+  final AisetDurability? durability;
 }
 
 /// The native-file adapter: the [AisetStorage] port plus the optional
@@ -114,6 +135,7 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
     AisetNativeFileSettings settings = const AisetNativeFileSettings(),
     this.onAudit,
   })  : settings = settings,
+        _durability = settings.durability ?? AisetDurability.defaultInstance,
         lock = AisetSidecarLock('$documentPath.lock', timeout: settings.lockTimeout) {
     if (documentPath.isEmpty) {
       throw AisetFailure(AisetErrorCode.badRequest, 'The document path is empty');
@@ -137,6 +159,11 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
   /// can hold the same lock from the outside; ordinary hosts
   /// never touch it.
   final AisetSidecarLock lock;
+
+  /// The seam this adapter uses for its durability steps — the
+  /// injected one or the platform default, resolved once so the write path
+  /// never re-decides.
+  final AisetDurability _durability;
 
   /// Whether the next committed user edit still has to rotate the
   /// current bytes into the chain. Re-armed by
@@ -190,10 +217,34 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
       // The file stores whatever it is given; the library validates
       // locally, and that is not server-side protection.
       validationAuthority: ValidationAuthority.none,
-      note: 'native_file: cross-process CAS under a sidecar lock; isolates '
+      note:
+          'native_file: cross-process CAS under a sidecar lock; isolates '
           'of one process must share one adapter per document; no change '
-          'notifications, external edits are adopted by reread',
+          'notifications, external edits are adopted by reread; '
+          '${_durabilityNote()}',
     );
+  }
+
+  /// The durability sentence of the capability note: what a commit
+  /// actually guarantees about storage, so the
+  /// limitation is stated and never imitated by silence
+  /// (`SPEC.md` amendment 11).
+  String _durabilityNote() {
+    final dirPart = AisetDurability.directorySyncSupported
+        ? ' and best-effort fsync of the parent directory after it'
+        : '; the parent directory cannot be synced on this platform, so the '
+            'rename itself stays best effort';
+    final text = switch (_durability.guaranteedMode) {
+      AisetDurabilityMode.fsynced =>
+        'fsync of the candidate before the rename$dirPart',
+      AisetDurabilityMode.flushOnly =>
+        'buffer flush only, the durability seam provides no device sync, so '
+            'a power loss can drop a committed rename',
+      AisetDurabilityMode.failed =>
+        'NONE: the durability seam can never sync, so every '
+            'commit is refused',
+    };
+    return 'durability: $text';
   }
 
   @override
@@ -253,6 +304,67 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
     return lock.hold(() => _casLocked(expectedRevision: expectedRevision, bytes: bytes));
   }
 
+  /// Stores [sourceText] as the document's initial text only if the file
+  /// is absent (`SPEC.md` amendment 11: create-if-absent so two
+  /// launches do not overwrite each other).
+  ///
+  /// The exists-check and the create run under the SAME sidecar lock
+  /// the CAS path takes, so a create is atomic against a
+  /// concurrent create from another PROCESS: whichever acquires the
+  /// lock first writes the file, the other reads it back and
+  /// answers [AisetCommitStatus.alreadyExists] with the EXISTING
+  /// revision. Neither clobbers the other and the two converge on the
+  /// winner's bytes — the guarantee `test/compare_and_swap_test.dart`
+  /// proves out of process.
+  ///
+  /// An initial create rotates NO backup slot: there are no
+  /// session-start bytes to preserve, and the rotation stays armed so
+  /// this session's first real edit still gets its
+  /// chain entry (`SPEC.md` amendment 11: one backup per
+  /// editing session, not one per create).
+  ///
+  /// Other outcomes: an over-limit candidate is
+  /// [AisetCommitStatus.rejected] before the lock or the file is
+  /// touched (a refused candidate must not damage anything),
+  /// a replace the OS cannot prove failed is
+  /// [AisetCommitStatus.uncertain], and a file that exists but
+  /// cannot be read is a thrown `STORAGE_ERROR` — a read failure is
+  /// never absence, so an unavailable document is never seeded
+  /// over (amendment 11, STO-05). A document holding a
+  /// directory is refused the same way the CAS path refuses it.
+  @override
+  Future<AisetCommitResult> createIfAbsent(String sourceText) async {
+    final bytes = _encodeText(sourceText);
+    if (bytes.length > settings.limits.maxFileSize) {
+      return AisetCommitResult(
+        AisetCommitStatus.rejected,
+        detail:
+            'the initial text exceeds the ${settings.limits.maxFileSize}-byte limit',
+      );
+    }
+    return lock.hold(() => _createIfAbsentLocked(bytes: bytes));
+  }
+
+  /// The critical section of [createIfAbsent]: re-read, then create.
+  /// One lock acquisition covers the check and the replace, which is
+  /// exactly what makes the create atomic against a concurrent create —
+  /// the same ordering rule the CAS critical section follows.
+  Future<AisetCommitResult> _createIfAbsentLocked({
+    required Uint8List bytes,
+  }) async {
+    final current = await _readCurrentBytes(); // absent reads as null
+    if (current != null) {
+      // The loser of the race converges: it reports the revision
+      // the winner committed instead of writing its own bytes.
+      return AisetCommitResult(
+        AisetCommitStatus.alreadyExists,
+        revision: sourceRevisionOfBytes(current),
+        detail: 'a document is already stored; a create never overwrites it',
+      );
+    }
+    return _atomicReplace(bytes);
+  }
+
   /// The critical section: re-read, compare, rotate, replace. One
   /// lock acquisition covers the whole read-modify-write, so a
   /// concurrent process can neither interleave a replace nor be
@@ -268,8 +380,8 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
       // `revisionConflict`, nothing written. The initial create is
       // NOT smuggled through CAS: `SPEC.md` amendment 11 demands
       // create-if-absent so two launches cannot overwrite each other,
-      // and that transition belongs to the 2E-c bootstrap command
-      // under this same lock. (The memory store creates blindly
+      // and that transition is the port's own [createIfAbsent],
+      // taken under this same lock. (The memory store creates blindly
       // on an absent revision because it is a test double;
       // a durable adapter may not.) The baseline's
       // `write(expected_revision: None)` blind overwrite has no port
@@ -306,21 +418,37 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
     // The byte order mark rides with the bytes: [bytes] came from
     // `utf8.encode(sourceText)`, whose first character is the mark
     // whenever the file had one, so no separate preservation flag
-    // exists to get wrong. PENDING-A42a: the baseline tests
+    // exists to get wrong. A42: the baseline tests
     // `current_text.startswith(BOM)` on its ALREADY-BOM-STRIPPED
     // decoded text — always false — and silently drops the
     // mark on the first save (verified by execution).
     return _atomicReplace(bytes);
   }
 
-  /// The temp-file-plus-rename replace of `store.py:_atomic_write`,
-  /// under the caller-held lock: hidden `.name.pid.attempt.tmp` in
-  /// the SAME directory, write, flush, rename. A failure whose OS
+  /// The temp-file-plus-rename replace, under the caller-held lock: hidden
+  /// `.name.pid.attempt.tmp` in the SAME directory, write, flush,
+  /// `fsync`, rename, best-effort directory `fsync`. A failure whose OS
   /// error proves the target was never touched answers
   /// [AisetCommitStatus.rejected]; anything else that survives
   /// [AisetNativeFileSettings.writeAttempts] attempts answers
   /// [AisetCommitStatus.uncertain] — the caller re-reads the state
   /// instead of repeating the write blindly (`SPEC.md` amendment 8).
+  ///
+  /// The durability ordering is the amendment-11 half of the promise and
+  /// comes from [AisetDurability] (see `durability.dart`): the candidate
+  /// bytes are on the storage device BEFORE the rename can make them the
+  /// document, and the directory entry that records the rename is then
+  /// synced best-effort. A refused file sync is a
+  /// [AisetCommitStatus.rejected] with the temp removed: the target was never
+  /// renamed onto, which is exactly what "nothing was written"
+  /// means here.
+  ///
+  /// The directory sync is strictly AFTER the rename and can never turn a
+  /// committed write into a failed one: at that point the bytes ARE the
+  /// document, so reporting otherwise would be the silent
+  /// half-state the amendment forbids — in the
+  /// opposite direction. Its failures are swallowed by design and recorded
+  /// on the audit sink as `durability_degraded`.
   ///
   /// A target occupied by a DIRECTORY is refused: the
   /// read inside the critical section fails with EISDIR and throws
@@ -337,17 +465,61 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
     var detail = '';
     var refused = false;
     for (var attempt = 1; attempt <= attempts; attempt++) {
-      final temp = File(_tempName(target, attempt));
+      // Non-null from the moment the temp name is claimed until
+      // the rename succeeds, so the `finally` cleanup can never
+      // delete a committed document and never leaves a
+      // rejected candidate behind.
+      File? pending;
       try {
+        final temp = File(_tempName(target, attempt));
+        pending = temp;
         await target.parent.create(recursive: true);
         final raf = await temp.open(mode: FileMode.write);
         try {
           await raf.writeFrom(bytes);
-          await _flushToOs(raf);
+          // Out of the user-space buffer, into the OS. This is NOT
+          // durability and is not presented as such: the
+          // storage-level sync below is what amendment 11 asks for.
+          await raf.flush();
         } finally {
           await raf.close();
         }
+        final fileSync = _runStep(
+          'syncFile',
+          () => _durability.syncFile(temp.path),
+        );
+        if (fileSync.mode == AisetDurabilityMode.failed) {
+          // The candidate is not provably on the storage device and
+          // has NOT been renamed onto: the target still holds the
+          // previous bytes, so this is a refusal the adapter can
+          // prove, not an uncertainty. Committing here would
+          // sell the caller a durability promise the seam just
+          // refused to make.
+          refused = true;
+          detail =
+              'the candidate bytes were not synchronized to storage'
+              '${fileSync.detail == null ? '' : ': ${fileSync.detail}'}';
+          break;
+        }
         await temp.rename(target.path);
+        // Past this line the write IS committed; nothing below
+        // may report it as failed.
+        pending = null;
+        // AFTER the rename, because what it makes durable is the
+        // directory entry the rename just created. Best effort:
+        // a refusal here says the rename may not survive a
+        // power loss, never that the write did not happen.
+        final dirSync = _runStep(
+          'syncDirectory',
+          () => _durability.syncDirectory(target.parent.path),
+        );
+        if (dirSync.mode != AisetDurabilityMode.fsynced) {
+          onAudit?.call('durability_degraded', {
+            'step': 'syncDirectory',
+            'mode': dirSync.mode.label,
+            'detail': dirSync.detail,
+          });
+        }
         return AisetCommitResult(
           AisetCommitStatus.committed,
           revision: sourceRevisionOfBytes(bytes),
@@ -355,26 +527,52 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
       } on FileSystemException catch (error) {
         detail = error.osError?.message ?? error.message;
         refused = _refusedWriteErrors.contains(error.osError?.errorCode ?? 0);
-        try {
-          if (await temp.exists()) await temp.delete();
-        } on FileSystemException {
-          // Best-effort cleanup; the failure below is the report.
+      } finally {
+        final stale = pending;
+        if (stale != null) {
+          try {
+            if (await stale.exists()) await stale.delete();
+          } on FileSystemException {
+            // Best-effort cleanup; the failure below is the report.
+          }
         }
-        if (refused) {
-          // The platform proved the target was never touched;
-          // retrying cannot help and would only re-attempt a
-          // write the policy or capacity refuses. Stop now.
-          break;
-        }
-        if (attempt < attempts) {
-          onAudit?.call('write_retry', {'attempt': attempt, 'detail': detail});
-          await Future<void>.delayed(Duration(milliseconds: 50 * attempt));
-        }
+      }
+      if (refused) {
+        // The platform proved the target was never touched;
+        // retrying cannot help and would only re-attempt a
+        // write the policy or capacity refuses. Stop now.
+        break;
+      }
+      if (attempt < attempts) {
+        onAudit?.call('write_retry', {'attempt': attempt, 'detail': detail});
+        await Future<void>.delayed(Duration(milliseconds: 50 * attempt));
       }
     }
     return refused
         ? AisetCommitResult(AisetCommitStatus.rejected, detail: detail)
         : AisetCommitResult(AisetCommitStatus.uncertain, detail: detail);
+  }
+
+  /// Runs one seam step, converting a throwing seam into a
+  /// [AisetDurabilityMode.failed] result instead of letting a host
+  /// implementation crash a commit in flight.
+  ///
+  /// The payload of the thrown object is deliberately NOT recorded: an
+  /// audit sink and a returned detail are values-free by contract, and a
+  /// foreign implementation's exception message is not ours to
+  /// publish. [step] names which one failed.
+  AisetDurabilityResult _runStep(
+    String step,
+    AisetDurabilityResult Function() body,
+  ) {
+    try {
+      return body();
+    } on Object catch (error) {
+      return AisetDurabilityResult(
+        AisetDurabilityMode.failed,
+        detail: '$step threw ${error.runtimeType}',
+      );
+    }
   }
 
   // -- the backup surface ----------------------------------------------------------
@@ -402,11 +600,13 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
         // could be listed, never with a raw exception.
         continue;
       }
-      entries.add(AisetBackupEntry(
-        level: level,
-        bytes: bytes,
-        revision: sourceRevisionOfBytes(bytes),
-      ));
+      entries.add(
+        AisetBackupEntry(
+          level: level,
+          bytes: bytes,
+          revision: sourceRevisionOfBytes(bytes),
+        ),
+      );
     }
     return entries;
   }
@@ -442,7 +642,7 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
     // newest first, skip an oversize or otherwise invalid slot, and
     // return the FIRST good one. Read-only — the current document is
     // never touched, so a fallback cannot overwrite an invalid
-    // current source (`SPEC.md` amendment 11). PENDING-A42c: the
+    // current source (`SPEC.md` amendment 11). A44: the
     // baseline lets a raw `UnicodeDecodeError` escape this walk when
     // a backup's bytes are not UTF-8; here such a slot is simply not
     // valid and the walk continues.
@@ -546,7 +746,7 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
       return AisetStoredDocument(
         sourceText: _decodeOrReport(bytes),
         revision: result.revision!,
-          metadata: {'storage': 'native_file', 'restoredFrom': level},
+        metadata: {'storage': 'native_file', 'restoredFrom': level},
       );
     });
   }
@@ -601,7 +801,7 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
   /// 3. [goodText] is written back WITHOUT rotating: the corrupt
   ///    bytes never enter the `.back` chain, and the session stays
   ///    armed so its own first real edit still gets a
-  ///    backup slot. PENDING-A42b: the baseline's
+  ///    backup slot. A43: the baseline's
   ///    `write_unchecked` runs the ordinary rotation, so the corrupt
   ///    current content lands in `.back` — its LKG slot can hold
   ///    garbage, byte-identical to the conflicted copy (verified by
@@ -686,7 +886,7 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
   /// byte-exact; the core's parser accepts the mark as leading
   /// whitespace.
   ///
-  /// PENDING-A42c (divergence): undecodable bytes answer a clean
+  /// A44 (divergence): undecodable bytes answer a clean
   /// `STORAGE_ERROR` [AisetFailure]. The baseline lets a raw
   /// `UnicodeDecodeError` escape `store.read()` and `service.load()`
   /// for the same file (verified by execution); a storage failure
@@ -762,6 +962,14 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
         }
       }
       await File(_backupPath(1)).writeAsBytes(preReplace, flush: true);
+      // TODO(durability): the rotation writes the session-start bytes
+      // with flush only, so a power loss can empty one
+      // `.back` slot even though the current document
+      // survives intact (slice 2E-d scoped the seam to the
+      // atomic-commit path). Extending it here is a
+      // separate decision: rotating is a chain of
+      // renames, not one candidate, so "sync the file
+      // then rename" needs its own ordering.
     } on FileSystemException catch (error) {
       throw AisetFailure(
         AisetErrorCode.storageError,
@@ -781,7 +989,7 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
   /// exclusively so a collision can never overwrite a
   /// preserved copy.
   ///
-  /// PENDING-A42d (divergence): on a same-microsecond name collision the
+  /// Defensive (no upstream defect filed): on a same-microsecond name collision the
   /// baseline's `open(..., "xb")` raises, the `StorageError`
   /// propagates out of `_preserve_rejected` and the whole reread
   /// crashes (the rejected bytes survive only because they are
@@ -807,6 +1015,11 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
       }
       try {
         await target.writeAsBytes(bytes, flush: true);
+        // TODO(durability): the conflicted copy is preserved with flush
+        // only, so a power loss can drop the
+        // preserved bytes the preservation contract (SPEC.md
+        // amendment 3) promised to keep. Same scope note as
+        // `_rotateBackups`: outside the 2E-d atomic-commit path.
       } on FileSystemException catch (error) {
         throw AisetFailure(
           AisetErrorCode.storageError,
@@ -838,7 +1051,8 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
     // second, and the `ss` field advances at the rollover, so
     // the full name keeps chronological order.
     final microsOfSecond = now.microsecondsSinceEpoch % 1000000;
-    final stamp = '${now.year}${two(now.month)}${two(now.day)}'
+    final stamp =
+        '${now.year}${two(now.month)}${two(now.day)}'
         'T${two(now.hour)}${two(now.minute)}${two(now.second)}'
         '.${microsOfSecond.toString().padLeft(6, '0')}'
         'Z';

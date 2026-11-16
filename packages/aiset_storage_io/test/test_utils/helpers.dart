@@ -166,22 +166,31 @@ final class LiveWorker {
 /// The result of one race worker.
 final class RaceOutcome {
   /// Creates an outcome.
-  const RaceOutcome(this.name, this.readRevision, this.status, this.exitCode);
+  const RaceOutcome(this.name, this.readRevision, this.status, this.exitCode,
+      {this.reportedRevision = ''});
 
   /// The worker's label.
   final String name;
 
-  /// The revision the worker read BEFORE the release.
+  /// What the worker read BEFORE the release: the stored
+  /// revision in `race` mode, `absent`/`present` in
+  /// `race-create` mode.
   final String readRevision;
 
-  /// The CAS status it reported, or a marker when it died.
+  /// The port outcome it reported, or a marker when it died.
   final String status;
 
   /// The process exit code.
   final int exitCode;
 
+  /// The revision the outcome carried, when it did —
+  /// the winner's revision for a `alreadyExists` create.
+  final String reportedRevision;
+
   @override
-  String toString() => '$name: read $readRevision -> $status (exit $exitCode)';
+  String toString() =>
+      '$name: read $readRevision -> $status${reportedRevision.isEmpty ? '' : ' @$reportedRevision'} '
+      '(exit $exitCode)';
 }
 
 /// The two-process race: spawns a worker per entry of [candidates],
@@ -193,17 +202,24 @@ final class RaceOutcome {
 /// timing-dependent: all workers provably hold the same read revision
 /// before any of them writes, so two `committed` answers would be the
 /// lock failing, not the schedule.
+///
+/// [mode] selects the worker command: `'race'` (the default)
+/// fires one [AisetStorage.compareAndSwap] per worker;
+/// `'race-create'` fires one [AisetStorage.createIfAbsent],
+/// where every worker announces `absent` before the release. The
+/// protocol, the gate and the outcome parsing are the same for both.
 Future<List<RaceOutcome>> raceWorkers(
   Directory dir,
   Map<String, String> candidates, {
   required String gateFile,
+  String mode = 'race',
 }) async {
   final gate = File(gateFile);
   if (gate.existsSync()) gate.deleteSync();
   final workers = <String, LiveWorker>{};
   for (final entry in candidates.entries) {
     workers[entry.key] = await LiveWorker.start([
-      'race',
+      mode,
       dir.path,
       entry.key,
       entry.value,
@@ -227,14 +243,20 @@ Future<List<RaceOutcome>> raceWorkers(
   for (final entry in workers.entries) {
     final result = await entry.value.finish();
     var status = '<no result>';
+    var reportedRevision = '';
     for (final line in result.lines) {
-      if (line.startsWith('RESULT ')) status = line.split(' ')[2];
+      if (line.startsWith('RESULT ')) {
+        final fields = line.split(' ');
+        status = fields[2];
+        reportedRevision = fields.length > 3 ? fields[3] : '';
+      }
     }
     outcomes.add(RaceOutcome(
       entry.key,
       reads[entry.key] ?? '<missing>',
       status,
       result.exitCode,
+      reportedRevision: reportedRevision,
     ));
   }
   return outcomes;

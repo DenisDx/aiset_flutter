@@ -1,0 +1,507 @@
+{
+  "@@locale": "en",
+  "leafExplicitNull": "explicit null",
+  "@leafExplicitNull": {
+    "description": "The rendering of a stored explicit null."
+  },
+  "leafFalse": "false",
+  "@leafFalse": {
+    "description": "The rendering of a stored false (distinct from absence)."
+  },
+  "leafTrue": "true",
+  "@leafTrue": {
+    "description": "The rendering of a stored true."
+  },
+  "leafZero": "0",
+  "@leafZero": {
+    "description": "The rendering of a stored zero — the bare digit keeps it distinct from an absent or a null row."
+  },
+  "leafEmptyString": "\"\"",
+  "@leafEmptyString": {
+    "description": "The rendering of a stored empty string: the quotes show it is \"\", not absence."
+  },
+  "leafAbsent": "absent",
+  "@leafAbsent": {
+    "description": "The rendering of an absent declared key."
+  },
+  "indicatorDefaultApplied": "default",
+  "@indicatorDefaultApplied": {
+    "description": "The suffix marking the effective value as a materialized descriptor default (the sixth state: default-applied)."
+  },
+  "shapeObject": "{…}",
+  "@shapeObject": {
+    "description": "The value column of an object container."
+  },
+  "shapeArray": "[…]",
+  "@shapeArray": {
+    "description": "The value column of an array container."
+  },
+  "hiddenSecretMask": "••••",
+  "@hiddenSecretMask": {
+    "description": "The fixed-length mask of a secret value (SPEC_.md amendment 44: NOT the value length, so the mask leaks nothing)."
+  },
+  "indicatorRequired": "required",
+  "@indicatorRequired": {
+    "description": "The marker of a required node."
+  },
+  "indicatorReadOnly": "read-only",
+  "@indicatorReadOnly": {
+    "description": "The marker of a read-only node."
+  },
+  "indicatorConst": "const",
+  "@indicatorConst": {
+    "description": "The marker of a const node."
+  },
+  "indicatorSecret": "protected",
+  "@indicatorSecret": {
+    "description": "The marker of a secret node (SPEC_.md amendment 44: the label that replaces any value text while masked)."
+  },
+  "indicatorInvalid": "invalid",
+  "@indicatorInvalid": {
+    "description": "The marker of a position the CURRENT snapshot reports an error issue for."
+  },
+  "badgePending": "pending",
+  "@badgePending": {
+    "description": "The badge on a row with a staged (set) operation."
+  },
+  "reasonSecretHidden": "hidden: secret-read permission required",
+  "@reasonSecretHidden": {
+    "description": "The reason a secret row shows no value for a reader without the secret-read permission (SPEC_.md amendment 44's minimal gate; stable text)."
+  },
+  "reasonNotEditable": "not editable",
+  "@reasonNotEditable": {
+    "description": "The reason a row offers no editor although nothing else marks it (no write permission for this principal)."
+  },
+  "editorHint": "New value",
+  "@editorHint": {
+    "description": "The placeholder of the inline scalar editor."
+  },
+  "actionCommit": "Stage",
+  "@actionCommit": {
+    "description": "The commit button of the inline scalar editor (it stages a draft operation; committing the batch is the staged-list slice's Apply button)."
+  },
+  "actionCancel": "Cancel",
+  "@actionCancel": {
+    "description": "The cancel button of the inline scalar editor."
+  },
+  "actionReveal": "reveal",
+  "@actionReveal": {
+    "description": "The reveal affordance of a masked secret row (present only when the value is already in this principal's authorized snapshot — amendment 44's read gate)."
+  },
+  "actionHide": "hide",
+  "@actionHide": {
+    "description": "The hide affordance that closes a revealed secret."
+  },
+  "actionAddDisabled": "add",
+  "@actionAddDisabled": {
+    "description": "The label of the add affordance. Slice 3b rendered it DISABLED on an absent row as a placeholder; slice 3c turned it into the real add command (the constant name stays for the migrated ARB key)."
+  },
+  "actionRemove": "remove",
+  "@actionRemove": {
+    "description": "The label of the remove affordance on a row (stages a remove)."
+  },
+  "actionRename": "rename",
+  "@actionRename": {
+    "description": "The label of the rename affordance on an object-member row."
+  },
+  "actionMoveUp": "up",
+  "@actionMoveUp": {
+    "description": "The label of the move-up affordance on an array-item row."
+  },
+  "actionMoveDown": "down",
+  "@actionMoveDown": {
+    "description": "The label of the move-down affordance on an array-item row."
+  },
+  "formKeyLabel": "Key",
+  "@formKeyLabel": {
+    "description": "The key field label of the inline add form."
+  },
+  "formValueLabel": "Value",
+  "@formValueLabel": {
+    "description": "The value field label of the inline add form."
+  },
+  "formNewKeyLabel": "New key",
+  "@formNewKeyLabel": {
+    "description": "The field label of the inline rename form."
+  },
+  "hintFormValue": "Raw stored text (JSON5); ${VAR} tokens stay tokens",
+  "@hintFormValue": {
+    "description": "The hint of the add form's value field: the text is stored-source text, a ${VAR} token included."
+  },
+  "hintFormKey": "The new key exactly as it will be stored",
+  "@hintFormKey": {
+    "description": "The hint of the add/rename form's key field."
+  },
+  "hintAddChild": "Add an entry to this container (staged)",
+  "@hintAddChild": {
+    "description": "The hint of the add-a-child affordance on a container row."
+  },
+  "hintCreate": "Create this entry (staged)",
+  "@hintCreate": {
+    "description": "The hint of the create affordance on an absent declared row."
+  },
+  "hintRemove": "Remove this entry (staged)",
+  "@hintRemove": {
+    "description": "The hint of the remove affordance."
+  },
+  "hintRename": "Rename this key (staged)",
+  "@hintRename": {
+    "description": "The hint of the rename affordance."
+  },
+  "hintMoveUp": "Move this item one position up (staged)",
+  "@hintMoveUp": {
+    "description": "The hint of the move-up affordance."
+  },
+  "hintMoveDown": "Move this item one position down (staged)",
+  "@hintMoveDown": {
+    "description": "The hint of the move-down affordance."
+  },
+  "actionValidate": "Validate",
+  "@actionValidate": {
+    "description": "The Validate button: dry-runs the draft through the service."
+  },
+  "actionApply": "Apply",
+  "@actionApply": {
+    "description": "The Apply button: commits the whole draft as one batch."
+  },
+  "actionRevert": "Revert",
+  "@actionRevert": {
+    "description": "The Revert button: drops the whole draft."
+  },
+  "actionReload": "Reload",
+  "@actionReload": {
+    "description": "The Reload button: rereads the document through the service."
+  },
+  "hintValidate": "Check the staged changes against the service",
+  "@hintValidate": {
+    "description": "The hint of the Validate button."
+  },
+  "hintApply": "Apply all staged changes as one atomic batch",
+  "@hintApply": {
+    "description": "The hint of the Apply button."
+  },
+  "hintRevert": "Discard all staged changes",
+  "@hintRevert": {
+    "description": "The hint of the Revert button."
+  },
+  "hintReload": "Reread the document from storage",
+  "@hintReload": {
+    "description": "The hint of the Reload button."
+  },
+  "toolbarDirty": "unsaved changes",
+  "@toolbarDirty": {
+    "description": "The chip marking an unsaved draft in the toolbar."
+  },
+  "hintToolbarDirty": "The draft holds changes not yet applied",
+  "@hintToolbarDirty": {
+    "description": "The hint of the dirty chip."
+  },
+  "statusApplied": "Applied",
+  "@statusApplied": {
+    "description": "The apply outcome class label: the batch committed (AisetApplyStatus.applied)."
+  },
+  "statusApplyFailed": "Saved, apply failed",
+  "@statusApplyFailed": {
+    "description": "The apply outcome class label: stored but the host apply handler failed (SPEC.md amendment 8, apply_failed)."
+  },
+  "statusUncertain": "Uncertain",
+  "@statusUncertain": {
+    "description": "The apply outcome class label: the commit outcome could not be established and was re-read (SPEC.md amendment 8)."
+  },
+  "statusConflict": "Conflict",
+  "@statusConflict": {
+    "description": "The apply outcome class label: a revision conflict (REVISION_CONFLICT, SPEC.md amendment 8)."
+  },
+  "statusRefused": "Refused",
+  "@statusRefused": {
+    "description": "The apply outcome class label: any other refusal."
+  },
+  "statusReloadFailed": "Reload failed",
+  "@statusReloadFailed": {
+    "description": "The reload outcome label for a failed reread."
+  },
+  "draftTitle": "Pending changes",
+  "@draftTitle": {
+    "description": "The title of the staged-operation draft panel."
+  },
+  "hintDraftToggle": "Show or hide the staged operations",
+  "@hintDraftToggle": {
+    "description": "The hint of the draft panel collapse toggle."
+  },
+  "draftClear": "Clear all",
+  "@draftClear": {
+    "description": "The clear-all button of the draft panel."
+  },
+  "hintDraftClear": "Drop every staged operation",
+  "@hintDraftClear": {
+    "description": "The hint of the clear-all button."
+  },
+  "draftRemove": "remove",
+  "@draftRemove": {
+    "description": "The per-row remove button of the draft panel."
+  },
+  "hintDraftRemove": "Drop this staged operation from the draft",
+  "@hintDraftRemove": {
+    "description": "The hint of a draft row's remove button."
+  },
+  "opSet": "set",
+  "@opSet": {
+    "description": "The operation-kind label of a staged set."
+  },
+  "opAdd": "add",
+  "@opAdd": {
+    "description": "The operation-kind label of a staged add."
+  },
+  "opRemove": "remove",
+  "@opRemove": {
+    "description": "The operation-kind label of a staged remove."
+  },
+  "opMove": "move",
+  "@opMove": {
+    "description": "The operation-kind label of a staged move."
+  },
+  "opRename": "rename",
+  "@opRename": {
+    "description": "The operation-kind label of a staged rename."
+  },
+  "opDrop": "drop",
+  "@opDrop": {
+    "description": "The operation-kind label of a staged drop."
+  },
+  "conflictTitle": "The document changed elsewhere",
+  "@conflictTitle": {
+    "description": "The title of the persistent revision-conflict banner."
+  },
+  "conflictStoredLabel": "Stored revision",
+  "@conflictStoredLabel": {
+    "description": "The label of the stored (current) revision in the banner."
+  },
+  "conflictEditorLabel": "Editor revision",
+  "@conflictEditorLabel": {
+    "description": "The label of the editor-side revision in the banner."
+  },
+  "actionAdopt": "Reload",
+  "@actionAdopt": {
+    "description": "The banner's adopt action: reload the fresh source, keeping the draft."
+  },
+  "hintAdopt": "Reread the document and keep the draft for a re-check",
+  "@hintAdopt": {
+    "description": "The hint of the banner's adopt action."
+  },
+  "actionKeepStaged": "Keep draft",
+  "@actionKeepStaged": {
+    "description": "The banner's keep-staged action: dismiss the banner without dropping the draft and without any automatic retry."
+  },
+  "hintKeepStaged": "Dismiss this notice; the draft is kept and nothing retries",
+  "@hintKeepStaged": {
+    "description": "The hint of the keep-staged action."
+  },
+  "labelRoot": "configuration",
+  "@labelRoot": {
+    "description": "The label of the root row when the descriptor gives it no title."
+  },
+  "statusLoading": "Loading settings…",
+  "@statusLoading": {
+    "description": "The loading placeholder while the first snapshot load runs."
+  },
+  "glyphCollapsed": "+",
+  "@glyphCollapsed": {
+    "description": "The expand glyph of a collapsed container row."
+  },
+  "glyphExpanded": "-",
+  "@glyphExpanded": {
+    "description": "The collapse glyph of an expanded container row."
+  },
+  "typeString": "string",
+  "@typeString": {
+    "description": "The chip for a string leaf."
+  },
+  "typeInt": "int",
+  "@typeInt": {
+    "description": "The chip for an int leaf."
+  },
+  "typeNumber": "number",
+  "@typeNumber": {
+    "description": "The chip for a number leaf."
+  },
+  "typeBool": "bool",
+  "@typeBool": {
+    "description": "The chip for a bool leaf."
+  },
+  "typeEnum": "enum",
+  "@typeEnum": {
+    "description": "The chip for a node that declares an enum."
+  },
+  "typeTemplate": "template",
+  "@typeTemplate": {
+    "description": "The chip for an environment-placeholder template leaf."
+  },
+  "typeObject": "object",
+  "@typeObject": {
+    "description": "The chip for an object container."
+  },
+  "typeArray": "array",
+  "@typeArray": {
+    "description": "The chip for an array container."
+  },
+  "typeUnion": "union",
+  "@typeUnion": {
+    "description": "The chip for a union node."
+  },
+  "typeAny": "any",
+  "@typeAny": {
+    "description": "The chip for an any node."
+  },
+  "typeNull": "null",
+  "@typeNull": {
+    "description": "The chip for a node typed explicit-null."
+  },
+  "typeUnknown": "undeclared",
+  "@typeUnknown": {
+    "description": "The fallback chip for a node with no governing declaration."
+  },
+  "searchHint": "Search settings",
+  "@searchHint": {
+    "description": "The hint (accessible name and semantics label) of the search input. Amendment 40 forbids a visible placeholder as the only carrier of meaning, so the field carries no placeholder widget at all and this text is its name."
+  },
+  "actionSearchClear": "Clear",
+  "@actionSearchClear": {
+    "description": "The label of the button that empties the search field."
+  },
+  "hintSearchClear": "Empty the search field and hide the results",
+  "@hintSearchClear": {
+    "description": "The hint of the search clear button."
+  },
+  "searchResultsTitle": "Search results",
+  "@searchResultsTitle": {
+    "description": "The title line of the search results panel, with the result count."
+  },
+  "hintSearchResultsToggle": "Show or hide the search results",
+  "@hintSearchResultsToggle": {
+    "description": "The hint of the search-results panel collapse toggle."
+  },
+  "searchNoResults": "Nothing found",
+  "@searchNoResults": {
+    "description": "The message shown when the query matches nothing."
+  },
+  "hintSearchResultReveal": "Show this setting in the tree below",
+  "@hintSearchResultReveal": {
+    "description": "The hint of one search-result row: tapping it reveals the matching setting in the tree."
+  },
+  "hintSearchResultRow": "Search result",
+  "@hintSearchResultRow": {
+    "description": "The accessible label of one search-result row; the [path] and the row's own text carry the meaning."
+  },
+  "matchOnKey": "key",
+  "@matchOnKey": {
+    "description": "The chip naming a result matched on its key."
+  },
+  "matchOnPath": "path",
+  "@matchOnPath": {
+    "description": "The chip naming a result matched on its path."
+  },
+  "matchOnTitle": "title",
+  "@matchOnTitle": {
+    "description": "The chip naming a result matched on its title."
+  },
+  "matchOnDescription": "description",
+  "@matchOnDescription": {
+    "description": "The chip naming a result matched on its description."
+  },
+  "matchOnValue": "value",
+  "@matchOnValue": {
+    "description": "The chip naming a result matched on its stored value text."
+  },
+  "revealNotVisible": "Not visible in the tree",
+  "@revealNotVisible": {
+    "description": "The reveal feedback when the target row is not rendered at all (collapsed away or inside a hidden subtree); an ordinary reveal expands the ancestors so this normally cannot happen."
+  },
+  "revealReasonWithheld": "The document is not readable for this principal",
+  "@revealReasonWithheld": {
+    "description": "The reveal feedback for a whole document withheld from this principal (AisetRevealReason.withheld); no position inside it resolves."
+  },
+  "revealReasonAbsent": "Nothing is stored at this path yet",
+  "@revealReasonAbsent": {
+    "description": "AisetRevealReason.redactedSecret answers with the existing [reasonSecretHidden]; the mapping lives in the reveal feedback of editor_search.dart. The reveal feedback for a declared position the current authorized view holds no value at (AisetRevealReason.absent)."
+  },
+  "revealReasonUndeclared": "This path is not declared by the descriptor",
+  "@revealReasonUndeclared": {
+    "description": "The reveal feedback for a path the descriptor governs nowhere (AisetRevealReason.undeclared)."
+  },
+  "revealReasonNoSnapshot": "No document is loaded yet",
+  "@revealReasonNoSnapshot": {
+    "description": "The reveal feedback when the controller has no snapshot loaded (AisetRevealReason.noSnapshot)."
+  },
+  "revealReasonUnknown": "Reveal refused",
+  "@revealReasonUnknown": {
+    "description": "The fallback reveal message for an unmapped reason token: the stable reason itself is rendered with it, so the surface never stays silent and never guesses."
+  },
+  "diagnosticsTitle": "Diagnostics",
+  "@diagnosticsTitle": {
+    "description": "The title of the diagnostics panel."
+  },
+  "diagnosticsOriginDocument": "document",
+  "@diagnosticsOriginDocument": {
+    "description": "The origin label of a diagnostics entry that came from the CURRENT snapshot (the document state the service reported for this principal)."
+  },
+  "diagnosticsOriginDraft": "draft",
+  "@diagnosticsOriginDraft": {
+    "description": "The origin label of a diagnostics entry that came from the remembered draft validation (the staged batch)."
+  },
+  "diagnosticsOriginApply": "apply",
+  "@diagnosticsOriginApply": {
+    "description": "The origin label of a diagnostics entry that came from the last refused Apply (the validation answer is cleared by a refusal, so without this list the panel would go empty exactly when the reason matters)."
+  },
+  "hintDiagnosticsToggle": "Show or hide the diagnostics list",
+  "@hintDiagnosticsToggle": {
+    "description": "The hint of the diagnostics panel collapse toggle."
+  },
+  "hintIssueReveal": "Show this path in the tree",
+  "@hintIssueReveal": {
+    "description": "The hint of one issue row: reveal the path it addresses in the tree."
+  },
+  "severityError": "ERROR",
+  "@severityError": {
+    "description": "The severity icon text of an error issue. The full word is the icon so the meaning never rides on a color alone (SPEC_.md amendment 40)."
+  },
+  "severityWarning": "WARN",
+  "@severityWarning": {
+    "description": "The severity icon text of a warning issue."
+  },
+  "issuePositionLabel": "at line",
+  "@issuePositionLabel": {
+    "description": "The label in front of a rendered source position (line:column, 1-based, SPEC.md amendment 26)."
+  },
+  "issuePositionHidden": "position hidden",
+  "@issuePositionHidden": {
+    "description": "The note rendered instead of a source position when the raw source is not visible to this principal (SEC-01: a redacted document has no position to show; the path itself stays disclosed per the accepted T2C-SECR-02 reading)."
+  },
+  "hintConflictChip": "A revision conflict is pending; the banner offers Reload or Keep draft",
+  "@hintConflictChip": {
+    "description": "The hint of the conflict chip: a revision conflict is pending; the chip scrolls to the banner."
+  },
+  "statusValidationStale": "Validation is stale for the current draft",
+  "@statusValidationStale": {
+    "description": "The notice that the remembered validation no longer describes the current draft (the draft changed or the document was reloaded after the check)."
+  },
+  "statusLoadedFrom": "loaded from",
+  "@statusLoadedFrom": {
+    "description": "The label naming the source the snapshot was loaded from on the status line; the core's loadedFrom token follows it verbatim."
+  },
+  "noteLoadedFromEmpty": "Nothing is stored yet; the first Apply creates the document",
+  "@noteLoadedFromEmpty": {
+    "description": "The note that the snapshot is the in-memory placeholder of a document nothing was stored to yet (loadedFrom: 'empty')."
+  },
+  "noteLoadedFromLkg": "Showing the last-known-good copy, not the current file",
+  "@noteLoadedFromLkg": {
+    "description": "The note that the snapshot is the recovered last-known-good fallback, not the current file (loadedFrom: 'lkg')."
+  },
+  "noteLoadedFromInvalid": "The stored document is invalid",
+  "@noteLoadedFromInvalid": {
+    "description": "The note that the snapshot stands in for a source the engine refuses to load (loadedFrom: 'invalid')."
+  },
+  "noteLoadedFromAdapter": "Loaded from a non-file source",
+  "@noteLoadedFromAdapter": {
+    "description": "The note that the snapshot came from a non-file source; the adapter's own token follows in parentheses (SPEC.md amendment 28: the storage class is honestly stated)."
+  }
+}

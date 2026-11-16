@@ -9,7 +9,9 @@ import 'test_utils/helpers.dart';
 /// The conditional-write contract of `SPEC.md` amendments 8 and 10
 /// at the port boundary: the outcome classes, the untouched
 /// file on every refusal, and the two-process race proof that
-/// makes `conditionalWrite: true` honest.
+/// makes `conditionalWrite: true` honest. The same file
+/// pins the port's initial create (`createIfAbsent`,
+/// amendment 11) including its own two-process race proof.
 ///
 /// Baseline facts baked in (verified by execution during slice 2E-a;
 /// the commands and outputs are in the slice report):
@@ -166,6 +168,89 @@ void main() {
     });
   });
 
+  group('createIfAbsent: the port member for the initial create', () {
+    test('create over an absent file commits the bytes verbatim',
+        () async {
+      file.deleteSync();
+      const initial = '{ a: 1 } // seeded';
+      final result = await storage.createIfAbsent(initial);
+      expect(result.status, AisetCommitStatus.committed);
+      expect(result.revision, revisionOfBytes(utf8Bytes(initial)));
+      expect(file.readAsStringSync(), initial);
+      final stored = await storage.read();
+      expect(stored.sourceText, initial);
+      expect(stored.revision, result.revision,
+          reason: 'the create reports the revision the next read reports');
+    });
+
+    test('create over an existing file answers alreadyExists with the '
+        'EXISTING revision and writes nothing', () async {
+      final existing = revisionOfBytes(file.readAsBytesSync());
+      final result = await storage.createIfAbsent('{ a: 999 }');
+      expect(result.status, AisetCommitStatus.alreadyExists);
+      expect(result.revision, existing,
+          reason: 'the loser converges on the winner: the create answers '
+              'the revision already stored, not its own candidate');
+      expect(result.isCommitted, isFalse);
+      expect(file.readAsStringSync(), '{ a: 1 }', reason: 'a create never overwrites');
+      expect(fileNames(dir), isNot(contains('cfg.json5.back')),
+          reason: 'an initial create rotates no backup slot');
+    });
+
+    test('create then create answers committed then alreadyExists', () async {
+      file.deleteSync();
+      final first = await storage.createIfAbsent('{ a: 1 }');
+      final second = await storage.createIfAbsent('{ a: 2 }');
+      expect(first.status, AisetCommitStatus.committed);
+      expect(second.status, AisetCommitStatus.alreadyExists);
+      expect(second.revision, first.revision);
+      expect(file.readAsStringSync(), '{ a: 1 }');
+    });
+
+    test('a create still leaves an ordinary CAS working normally', () async {
+      // The two port members stay independent: after the
+      // create established a revision, a stale CAS is refused and a
+      // fresh one commits.
+      file.deleteSync();
+      final created = await storage.createIfAbsent('{ a: 1 }');
+      final stale = await storage.compareAndSwap(
+          expectedRevision: 'sha256:${'0' * 32}', sourceText: '{ a: 2 }');
+      expect(stale.status, AisetCommitStatus.revisionConflict);
+      expect(stale.revision, created.revision);
+      final fresh = await storage.compareAndSwap(
+          expectedRevision: created.revision!, sourceText: '{ a: 3 }');
+      expect(fresh.status, AisetCommitStatus.committed);
+      expect(file.readAsStringSync(), '{ a: 3 }');
+    });
+
+    test('an over-limit initial text is rejected and creates nothing',
+        () async {
+      file.deleteSync();
+      final tiny = storageIn(
+        dir,
+        settings: const AisetNativeFileSettings(limits: Limits(maxFileSize: 16)),
+      );
+      final result = await tiny.createIfAbsent('y' * 200);
+      expect(result.status, AisetCommitStatus.rejected);
+      expect(result.detail, contains('16'));
+      expect(file.existsSync(), isFalse,
+          reason: 'the refusal happens before the lock and the file');
+    });
+
+    test('create over a directory at the document path is STORAGE_ERROR',
+        () async {
+      // Absence means ENOENT and nothing else: a path that exists but
+      // cannot be read is a storage failure, so a seed
+      // cannot bulldoze it (SPEC.md 11, STO-05).
+      file.deleteSync();
+      Directory('${dir.path}/cfg.json5').createSync();
+      final failure = await captureError(storage.createIfAbsent('{ a: 1 }'));
+      expect(failure, isA<AisetFailure>());
+      expect((failure! as AisetFailure).code, AisetErrorCode.storageError);
+      expect(Directory('${dir.path}/cfg.json5').existsSync(), isTrue);
+    });
+  });
+
   group('two-process race: the proof behind conditionalWrite: true', () {
     test('concurrent processes: exactly one commit per revision', () async {
       const candidateA = '{ a: 11 } // A';
@@ -233,6 +318,76 @@ void main() {
           reason: 'the watcher reported a problem: ${result.lines} / ${result.stderr}');
       expect(int.parse(last.split(' ').last), greaterThanOrEqualTo(total),
           reason: 'the reader must have observed the intermediate revisions');
+    });
+  });
+
+  group('two-process create race: the proof behind createIfAbsent', () {
+    test('concurrent processes: exactly one create commits and the '
+        'other converges on the existing revision', () async {
+      // Two first launches of the same document, two
+      // PROCESSES, one absent file. The port promises
+      // convergence: one committed, one alreadyExists
+      // carrying the winner's revision, and the file holds
+      // exactly ONE complete document.
+      const candidateA = '{ a: 11 } // created-A';
+      const candidateB = '{ a: 222 } // created-B';
+      file.deleteSync();
+      final outcomes = await raceWorkers(
+        dir,
+        {'A': candidateA, 'B': candidateB},
+        gateFile: '${dir.path}/gate.create',
+        mode: 'race-create',
+      );
+      for (final outcome in outcomes) {
+        expect(outcome.exitCode, 0, reason: '$outcome');
+        // Both processes attempted the create from absence — the
+        // premise of the race, announced at the door. The
+        // atomicity itself is the adapter's check inside its own
+        // sidecar lock, which is what the outcome proves.
+        expect(outcome.readRevision, 'absent', reason: '$outcome');
+      }
+      final committed =
+          outcomes.where((o) => o.status == 'committed').toList();
+      final existing =
+          outcomes.where((o) => o.status == 'alreadyExists').toList();
+      expect(committed, hasLength(1),
+          reason: 'exactly one create lands: $outcomes');
+      expect(existing, hasLength(1),
+          reason: 'the other process converges instead of clobbering: $outcomes');
+
+      // The loser is handed the winner's revision, and both agree on
+      // the bytes that are now on disk.
+      expect([candidateA, candidateB], contains(file.readAsStringSync()),
+          reason: 'the file holds exactly one complete document, not a mix');
+      final winnerRevision = revisionOfBytes(file.readAsBytesSync());
+      expect(existing.single.reportedRevision, winnerRevision,
+          reason: 'the alreadyExists outcome carries the EXISTING revision');
+      expect(committed.single.reportedRevision, winnerRevision,
+          reason: 'both callers end up on the same token');
+      expect(fileNames(dir), isNot(contains('cfg.json5.back')),
+          reason: 'the create rotated no backup slot');
+    });
+
+    test('5 x 2 processes: no double create and no torn file', () async {
+      // Repeating the race catches the narrow window where a lock
+      // handoff could let both creators pass the absence check.
+      const candidateA = '{ a: 100 } // round-A';
+      const candidateB = '{ a: 200 } // round-B';
+      for (var round = 0; round < 5; round++) {
+        if (file.existsSync()) file.deleteSync();
+        final outcomes = await raceWorkers(
+          dir,
+          {'A': candidateA, 'B': candidateB},
+          gateFile: '${dir.path}/gate.create.$round',
+          mode: 'race-create',
+        );
+        expect(outcomes.where((o) => o.status == 'committed'), hasLength(1),
+            reason: 'round $round: $outcomes');
+        expect(outcomes.where((o) => o.status == 'alreadyExists'), hasLength(1),
+            reason: 'round $round: $outcomes');
+        expect([candidateA, candidateB], contains(file.readAsStringSync()),
+            reason: 'round $round stored a torn or mixed file');
+      }
     });
   });
 }

@@ -15,9 +15,12 @@
 /// operation batches, dry run, pre-commit probes, post-commit observers,
 /// application handler and subscriptions.
 ///
-/// The concrete storage adapters and bootstrap source selection are added by
-/// slice 2E; the pipeline works against the [AisetStorage] port and the
-/// [AisetMemoryStorage] test store.
+/// The concrete storage adapters live in the adapter packages
+/// (`aiset_storage_io`, `aiset_storage_web`, `aiset_storage_host`,
+/// `aiset_remote`); the pipeline works against the [AisetStorage]
+/// port and the [AisetMemoryStorage] test store, and [AisetBootstrap]
+/// performs the amendment-11 source decision and initial load over an
+/// already-constructed adapter.
 library;
 
 export 'src/descriptor/descriptor.dart'
@@ -150,6 +153,25 @@ export 'src/subscription/subscription.dart'
         Rejection,
         SubscriptionHandle,
         SubscriptionRegistry;
+
+export 'src/bootstrap/bootstrap.dart'
+    show
+        AisetBootstrap,
+        AisetBootstrapOutcome,
+        AisetBootstrapResult,
+        AisetBootstrapSession,
+        AisetBootstrapSource,
+        AisetBootstrapSourceHostApi,
+        AisetBootstrapSourceLocal,
+        AisetBootstrapSourceMemory,
+        AisetBootstrapSourceRemoteApi,
+        AisetBootstrapNote,
+        AisetLastKnownGoodLoader,
+        AisetRemoteProfile,
+        AisetSeedPolicy,
+        AisetStorageOutcome,
+        kAisetBootstrapInvalidOnSourceMarker,
+        runAisetBootstrap;
 
 export 'src/pipeline/pipeline.dart'
     show

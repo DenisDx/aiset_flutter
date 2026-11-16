@@ -1,6 +1,6 @@
-/// Out-of-process race worker for the CAS proof
-/// (`test/compare_and_swap_test.dart`). NOT a test file —
-/// the test spawns it with the same `dart` VM as a real
+/// Out-of-process race worker for the CAS and the
+/// create-if-absent proofs (`test/compare_and_swap_test.dart`). NOT a
+/// test file — the test spawns it with the same `dart` VM as a real
 /// SECOND PROCESS against the same document file. It imports
 /// the adapter as a package, exactly as a host application would,
 /// which is the point: the lock and the CAS must hold between two
@@ -15,6 +15,17 @@
 ///   check-and-replace as closely as the OS allows, and the
 ///   handshake removes any timing luck: both workers have
 ///   provably read the same revision before either writes.
+/// * `race-create <dir> <name> <candidate> <gateFile>` — the same
+///   handshake for the create-if-absent port member. `READY`
+///   announces the door state the worker saw from OUTSIDE the
+///   adapter (`absent`/`present`) — only a precondition note
+///   proving both processes attempted the create from absence, never
+///   part of the atomicity claim, because the exists-check that
+///   matters is the one the adapter runs inside its own sidecar
+///   lock. After the release the worker fires ONE
+///   `createIfAbsent`: the worker that starts the document
+///   answers `committed`, the other `alreadyExists` carrying
+///   the winner's revision.
 /// * `watch <dir> <finalCandidate>` — re-read `<dir>/cfg.json5`
 ///   until it holds [finalCandidate] byte-exactly. After every read
 ///   the content must be a whole document of the agreed family
@@ -38,13 +49,15 @@ import 'package:aiset_storage_io/aiset_storage_io.dart';
 
 Future<void> main(List<String> args) async {
   if (args.isEmpty) {
-    stderr.writeln('usage: race_worker.dart <race|watch|hold> ...');
+    stderr.writeln('usage: race_worker.dart <race|race-create|watch|hold> ...');
     exitCode = 64;
     return;
   }
   switch (args.first) {
     case 'race':
       await _race(args[1], args[2], args[3], args[4]);
+    case 'race-create':
+      await _raceCreate(args[1], args[2], args[3], args[4]);
     case 'watch':
       await _watch(args[1], args[2]);
     case 'hold':
@@ -70,7 +83,28 @@ Future<void> _race(String dir, String name, String candidate, String gateFile) a
     expectedRevision: stored.revision,
     sourceText: candidate,
   );
-  stdout.writeln('RESULT $name ${result.status.name}');
+  stdout.writeln('RESULT $name ${result.status.name} ${result.revision ?? ''}');
+  await stdout.flush();
+}
+
+/// The create-if-absent race. Both workers arrive while the document
+/// is absent, announce that door state, and fire ONE
+/// `createIfAbsent` on the release. The door announcement is
+/// NOT part of the atomicity claim: the check-then-create the
+/// test is about lives inside the adapter, under its sidecar
+/// lock. The line only proves both processes attempted the
+/// create from absence, so two `committed` answers would be the
+/// lock failing.
+Future<void> _raceCreate(String dir, String name, String candidate, String gateFile) async {
+  final storage = AisetNativeFileStorage('$dir/cfg.json5');
+  stdout.writeln('READY $name ${File('$dir/cfg.json5').existsSync() ? 'present' : 'absent'}');
+  await stdout.flush();
+  final gate = File(gateFile);
+  while (!gate.existsSync()) {
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+  final result = await storage.createIfAbsent(candidate);
+  stdout.writeln('RESULT $name ${result.status.name} ${result.revision ?? ''}');
   await stdout.flush();
 }
 

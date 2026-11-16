@@ -4,7 +4,7 @@
 /// preservation (`SPEC.md` amendment 10: "backups, notifications and
 /// history are optional capability interfaces").
 ///
-/// The [AisetStorage] port stays three members because that is
+/// The [AisetStorage] port stays the read/write/create contract that is
 /// what the pipeline calls. The backup behavior is a second
 /// interface that adapters which actually keep a chain
 /// implement, which is how the amendment separates the mandatory

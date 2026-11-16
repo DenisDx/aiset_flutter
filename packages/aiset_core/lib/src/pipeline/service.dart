@@ -214,6 +214,91 @@ final class AisetService {
     return false;
   }
 
+  // -- the candidate surface of SEC-01 -----------------------------------------
+
+  /// The candidate source text as the RESULT reports it to [principal].
+  ///
+  /// A principal that may not read a declared secret subtree gets that subtree
+  /// dropped from the reported text, which is the same rule the value views
+  /// apply in [_authorized] and the reason [AisetSnapshot.sourceText] and
+  /// [get] refuse this principal the raw bytes: the candidate of a
+  /// document with a secret IS those bytes, so handing it to every
+  /// caller made one surface answer what its sibling refuses
+  /// (`SPEC.md` SEC-01 "on every surface", amendment 25's matrix line).
+  ///
+  /// Only what is REPORTED is projected: the committed candidate keeps
+  /// every secret byte, and a principal with the secret read
+  /// permission, or a document that declares no secret, gets the text
+  /// back unchanged. `null` withholds the candidate entirely, which is
+  /// the answer when there is no redactable form left to report —
+  /// the whole document is an inaccessible secret, or a secret sits where
+  /// dropping it cannot be spliced out.
+  String? _candidateForPrincipal(
+    String candidateText,
+    AisetDocumentRegistration registration,
+    Principal principal,
+  ) {
+    if (principal.has(AisetPermission.readSecret)) return candidateText;
+    if (!subtreeHasSecret(registration.descriptor.root)) return candidateText;
+    var out = candidateText;
+    while (true) {
+      final Json5Document document;
+      try {
+        document = Json5Document(out, origin: registration.documentId);
+      } on Json5SourceException {
+        // A candidate this engine cannot re-parse is not a text to
+        // report a projection of; refusing it is the pipeline's own answer.
+        return null;
+      }
+      final pointer = _firstInaccessibleSecret(document, registration);
+      if (pointer == null) return out;
+      final String dropped;
+      try {
+        dropped = document.applyRemove(pointer);
+      } on Json5SourceException {
+        // Nothing to cut a secret out of: the root itself, or a position the
+        // splice refuses. Withhold rather than report the unredacted text.
+        return null;
+      }
+      // The loop has to move: a secret that cannot be dropped is a
+      // reason to withhold, not a reason to spin.
+      if (dropped == out) return null;
+      out = dropped;
+    }
+  }
+
+  /// The outermost pointer of [document] whose declaration makes it a secret,
+  /// or `null` when the document holds none.
+  ///
+  /// The compiler inherits `secret` into every descendant, so the first hit
+  /// in document order is the outermost secret subtree and dropping it takes
+  /// everything nested under it with it — one dropped entry per
+  /// `secret_redacted` report on the value views. An undeclared key is
+  /// answered by its parent's governance, so an extra key under a secret
+  /// subtree is dropped with it rather than left behind.
+  String? _firstInaccessibleSecret(
+    Json5Document document,
+    AisetDocumentRegistration registration,
+  ) {
+    for (final pointer in document.paths()) {
+      if (_governingNode(registration.descriptor, pointer)?.secret ?? false) return pointer;
+    }
+    return null;
+  }
+
+  /// The node the descriptor makes answerable for the value at [pointer]: its
+  /// declared node, or — for a position the pointer lookup does not resolve,
+  /// such as an undeclared key — the parent's governance (`SPEC_.md` 38,
+  /// report A25).
+  ///
+  /// This is the ONE resolution every SEC-01 read surface answers the
+  /// secret question with — the value views and the root gate of
+  /// [_authorized], and the candidate-text projection — so a position cannot
+  /// be secret to one surface and open to another.
+  DescriptorNode? _governingNode(CompiledDescriptor descriptor, String pointer) =>
+      descriptor.nodeAt(pointer) ??
+      (pointer.isEmpty ? null : descriptor.nodeAt(parentPointerText(pointer)));
+
   // -- reads ------------------------------------------------------------------
 
   /// The current snapshot of [documentId], read from the
@@ -242,7 +327,20 @@ final class AisetService {
 
   Future<AisetSnapshot> _reload(String documentId) async {
     final registration = registrationOf(documentId);
-    final stored = await registration.storage.read();
+    return _adoptRead(registration, await registration.storage.read());
+  }
+
+  /// Builds and caches the state from an [stored] document the
+  /// caller has already read, so a commit path that just read the
+  /// store re-reads it once, not twice.
+  ///
+  /// The active revision and the active tree are the
+  /// APPLICATION's bookkeeping and survive the adoption:
+  /// refreshing the state says what the source holds,
+  /// not what the host has applied.
+  Future<AisetSnapshot> _adoptRead(
+      AisetDocumentRegistration registration, AisetStoredDocument stored) async {
+    final documentId = registration.documentId;
     final state = await buildSnapshot(
       registration: registration,
       sourceText: stored.sourceText,
@@ -326,12 +424,27 @@ final class AisetService {
   }
 
   /// The whole-document [AisetSnapshot] as the principal may see
-  /// it.
+  /// it: the ONE authorization projection every snapshot-returning surface
+  /// answers through — [load], [reread], [confirmApplied] and the
+  /// bootstrap's reported snapshots, which reach it through the
+  /// library-internal [authorizeSnapshotFor] seam (the recovered
+  /// last-known-good fallback AND the `startedEmpty` placeholder,
+  /// finding R2-03b).
   ///
   /// A principal without the secret read permission
   /// receives a tree in which every secret subtree is absent, and one
   /// `secret_redacted` issue per redacted pointer naming the path and
-  /// nothing else. The executed baseline hands the same
+  /// nothing else. When the ROOT itself is an inaccessible secret there is
+  /// nothing left to answer with: the snapshot is fully withheld — an
+  /// absent (`resolverMissing`) tree, no provenance, one `secret_redacted`
+  /// report at the root pointer and [AisetSnapshot.rawSourceVisible]
+  /// false — which is the answer [get] already gives that pointer with
+  /// `SECRET_ACCESS_DENIED` and the answer [AisetSnapshot.sourceText]
+  /// already gives by refusing (finding R2-02: three surfaces must not give
+  /// three answers, and SEC-01 requires the secret to be unavailable "on
+  /// every surface"; the candidate surface already withholds for exactly this
+  /// reason, because a secret root has no redactable form).
+  /// The executed baseline hands the same
   /// effective tree to every authenticated principal, which
   /// defeats the permission (`SPEC_.md` 38, `SPEC.md`
   /// amendment 26 / SEC-01); the corrected view is what
@@ -340,6 +453,19 @@ final class AisetService {
   AisetSnapshot _authorized(AisetSnapshot snapshot, Principal principal) {
     if (principal.has(AisetPermission.readSecret)) return snapshot;
     final registration = registrationOf(snapshot.documentId);
+    // The root gate asks the SAME `_governingNode` the object-member branch,
+    // the array-item branch and the candidate projection ask, so a root cannot
+    // be secret to one surface and open to another. Without it the filter
+    // below descends only maps and lists: a secret on a scalar or
+    // otherwise non-container root answers nothing redacted, and the
+    // `redacted.isEmpty` early return hands the whole value back.
+    if (_governingNode(registration.descriptor, '')?.secret ?? false) {
+      // Idempotent: a root-secret document has no partially
+      // visible form, so a copy that is already not raw-visible is
+      // already withheld, and re-projecting it must not report the
+      // same root twice.
+      return snapshot.rawSourceVisible ? _withheld(snapshot) : snapshot;
+    }
     final redacted = <String>{};
     Object? filter(Object? value, String path) {
       if (isObjectValue(value)) {
@@ -348,7 +474,7 @@ final class AisetService {
         for (final entry in map.entries) {
           final key = entry.key! as String;
           final childPath = '$path/${escapeToken(key)}';
-          final child = registration.descriptor.nodeAt(childPath);
+          final child = _governingNode(registration.descriptor, childPath);
           if (child != null && child.secret) {
             // A secret node's whole subtree goes with it: the
             // compiler inherits `secret` into the descendants, so
@@ -362,10 +488,34 @@ final class AisetService {
         return out;
       }
       if (value is List) {
-        return [
-          for (var index = 0; index < value.length; index++)
-            filter(value[index], '$path/$index'),
-        ];
+        final kept = <Object?>[];
+        for (var index = 0; index < value.length; index++) {
+          final itemPath = '$path/$index';
+          if (_governingNode(registration.descriptor, itemPath)?.secret ?? false) {
+            // The item's governing node answers exactly like the object
+            // branch's `nodeAt` did for a member (`_governingNode`
+            // is the ONE resolution shared with the candidate projection, so
+            // the two surfaces cannot drift). A secret item is
+            // DROPPED and the later indices shift, not placeholdered:
+            // this is the shape the candidate-text projection already reports
+            // for this document (it splices the element out with
+            // `applyRemove`), a placeholder would fabricate an element
+            // and even its count, and a marker string would
+            // violate the item node's declared type for every typed
+            // consumer of the tree — absence is this product's established
+            // redaction vocabulary (see "the redaction removes the SHAPE"
+            // in the functional suite). What the drop does cost is
+            // that `get` reads the redacted tree, so an open item past a
+            // dropped one answers absent at its ORIGINAL pointer; that
+            // is confined to `children_options` arrays whose governance is
+            // positional, and the `secret_redacted` report names the original
+            // pointer so a caller can reconcile. Reported to the coordinator.
+            redacted.add(itemPath);
+            continue;
+          }
+          kept.add(filter(value[index], itemPath));
+        }
+        return kept;
       }
       return value;
     }
@@ -410,6 +560,47 @@ final class AisetService {
       document: snapshot.document,
     );
   }
+
+  /// The fully-withheld form of [snapshot] for a principal that may not
+  /// read the secret its ROOT declares: every value view is absent
+  /// rather than redacted (there is no open position left inside a secret
+  /// root — the compiler inherits `secret` into every descendant), the
+  /// provenance map is empty, the raw source is not visible, and ONE
+  /// `secret_redacted` report names the root pointer.
+  ///
+  /// This is the answer [get] gives the same pointer with
+  /// `SECRET_ACCESS_DENIED` and the answer [AisetSnapshot.sourceText] gives by
+  /// refusing; a snapshot cannot throw at construction, so it says the same
+  /// thing with absence plus the report. Built only by
+  /// [_authorized], which is the one place the secret question is asked.
+  AisetSnapshot _withheld(AisetSnapshot snapshot) => AisetSnapshot(
+        documentId: snapshot.documentId,
+        sourceText: snapshot.sourceText,
+        storedTree: resolverMissing,
+        effectiveTree: resolverMissing,
+        activeTree: resolverMissing,
+        provenance: const {},
+        sourceRevision: snapshot.sourceRevision,
+        descriptorRevision: snapshot.descriptorRevision,
+        activeRevision: snapshot.activeRevision,
+        layersRevision: snapshot.layersRevision,
+        resolverRevision: snapshot.resolverRevision,
+        registryRevision: snapshot.registryRevision,
+        issues: [
+          ...snapshot.issues,
+          const AisetIssue(
+            rule: 'secret_redacted',
+            path: '',
+            message: 'A secret subtree is not available to this principal',
+            severity: AisetSeverity.warning,
+          ),
+        ],
+        loadedFrom: snapshot.loadedFrom,
+        invalidOnDisk: snapshot.invalidOnDisk,
+        invalidReason: snapshot.invalidReason,
+        rawSourceVisible: false,
+        document: snapshot.document,
+      );
 
   // -- the pipeline -----------------------------------------------------------
 
@@ -467,7 +658,10 @@ final class AisetService {
       // call: it is about who is asking, and the batch did not
       // get far enough to have a candidate.
       return _refused(registration, outcome.failure!,
-          issues: outcome.issues.items, candidateText: outcome.candidateText);
+          issues: outcome.issues.items,
+          candidateText: outcome.candidateText == null
+              ? null
+              : _candidateForPrincipal(outcome.candidateText!, registration, principal));
     }
     if (outcome.hasPreservationConflict) {
       return _refused(
@@ -478,11 +672,19 @@ final class AisetService {
           detail: 'pointer ${outcome.preservationConflict}',
         ),
         issues: outcome.issues.items,
-        candidateText: outcome.candidateText,
+        candidateText: outcome.candidateText == null
+            ? null
+            : _candidateForPrincipal(outcome.candidateText!, registration, principal),
       );
     }
     final candidateText = outcome.candidateText;
     final candidateDocument = outcome.candidateDocument;
+    // What the RESULT reports to this principal, projected by SEC-01.
+    // The pipeline below keeps committing and re-validating the exact
+    // [candidateText] bytes; only the reported field is the projection.
+    final reportedCandidate = candidateText == null
+        ? null
+        : _candidateForPrincipal(candidateText, registration, principal);
     if (candidateText == null || candidateDocument == null) {
       if (dryRun) {
         return AisetWriteResult(
@@ -519,7 +721,7 @@ final class AisetService {
           applicationState: null,
           changedPaths: const [],
           issues: outcome.issues.items,
-          candidateText: candidateText,
+          candidateText: reportedCandidate,
           layerRevision: layers,
           resolverRevision: resolver,
           registryRevision: registry,
@@ -530,7 +732,7 @@ final class AisetService {
           AisetFailure(AisetErrorCode.validationError, 'Staged operations are invalid',
               issues: outcome.issues.errors),
           issues: outcome.issues.items,
-          candidateText: candidateText);
+          candidateText: reportedCandidate);
     }
     final changedPaths =
         batchChangedPaths(state.document, candidateDocument, operations);
@@ -556,7 +758,7 @@ final class AisetService {
         applicationState: null,
         changedPaths: const [],
         issues: outcome.issues.items,
-        candidateText: candidateText,
+        candidateText: reportedCandidate,
         layerRevision: layers,
         resolverRevision: resolver,
         registryRevision: registry,
@@ -567,11 +769,22 @@ final class AisetService {
     final probeFailure = await _runProbes(state, candidateText, changedPaths);
     if (probeFailure != null) {
       return _refused(registration, probeFailure,
-          issues: outcome.issues.items, candidateText: candidateText);
+          issues: outcome.issues.items, candidateText: reportedCandidate);
     }
 
     // -- the write, serialized inside this service -------------------
-    return _awaitWrite(() => _commit(
+    // The gate holds the recheck, the conditional write, the application
+    // handler and the audit of the commit, and NOTHING ELSE:
+    // `_commit` returns the prepared notification and the delivery below
+    // runs after the gate is released while still staying inside
+    // this Future, so the external order
+    // "listeners first, then the caller's result" is unchanged
+    // (finding R2-05). A listener that writes this same document used to
+    // wait for a lock the saving call held while it waited for the
+    // listener, i.e. a guaranteed 30-second stall (or a deadlock
+    // with `callbackTimeout: null`) for the documented
+    // "subscribe, then react" host pattern.
+    final committed = await _awaitWrite(() => _commit(
           registration: registration,
           state: state,
           expected: expected,
@@ -581,6 +794,9 @@ final class AisetService {
           principal: principal,
           captured: (layers: layers, resolver: resolver, registry: registry),
         ));
+    final delivery = committed.delivery;
+    if (delivery != null) await _deliver(delivery);
+    return committed.result;
   }
 
   /// Convenience for the single-pointer write the editor's
@@ -647,7 +863,9 @@ final class AisetService {
       issues: issues.items,
       revision: state.sourceRevision,
       descriptorRevision: state.descriptorRevision,
-      candidateText: outcome.candidateText,
+      candidateText: outcome.candidateText == null
+          ? null
+          : _candidateForPrincipal(outcome.candidateText!, registration, principal),
     );
   }
 
@@ -705,12 +923,27 @@ final class AisetService {
   /// validation errors. Confirming an unknown or stale revision is
   /// `REVISION_CONFLICT`: a host cannot mark a document active that
   /// was not the one it read.
+  ///
+  /// Confirming is a WRITE act, so it needs the write permission
+  /// (finding R2-01): the caller is by definition the host that wrote the
+  /// revision, and amendment 8 hands this command to the host, not to a
+  /// reader. A read-only principal that could confirm could move
+  /// the active state of a document it may not change.
+  ///
+  /// The returned snapshot is the authorized projection of the new state,
+  /// exactly the copy [load] would answer (SEC-01 "on every surface"):
+  /// confirming with a write-only, no-secret-read principal reports that the
+  /// revision applied, not what the secret values are. The internal
+  /// bookkeeping — the active tree and the cached state — runs on the FULL
+  /// snapshot, so a later read by a permitted principal still sees
+  /// every value; only what THIS call returns is projected.
   Future<AisetSnapshot> confirmApplied(
     String documentId,
     String revision, {
     required Principal principal,
   }) async {
     final registration = registrationOf(documentId);
+    _require(principal, AisetPermission.write);
     final state = _states[documentId] ?? await _reload(documentId);
     if (state.sourceRevision != revision) {
       throw AisetFailure(
@@ -745,7 +978,11 @@ final class AisetService {
       'revision': revision,
       'mode': registration.storage.capabilities.mode.label,
     });
-    return active;
+    // The stored state above is the full snapshot; this is the
+    // answer to the caller, through the ONE projection `load` and `reread`
+    // use. It is idempotent, so projecting the cached copy later
+    // reports the same secret pointers once, not twice.
+    return _authorized(active, principal);
   }
 
   // -- pipeline internals ---------------------------------------------------------
@@ -838,14 +1075,34 @@ final class AisetService {
     return next;
   }
 
-  /// recheck → commit → apply → audit.
+  /// recheck → commit → apply → audit, plus the
+  /// NOTIFICATION IT PREPARES BUT DOES NOT DELIVER.
   ///
   /// The store is re-read and the exact candidate re-validated
   /// while the write gate is held, so a candidate prepared before a
   /// long probe is checked against the state that is about to be
   /// replaced. The internal layer, resolver and
   /// registry revisions captured at prepare time are verified here too.
-  Future<AisetWriteResult> _commit({
+  ///
+  /// What runs inside the gate is everything that must not interleave
+  /// with another write: the recheck, the conditional write, the
+  /// application handler (whose outcome the committed result
+  /// reports as `applicationState`, so it is part of the commit, not of
+  /// the notification) and the audit of the commit. What does NOT run
+  /// here is the delivery to subscriptions and post-commit observers:
+  /// `_commit` hands the prepared `_Delivery` back and the caller
+  /// delivers it once the gate is released, because a listener that writes the
+  /// same document would otherwise wait for a lock the saving call holds
+  /// while the saving call waits for the listener (finding R2-05).
+  ///
+  /// DECISION(notify-gate): the AUDIT stays inside the gate. Audit
+  /// records are storage-adjacent facts about a commit that has
+  /// already been established (`SPEC.md` amendment 14), and the audit
+  /// sink is synchronous, so it can neither stall nor re-enter the
+  /// pipeline; moving it would only reorder the host's audit trail
+  /// relative to a concurrent writer's own `operations` record.
+  /// Listener DELIVERY alone is what leaves the gate.
+  Future<_CommitOutcome> _commit({
     required AisetDocumentRegistration registration,
     required AisetSnapshot state,
     required RevisionPair expected,
@@ -857,15 +1114,33 @@ final class AisetService {
   }) async {
     final documentId = registration.documentId;
     final storage = registration.storage;
+    // What the RESULT reports to this principal. The recheck and the
+    // conditional write below run on the exact [candidateText]
+    // bytes; only the reported field is the SEC-01 projection.
+    final reportedCandidate = _candidateForPrincipal(candidateText, registration, principal);
     // -- recheck ---------------------------------------------------------------
     final current = await storage.read();
     if (current.revision != state.sourceRevision) {
+      // An external write landed while the candidate was prepared.
+      // The cached state adopts the read that just proved it
+      // stale (amendment 8's re-read, finding R2-06): the refusal below
+      // then reports the revision the source actually holds, and a
+      // following [load] never re-serves the pre-conflict snapshot.
+      // The adoption is best-effort: bytes this engine cannot
+      // interpret must not turn the conflict REFUSAL into a raw
+      // throw — the cache is invalidated instead, and the next
+      // [load] reports the broken source the way it always has.
+      try {
+        await _adoptRead(registration, current);
+      } on Object {
+        _states.remove(documentId);
+      }
       _audit('revision_conflict_on_commit', {
         'document': documentId,
         'client': state.sourceRevision,
         'stored': current.revision,
       });
-      return _refused(
+      return _refusedCommit(
         registration,
         AisetFailure(
           AisetErrorCode.revisionConflict,
@@ -873,17 +1148,18 @@ final class AisetService {
           detail: 'stored=${current.revision} client=${state.sourceRevision}',
         ),
         issues: issues,
-        candidateText: candidateText,
+        candidateText: reportedCandidate,
       );
     }
     final pairFailure = _checkPair(state, expected);
     if (pairFailure != null) {
-      return _refused(registration, pairFailure, issues: issues, candidateText: candidateText);
+      return _refusedCommit(registration, pairFailure,
+          issues: issues, candidateText: reportedCandidate);
     }
     if (captured.layers != registration.layersRevision ||
         captured.resolver != computeResolverRevision(registration.resolver) ||
         captured.registry != registryRevisionOf(registration)) {
-      return _refused(
+      return _refusedCommit(
         registration,
         AisetFailure(
           AisetErrorCode.revisionConflict,
@@ -891,12 +1167,12 @@ final class AisetService {
           detail: 'recheck failed',
         ),
         issues: issues,
-        candidateText: candidateText,
+        candidateText: reportedCandidate,
       );
     }
     if (!storage.capabilities.conditionalWrite &&
         !registration.allowSingleWriterStorage) {
-      return _refused(
+      return _refusedCommit(
         registration,
         AisetFailure(
           AisetErrorCode.unsupportedCapability,
@@ -905,7 +1181,7 @@ final class AisetService {
           detail: storage.capabilities.note,
         ),
         issues: issues,
-        candidateText: candidateText,
+        candidateText: reportedCandidate,
       );
     }
     // The exact candidate is re-validated here, so a
@@ -914,7 +1190,8 @@ final class AisetService {
     // (`SPEC.md` amendment 8: recheck snapshot, then commit).
     final revalidated = _revalidateText(registration, candidateText, storage);
     if (revalidated != null) {
-      return _refused(registration, revalidated, issues: issues, candidateText: candidateText);
+      return _refusedCommit(registration, revalidated,
+          issues: issues, candidateText: reportedCandidate);
     }
     // -- commit ----------------------------------------------------------------
     final commit = await storage.compareAndSwap(
@@ -923,21 +1200,51 @@ final class AisetService {
       if (commit.status == AisetCommitStatus.uncertain) {
         // The state is re-read rather than the write
         // repeated blindly (`SPEC.md` amendment 8).
-        _audit('commit_uncertain', {'document': documentId, 'stored': current.revision});
-        return _refused(
+        // The re-read is REAL (finding R2-06): the source is read
+        // once more and the internal state adopts what it now
+        // holds, so the refusal reports the CURRENT stored
+        // revision and a following [load] reflects the stored
+        // bytes instead of the stale pre-write snapshot. A re-read
+        // that fails or answers bytes this engine cannot
+        // interpret leaves the cache INVALIDATED rather
+        // than re-asserting a view known to be uncertain: the next
+        // [load] fetches fresh, and the refusal says the
+        // revision was not established. The write is never repeated.
+        Object? reReadError;
+        try {
+          await _adoptRead(registration, await storage.read());
+        } on Object catch (error) {
+          reReadError = error;
+          _states.remove(documentId);
+        }
+        final refreshed = _states[documentId];
+        _audit('commit_uncertain', {
+          'document': documentId,
+          'stored': refreshed?.sourceRevision ?? current.revision,
+          if (reReadError != null) 're_read': _reReadErrorLabel(reReadError),
+        });
+        final detail = [
+          if (commit.detail.isNotEmpty) commit.detail,
+          if (refreshed != null)
+            're-read established stored revision ${refreshed.sourceRevision}',
+          if (reReadError != null)
+            'the re-read failed (${_reReadErrorLabel(reReadError)}); the state is '
+                'invalidated, not re-asserted',
+        ].join('; ');
+        return _refusedCommit(
           registration,
           AisetFailure(
             AisetErrorCode.storageError,
             'The outcome of the write could not be established; the document state is '
                 're-read instead of the write being repeated',
-            detail: commit.detail,
+            detail: detail,
           ),
           issues: issues,
-          candidateText: candidateText,
+          candidateText: reportedCandidate,
           commit: commit.report,
         );
       }
-      return _refused(
+      return _refusedCommit(
         registration,
         AisetFailure(
           commit.status == AisetCommitStatus.revisionConflict
@@ -949,7 +1256,7 @@ final class AisetService {
           detail: commit.detail,
         ),
         issues: issues,
-        candidateText: candidateText,
+        candidateText: reportedCandidate,
         commit: commit.report,
       );
     }
@@ -1005,7 +1312,7 @@ final class AisetService {
       _states[documentId] = newState;
     }
 
-    // -- audit and subscriptions ----------------------------------------------
+    // -- audit and the prepared notification ---------------------------------
     final event = ChangeEvent(
       document: documentId,
       changedPaths: changedPaths,
@@ -1021,24 +1328,27 @@ final class AisetService {
       'application': application.label,
       'principal': principal.id,
     });
-    await _notify(state, newState, event, issues);
+    final delivery = _Delivery(previous: state, next: newState, event: event);
 
-    return AisetWriteResult(
-      document: documentId,
-      stored: true,
-      revision: newRevision,
-      descriptorRevision: registration.descriptor.revision,
-      activeRevision: activeRevision,
-      applicationState: application,
-      changedPaths: changedPaths,
-      issues: issues,
-      candidateText: candidateText,
-      commit: commit.report ??
-          CommitReport(
-              committed: true, revision: newRevision, document: documentId),
-      layerRevision: captured.layers,
-      resolverRevision: captured.resolver,
-      registryRevision: captured.registry,
+    return _CommitOutcome.committed(
+      delivery,
+      AisetWriteResult(
+        document: documentId,
+        stored: true,
+        revision: newRevision,
+        descriptorRevision: registration.descriptor.revision,
+        activeRevision: activeRevision,
+        applicationState: application,
+        changedPaths: changedPaths,
+        issues: issues,
+        candidateText: reportedCandidate,
+        commit: commit.report ??
+            CommitReport(
+                committed: true, revision: newRevision, document: documentId),
+        layerRevision: captured.layers,
+        resolverRevision: captured.resolver,
+        registryRevision: captured.registry,
+      ),
     );
   }
 
@@ -1070,16 +1380,39 @@ final class AisetService {
 
   /// The strictest `apply` policy among the changed paths.
   ///
-  /// A node without a declared policy means `restart`, so an
-  /// unmarked value never pretends to be live (`SPEC.md`
-  /// amendment 8). A path the descriptor does not govern contributes
-  /// nothing: an undeclared value is not something the host can
-  /// apply at all.
+  /// `SPEC.md` amendment 8 fixes the two rules this implements:
+  /// an undeclared path means `restart`, and the strictest policy
+  /// among the changed paths determines the result. A changed path the
+  /// descriptor governs contributes its declared policy; a changed path
+  /// it does NOT govern contributes `restart`, so an undeclared
+  /// key — including a `drop` of one — never rides a declared
+  /// `live` path's policy in a mixed batch (finding R2-04: the A39 defect
+  /// surviving for MIXED batches; the drop-only shape is pinned by the
+  /// A39 divergence case).
+  ///
+  /// What counts as GOVERNED is the same question the secret gate asks,
+  /// and it is answered the same way: [_governingNode] — the declared
+  /// node, else the parent's governance. The choice is deliberate (reviewer
+  /// brief T-60): positions `nodeAt` already resolves — declared
+  /// nodes, keys admitted by `additional_children`, array indices, union
+  /// children — are governed identically under both readings, and where
+  /// only the parent resolves (a drift key under a closed object) the
+  /// parent's inherited `apply` answers, exactly as it does for an
+  /// explicitly declared child of the same parent, so one position cannot
+  /// be secret-governed one way and apply-governed another. A path with NO
+  /// governing node even through the parent — a deeper drift under a position
+  /// the descriptor does not descend — contributes `restart`: strictest-safe,
+  /// and this is the case `continue` used to silently drop.
   ApplyPolicy _requiredPolicy(AisetDocumentRegistration registration, List<String> changedPaths) {
     final policies = <ApplyPolicy>[];
     for (final changed in changedPaths) {
-      final node = registration.descriptor.nodeAt(changed);
-      if (node == null) continue;
+      final node = _governingNode(registration.descriptor, changed);
+      if (node == null) {
+        // Strictest-safe: nothing is answerable for this path,
+        // so no declaration can promise the host it is live.
+        policies.add(ApplyPolicy.restart);
+        continue;
+      }
       final policy = ApplyPolicy.tryParse(node.apply);
       if (policy != null) policies.add(policy);
     }
@@ -1087,17 +1420,31 @@ final class AisetService {
     return ApplyPolicy.strictestOf(policies);
   }
 
-  /// Delivers the subscriptions and the post-commit observers, after
-  /// the lock and the commit.
+  /// What a committed write prepared for delivery, and the delivery
+  /// itself, run by the CALLER of [_commit] once the write gate is
+  /// released.
   ///
-  /// A listener that fails is reported to the audit
-  /// sink and never cancels the committed result
-  /// (`SPEC.md` amendment 9). A subscription whose
-  /// principal may not read a secret subtree is not delivered an event about
-  /// that subtree at all.
-  Future<void> _notify(AisetSnapshot previous, AisetSnapshot next, ChangeEvent event,
-      List<AisetIssue> issues) async {
+  /// Delivery is the subscriptions and the post-commit
+  /// observers, in the documented order, after the commit and outside
+  /// the lock (finding R2-05). A listener that fails is reported to
+  /// the audit sink and never cancels the committed result
+  /// (`SPEC.md` amendment 9). A subscription whose principal may not
+  /// read a secret subtree is not delivered an event about that
+  /// subtree at all.
+  ///
+  /// The caller awaits this before it answers, so the
+  /// external order "the notifications of a save are delivered
+  /// before that save's Future completes" holds exactly as it did
+  /// before; only the lock no longer wraps the host.
+  ///
+  /// DECISION(notify-gate): the live subscription list, the
+  /// path matching and the secret permission filter are all
+  /// still evaluated at DELIVERY time, not captured at plan time, so
+  /// moving the delivery did not freeze the registry
+  /// snapshot a listener sees.
+  Future<void> _deliver(_Delivery delivery) async {
     final runner = CallbackRunner(timeout: callbackTimeout, audit: _audit);
+    final event = delivery.event;
     for (final subscription in _subscriptions.active) {
       if (subscription.document != event.document) continue;
       final matched = subscription.matches(event.changedPaths);
@@ -1114,13 +1461,20 @@ final class AisetService {
       await runner.guarded((cancel) => subscription.listener(event), name: 'subscription');
     }
     if (_afterSave.isEmpty) return;
-    final before = immutableTree(previous.storedTree);
-    final after = immutableTree(next.storedTree);
+    final before = immutableTree(delivery.previous.storedTree);
+    final after = immutableTree(delivery.next.storedTree);
     for (final callback in List<AfterSaveCallback>.of(_afterSave)) {
       await runner.guarded(
           (cancel) => callback(before, after, event.toMap()), name: 'after_save');
     }
   }
+
+  /// The stable label a failed uncertain-commit re-read reports with:
+  /// the failure's code, or the exception type for a read that
+  /// threw outside the port contract. It names the class of the
+  /// error, never a value (`SPEC.md` amendment 26).
+  String _reReadErrorLabel(Object error) =>
+      error is AisetFailure ? error.code : '${error.runtimeType}';
 
   AisetWriteResult _refused(
     AisetDocumentRegistration registration,
@@ -1157,7 +1511,88 @@ final class AisetService {
     }
   }
 
+  /// A refusal inside [_commit]: nothing committed, so
+  /// nothing is delivered. The notification of a save
+  /// follows a commit and never a rejection.
+  Future<_CommitOutcome> _refusedCommit(
+    AisetDocumentRegistration registration,
+    AisetFailure failure, {
+    List<AisetIssue> issues = const [],
+    String? candidateText,
+    CommitReport? commit,
+  }) async =>
+      _CommitOutcome.refused(
+        _refused(registration, failure,
+            issues: issues, candidateText: candidateText, commit: commit),
+      );
+
   void _audit(String name, Map<String, Object?> payload) {
     _auditSink?.call(name, Map<String, Object?>.unmodifiable(payload));
   }
 }
+
+/// What one [_commit] run ended with: the result the
+/// caller answers with, and — for a COMMITTED run only — the
+/// notification the caller delivers after it releases the write
+/// gate (finding R2-05).
+///
+/// This is the whole point of the split: the commit
+/// cannot both hold the lock and wait for a host listener, because a
+/// listener that writes the same document waits for that same lock.
+/// A refusal carries no [delivery] and
+/// the caller performs no delivery for it.
+final class _CommitOutcome {
+  const _CommitOutcome.committed(this.delivery, this.result);
+  const _CommitOutcome.refused(this.result) : delivery = null;
+
+  /// The prepared notification, `null` for a refusal.
+  final _Delivery? delivery;
+
+  /// The result the caller returns after the delivery.
+  final AisetWriteResult result;
+}
+
+/// The data a delivered notification is made of: the snapshot before
+/// the commit, the committed snapshot after it, and the change
+/// event. All three are the COMMITTED state — the active-revision
+/// bookkeeping already ran inside the gate — so a
+/// listener that reads the document during delivery observes the new
+/// revision.
+final class _Delivery {
+  const _Delivery({
+    required this.previous,
+    required this.next,
+    required this.event,
+  });
+
+  /// The snapshot the write replaced.
+  final AisetSnapshot previous;
+
+  /// The snapshot the commit stored.
+  final AisetSnapshot next;
+
+  /// The event delivered to subscriptions and observers.
+  final ChangeEvent event;
+}
+
+/// [_authorized] as the seam for a snapshot built OUTSIDE this
+/// library — the bootstrap's reported snapshots: the
+/// last-known-good fallback (finding R2-03: the recovered fallback is
+/// document DATA and was handed over unprojected) and the
+/// `startedEmpty` placeholder (finding R2-03b, the same class).
+///
+/// It is deliberately NOT a member of [AisetService] and is NOT
+/// re-exported by `aiset_core.dart`: only a library that imports the
+/// pipeline library directly (today `bootstrap.dart`, exactly like its
+/// existing use of [AisetService.registrationOf]) can see it, so the
+/// package's product API gains no new method. It carries
+/// no policy of its own: it forwards to the ONE projection every other
+/// snapshot surface goes through, so a fourth surface cannot answer what
+/// [AisetService.load] refuses. It takes the CALLER's principal and must
+/// not be used to project a snapshot for someone else.
+AisetSnapshot authorizeSnapshotFor(
+  AisetService service,
+  AisetSnapshot snapshot,
+  Principal principal,
+) =>
+    service._authorized(snapshot, principal);

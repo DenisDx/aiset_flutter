@@ -1,0 +1,476 @@
+# TEST.md
+
+How to build, run and verify the tests of `aiset-flutter`.
+
+This document describes the checks that exist today and what they cover. It
+deliberately contains no execution results: those are recorded in project
+history. The normative requirements behind what is tested
+are `SPEC.md` (amendment 25 is the test matrix) and the `SPEC_.md`
+overlay; the stage plan is in `proposal_stage2_core_pipeline.md`.
+
+## 1. Prerequisites
+
+* **Dart / Flutter SDK 3.13 or newer.** Verified with Flutter 3.47.9
+  stable / Dart 3.13.7. `dart` is on the path below as `/opt/flutter/bin/dart`
+  where the SDK lives outside `PATH`.
+* **`aiset_core` and every storage/transport package are pure Dart**
+  (`SPEC.md` acceptance ID LIB-03): none has a Flutter dependency, so no
+  `flutter` command is needed and `dart test` is enough. This is enforced
+  behaviorally by `packages/aiset_core/test/package_rules_test.dart`.
+  `aiset_core` itself has no dependencies at all; the adapter packages depend on
+  `aiset_core` by path, and the one external pub dependency in the tree is
+  `package:web` (the browser bindings of `aiset_storage_web`). Test-only
+  dependencies are `test` and `lints`.
+* **Dependencies.** In each package: `dart pub get` (once per checkout, and
+  again after a `pubspec.yaml` change).
+* **No configuration is required to run any test.** No network, no
+  browser, no emulator, no environment variable.
+* **`.env` keys are optional and are never read by a test.** They exist
+  for development-time services only (see `.env.example`):
+  * `AISET_PYTHON_BASELINE` — the path of the Python reference clone.
+    It is consulted by exactly one thing: the corpus regeneration test, which
+    skips with an explicit reason when the variable is unset. It also
+    names the reference clone to two other development tools,
+    `tool/generate_corpus.dart` and the leak scan.
+  * `AISET_AI_BASE_URL`, `AISET_AI_MODEL`, `AISET_AI_API_KEY` — reserved for the
+    later AI stage; no current test reads them.
+  `.env` is machine data and is git-ignored (`SPEC.md` amendment 36); the tracked
+  template is `.env.example`.
+* **Python is needed only to REGENERATE the compatibility corpus**, never to run
+  any test (see §5). The corpus is versioned repository data:
+  a fresh clone passes its whole suite with no Python installed at all.
+
+## 2. Unit suites
+
+Run from the package directory. Every package is a separate pub package with
+its own `pubspec.yaml`.
+
+```bash
+cd packages/aiset_core &&      dart test      # core: parser, descriptor, resolver,
+                                               # validator, merge, pipeline, bootstrap
+cd packages/aiset_storage_io &&  dart test    # native-file adapter
+cd packages/aiset_storage_web && dart test    # localStorage / IndexedDB adapters
+cd packages/aiset_storage_host && dart test   # host-bridge adapter
+cd packages/aiset_remote &&      dart test    # aiset_service / document_api profiles
+```
+
+Single file or single case:
+
+```bash
+cd packages/aiset_core
+dart test test/compat_corpus_test.dart
+dart test test/compat_corpus_test.dart --name "operations produce the expected source text"
+```
+
+`aiset_storage_web` runs on the VM against the fakes in
+`packages/aiset_storage_web/test/test_utils/` (`FakeLocalStorageBackend`,
+`FakeIndexedDbBackend`) over the same production adapter classes; see §8.
+
+### What the `aiset_core` suites cover
+
+| Area | File(s) |
+|---|---|
+| JSON5 parse acceptance/rejection, values, round-trip | `compat_corpus_test.dart`, `lossless_test.dart`, `values_test.dart`, `round_trip_test.dart` |
+| Offsets (UTF-8 bytes vs UTF-16 code units), dual positions | `offsets_test.dart` |
+| Comment ownership model | `comment_ownership_test.dart` |
+| Mutation postconditions of the source engine | `mutation_postcondition_test.dart` |
+| Descriptor grammar, compile diagnostics, revisions, localized text | `descriptor_compile_test.dart`, `descriptor_corpus_test.dart`, `descriptor_revision_test.dart`, `descriptor_text_test.dart`, `descriptor_text_key_tags_test.dart` |
+| Resolver, layers, provenance, six leaf states | `resolver_test.dart`, `resolver_corpus_test.dart` |
+| Value validator and resource-limit profile | `validator_corpus_test.dart` |
+| Merge base/update and input immutability | `merge_corpus_test.dart` |
+| Write pipeline: revisions/CAS, batches, dry run, rejections, views, callbacks, subscriptions | `pipeline_corpus_test.dart`, `storage_port_test.dart`, `errors_test.dart` |
+| Bootstrap source decision, seed/LKG | `bootstrap_test.dart`, `bootstrap_seed_lkg_test.dart`, `bootstrap_integration_test.dart` |
+| Repository hygiene (SEC-02 local-data scan, LIB-04 author neutrality), package rules | `repository_hygiene_test.dart`, `package_rules_test.dart` |
+| Corpus regeneration guard | `corpus_generator_test.dart` (skips without `AISET_PYTHON_BASELINE`) |
+
+### What the adapter packages cover
+
+| Package | Area | File(s) |
+|---|---|---|
+| `aiset_storage_io` | atomic replace, cross-process compare-and-swap, lock timeout/contention, `.back` backup chain, last-known-good recovery, corrupt-document handling, durability ordering at each commit point, capability honesty, byte round-trip, two-writer race | `compare_and_swap_test.dart`, `lock_contention_test.dart`, `backup_chain_test.dart`, `corrupt_document_test.dart`, `durability_seam_test.dart`, `capabilities_test.dart`, `round_trip_test.dart`, `pipeline_integration_test.dart`, `race_worker.dart` (helper) |
+| `aiset_storage_web` | localStorage/IndexedDB adapters over fakes: persistence across adapter re-instantiation, CAS, absent-vs-corrupt, quota and availability, anti-inflation of declared guarantees, byte round-trip | `persistence_test.dart`, `compare_and_swap_test.dart`, `absent_vs_corrupt_test.dart`, `quota_and_availability_test.dart`, `anti_inflation_test.dart`, `capabilities_test.dart`, `round_trip_test.dart`, `pipeline_integration_test.dart` |
+| `aiset_storage_host` | host-bridge reads/writes, create-if-absent through the host callback, host failure mapping | `host_bridge_test.dart`, `host_create_test.dart` |
+| `aiset_remote` | the `aiset_service` and `document_api` profiles: envelope codec, operation planning, revision handling, remote pipeline integration | `envelope_codec_test.dart`, `operations_planner_test.dart`, `service_profile_test.dart`, `document_profile_test.dart`, `pipeline_integration_test.dart` |
+
+## 3. Functional tests
+
+End-to-end scenarios that drive a whole user-visible flow through the
+public API rather than one engine at a time. They must pass
+with no environment configuration at all.
+
+```bash
+cd packages/aiset_core
+dart test test/functional
+
+cd packages/aiset_functional
+dart test test/functional     # cross-adapter suite; passes with
+                              # AISET_PYTHON_BASELINE unset
+```
+
+| Area | File |
+|---|---|
+| Source preservation through the real service pipeline: acceptance half (exact committed bytes, re-parse, comment survival at pinned UTF-8 byte offsets with pinned ownership) and rejection half (documented stable code plus byte-identical storage) | `packages/aiset_core/test/functional/preservation_pipeline_test.dart`, scenarios in `preservation_scenarios.dart`, expectations in `preservation_pins.dart` |
+| CAS integrity across every adapter: two writers, one document, the loser class decided by each adapter's declared capabilities (memory, native file incl. a real two-process race, both Web fakes, the host bridge, both remote profiles) | `packages/aiset_functional/test/functional/cas_across_adapters_test.dart`, helpers in `cas_support.dart` and `cas_host_fakes.dart` |
+| Capability honesty: the whole declared capability matrix (every flag and note verbatim), the localStorage single-writer gate, the lying-host pass-through, the `advertisedCapabilities` lower-but-never-raise rule | `packages/aiset_functional/test/functional/capabilities_honesty_test.dart` |
+| Durability ordering as the service pipeline experiences it: syncFile → rename → syncDirectory around the pipeline's candidate, the refused-sync shapes, the default seam on the host | `packages/aiset_functional/test/functional/durability_order_test.dart` |
+| Bootstrap decision order over the REAL adapters: 53 matrix cells (7 adapters × the amendment-11 read classes) with exact port call counts and resulting bytes, the A45 honest first-run refusal, unavailable-never-seeds including a lying host, LKG consulted only where declared, and the revision-per-backend model | `packages/aiset_functional/test/functional/bootstrap_decision_test.dart` |
+| SEC-01 secret surfaces through `AisetService`: the secret shapes (top level, in an object, in an array of objects, under a union, on an array ITEM node, declared on the ROOT, and reachable only as a resolved DEFAULT) × four principals, over load/`get`/events/write refusals/merge, the `candidateText` result surface, `confirmApplied`, and the bootstrap `loaded`/`recoveredFromLkg`/`startedEmpty` reports enumerated by the TESTGAP-1 surface matrix | `packages/aiset_core/test/functional/secret_surfaces_test.dart` |
+
+Every functional test passes. The two full-`aiset_core` counts
+below differ by exactly one case: `corpus_generator_test.dart` skips
+with an explicit reason when `AISET_PYTHON_BASELINE` is unset
+(§1, §5). Expect `aiset_core test/functional` to end
+`+374` and `aiset_functional` to end `+92` with no failures, and the
+full `cd packages/aiset_core && dart test` to end
+`+1901 ~1` with the baseline unset and `+1902` with it.
+
+The functional directory is described in
+`packages/aiset_core/test/functional/README.md`. The cross-adapter suite
+lives in the dev-only aggregator package `packages/aiset_functional` (no
+`lib/`, `publish_to: none`, every package dependency is a dev-dependency; see
+`TODO.md` T-53); like every functional test above it must pass with no
+environment at all — in particular with `AISET_PYTHON_BASELINE` unset, since
+none of these scenarios touches the Python baseline.
+
+## 4. Hygiene tests
+
+These are ordinary unit tests, and they are the checks that a fresh clone
+is clean and buildable by someone who is not the original author.
+
+```bash
+cd packages/aiset_core
+dart test test/repository_hygiene_test.dart   # SEC-02, LIB-04
+dart test test/package_rules_test.dart        # LIB-03, fixture inventory
+```
+
+Both walk the directory tree rather than asking git, so they work
+in a checkout with no `.git`. `repository_hygiene_test.dart`
+fails on a private-range address literal, a local
+endpoint host, a machine-specific absolute path, or a key/token shape anywhere in
+tracked content (prose included), and fails when executable content references
+one author's agent tooling. It also compares tracked content against the
+machine-identifying values in the **process environment**, so running it with
+`AISET_PYTHON_BASELINE` set additionally proves no tracked file contains the
+reference-clone path.
+
+## 5. Compatibility corpus: running vs regenerating
+
+**Running** the corpus tests needs nothing but the repository: the
+generated fixtures under `fixtures/python_compat/` and the
+`fixtures/BASELINE` record are versioned data.
+
+**Regenerating** them executes the Python behavioral baseline (SPEC.md
+amendment 24) and therefore needs the reference clone. From the **repository
+root**:
+
+```bash
+AISET_PYTHON_BASELINE=<path-to-the-aiset-python-clone> \
+  dart run tool/generate_corpus.dart
+```
+
+That full form runs the baseline's own test suite first and refuses to
+generate from an unhealthy oracle. Do **not** pass
+`--skip-oracle-check` for a real re-baseline; it exists for bisecting the
+generator itself.
+
+```
+--baseline <path>    reference clone root (default $AISET_PYTHON_BASELINE)
+--python <exe>       interpreter (default <baseline>/.venv/bin/python, else python3)
+--out <dir>          output root (default <repo>/fixtures)
+--skip-oracle-check  do not run the baseline test suite before generating
+--help               show this text
+```
+
+Exit codes: `0` success, `64` usage error, `70` generation failure,
+`75` the oracle is unhealthy (its own suite is not green).
+
+Generation is deterministic: the same baseline commit and the same generator
+sources produce byte-identical fixtures, and no timestamp or machine path is
+written into any tracked file. `corpus_generator_test.dart`
+asserts exactly that — it regenerates into a scratch directory and fails if
+anything in `fixtures/` would change. Editing anything
+under `tool/` changes the recorded generator hash and forces a regeneration
+commit.
+
+Where the baseline is **wrong**, the case keeps the baseline bytes as
+`baselineEvidence`, carries a `divergence` block naming the item reported to
+the Python team, and asserts the corrected expectation — never a skip
+(`SPEC_.md` amendment 38). `compat_corpus_test.dart` checks that structure.
+
+Running the reference clone must leave it pristine: set
+`PYTHONDONTWRITEBYTECODE=1` and use `pytest -p no:cacheprovider`, and check
+`git status --porcelain` inside the clone afterwards.
+
+## 6. Static analysis
+
+Every package, from its own directory:
+
+```bash
+cd packages/aiset_core &&        dart analyze
+cd packages/aiset_storage_io &&  dart analyze
+cd packages/aiset_storage_web && dart analyze
+cd packages/aiset_storage_host && dart analyze
+cd packages/aiset_remote &&     dart analyze
+cd packages/aiset_functional &&  dart analyze
+```
+
+All packages share `analysis_options.yaml`: `package:lints/recommended`
+plus `strict-casts`, `strict-inference`, `strict-raw-types`,
+`public_member_api_docs`, `always_declare_return_types`, `prefer_final_locals`,
+`avoid_redundant_argument_values`, `unnecessary_parenthesis`. A clean run means
+zero issues, not zero errors.
+
+**Formatting.** The tree is hand-formatted at roughly 100
+columns. A bare `dart format` uses the 80-column default and reflows large
+parts of the tree; do **not** run it on existing files. Format only a file
+you are creating, and only with the repository's effective width, or
+leave the formatting to your editor.
+
+## 7. Planned functional areas
+
+The functional suite is being built up over stage 2. Beyond the preservation
+pipeline scenarios that landed first, the remaining areas mirror the stage-2
+priorities in `proposal_stage2_core_pipeline.md` and the matrix in `SPEC.md`
+amendment 25.
+
+**Cross-adapter semantics — what is shared and what is per-adapter.**
+The `AisetStorage` port fixes the vocabulary (`AisetCommitStatus`
+committed / revisionConflict / rejected / uncertain / alreadyExists) and the
+capability table fixes what each adapter may promise, so a handful of
+invariants are the same claim over every backend: a two-writer
+race has exactly one winner; the loser is refused with the class its
+adapter *declares* (a real `REVISION_CONFLICT` where `conditionalWrite` is
+true, `UNSUPPORTED_CAPABILITY` from the pipeline's single-writer gate where it
+is false); a loser never silently rewrites the winner's bytes; the
+committed revision matches that adapter's storage model; and the post-race
+state re-parses. What is *not* shared — and must be pinned per adapter,
+never assumed from a single in-memory model — is **where** the guarantee comes
+from and **how far it reaches**: the native file checks the revision
+under a cross-process sidecar lock but explicitly does **not** exclude two
+isolates of one process; the browser localStorage adapter runs
+the check-then-write in a single synchronous JS turn but declares
+`conditionalWrite: false` because nothing coordinates two tabs;
+the IndexedDB adapter orders it inside one readwrite transaction
+the platform serializes per origin, so it honestly claims both flags;
+and the two remote profiles defer the whole atomicity to the server (an HTTP
+`If-Match`/`If-None-Match` at the origin, or the Python service's own
+under-lock disk re-compare). The revision *token* itself is not
+portable: native/IndexedDB/localStorage hash the source bytes/text, the
+`document_api` profile hashes the stored bytes (ETag), the
+`aiset_service` profile returns the server's hash over the on-disk bytes, and a
+`host_api` host may mint opaque tokens the bridge forwards verbatim —
+so "committed revision == sha256 over stored bytes" holds for the local and
+`document_api` models and is **explicitly not claimed** for an opaque-token
+host. These scenarios are the substance of the three stage-2
+functional files below; they are authored, validated and
+now **placed** in the dev-only aggregator `packages/aiset_functional`
+(run commands in §3), so they are recorded here as covered.
+
+* **Covered** — CAS integrity across every adapter: two writers, one
+  document, one winner and one `REVISION_CONFLICT`, verified against
+  each adapter's declared guarantees rather than against a
+  shared in-memory assumption (`aiset_storage_io`,
+  `aiset_storage_web`, `aiset_storage_host`, `aiset_remote`).
+  Acceptance ID STO-01, REV-01. The full set of per-adapter
+  invariants is the paragraph above; the test
+  (`packages/aiset_functional/test/functional/cas_across_adapters_test.dart`,
+  14 cases) and the capability-matrix test (next item, 5 cases) each
+  drive all four adapters plus memory in **one file**, which no single
+  adapter package can host: every adapter package depends only
+  on `aiset_core`, and `aiset_core` depends on nothing, so no
+  single package's dependency closure ever sees two adapters.
+  FINDING-B1 is **RESOLVED**: the coordinator chose the dev-only
+  aggregator package (`TODO.md` T-53), whose
+  cross-package edges are dev-dependencies only and which ships
+  nothing. The suite runs with
+  `cd packages/aiset_functional && dart test test/functional`
+  (92 cases across the four files in that directory as of this
+  writing; the functional aggregator's own count, not a per-file one).
+* **Covered** — bootstrap decision order over the REAL adapters, not
+  only over a scripted store: the 53-cell matrix (memory,
+  native file, both Web fakes, the host bridge, both remote profiles ×
+  present-valid / present-invalid / absent / corrupt / unavailable /
+  forbidden) asserts the documented `AisetBootstrapOutcome`
+  and read class, the stable code, the exact note list, the exact port call
+  counts (`read`, `createIfAbsent`; `compareAndSwap` is zero in every
+  cell) and the bytes the backend is left holding; plus the A45 honest
+  first-run refusal (`aiset_service` classifies an absent document as
+  UNAVAILABLE and sends nothing beyond the one load; a host without
+  an atomic create lands on `firstRunBlocked` with the out-of-band
+  guidance), the "unavailable is never absent" battery including a
+  host that reports failure while it really holds a document, the
+  LKG seam consulted only where the adapter declares `loadLkg` (with a real
+  `.back` chain on the file adapter), and the per-backend revision model
+  (byte/text digest, envelope-internal token, opaque host token).
+  Acceptance IDs STO-05, STO-06, LKG-01.
+  `packages/aiset_functional/test/functional/bootstrap_decision_test.dart`
+  (68 cases):
+  `cd packages/aiset_functional && dart test test/functional/bootstrap_decision_test.dart`.
+* **Covered** —
+  capabilities honesty: no adapter may claim a guarantee its backend
+  does not provide, and the pipeline refuses to write through an adapter that
+  declares no conditional write unless the host explicitly accepted the limited
+  single-writer mode. Acceptance ID STO-04. Same single-file,
+  all-adapter shape as the item above, so it lives in the same aggregator:
+  `packages/aiset_functional/test/functional/capabilities_honesty_test.dart`
+  (5 cases, validated; the FINDING-B1 blocker applies and is resolved the
+  same way).
+* **Covered**
+  — durability ordering: what survives a crash at each point of a
+  commit, and what the `.back` chain contains afterwards. Acceptance IDs STO-02, STO-03.
+  This scenario needs only `aiset_core` + `aiset_storage_io`, so the
+  originally requested path was
+  `packages/aiset_storage_io/test/functional/durability_order_test.dart`.
+  FINDING-B2 is **RESOLVED**: the coordinator moved the
+  validated file into place (the tester's edit-permission problem
+  is an open operator-side configuration matter, tracked in the
+  coordinator notes, not a code issue), and chose the
+  dev-only aggregator (`TODO.md` T-53) as its home so the
+  stage-2 functional family stays in one runnable place:
+  `packages/aiset_functional/test/functional/durability_order_test.dart`
+  (5 cases, validated; run with `cd packages/aiset_functional &&
+  dart test test/functional`).
+* **Covered** — eighteen-code reachability table: every `AisetErrorCode.all`
+  code reached through a public surface with the baseline
+  code→HTTP-status table pinned statically from one executed
+  `errors.py` read (committed test needs no Python); anti-vacuity
+  asserts count==18 and set closure.
+  `packages/aiset_core/test/functional/error_codes_table_test.dart`.
+* **Covered** — whole-document corpus sweep: all 135 `operations` fixtures
+  plus pipeline_operations/pipeline_rejections (79) replayed through a fresh
+  full `AisetService`, and `parse_accept` (58) read back through the
+  service; service-level deviations are a registered exception table (candidate
+  bytes still asserted equal to baseline), so a NEW unregistered refusal fails the
+  sweep. `packages/aiset_core/test/functional/corpus_sweep_test.dart`.
+* **Covered** — secret surfaces through
+  `AisetService`: the secret shapes (top-level, inside an object, inside an
+  array of objects, under a union alternative, on an array ITEM node, and on
+  the ROOT itself) ×
+  four principals (demo, no
+  `settings_read_secret`, no `settings_edit_secret`, no `settings_write`) over
+  the load views, `get`, subscriptions, write refusals, the merge
+  guarantee of `SPEC_.md` amendment 45, the `candidateText` result surface,
+  `confirmApplied`, the bootstrap `loaded`/`recoveredFromLkg`/`startedEmpty`
+  reports, and the diagnostic/audit reason
+  channel. Each no-leak assertion scans the serialized surface for the full
+  marker and for its prefixes. Acceptance ID SEC-01.
+  `packages/aiset_core/test/functional/secret_surfaces_test.dart`
+  (33 cases, all green):
+  `cd packages/aiset_core && dart test test/functional/secret_surfaces_test.dart`.
+
+  **Findings R2-01, R2-02, R2-03 (HIGH, SEC-01) — RESOLVED.** Three more
+  instances of the same class: a data-returning surface that bypassed
+  the authorization gate. (1) `confirmApplied` performed no permission check
+  and returned the raw internal snapshot; it now requires
+  `settings_write` (amendment 8 gives the confirmation to the host that
+  wrote) and returns the same projection `load` answers,
+  while the active-tree and cached-state bookkeeping still runs on the
+  full snapshot. (2) A descriptor whose ROOT node itself is
+  `secret: true` (legal grammar; the baseline accepts it) leaked the whole
+  value through `load`/`reread` while `get('')` refused and
+  `candidateText` withheld — three surfaces, three answers. The gate is now
+  at the top of the projection, asks the same `_governingNode` the member,
+  item and candidate branches ask, and answers a secret root with the fully
+  withheld snapshot (absent trees, no provenance, one `secret_redacted`
+  at the root pointer, `rawSourceVisible` false). (3) The bootstrap's
+  `recoveredFromLkg` snapshot was built by `buildSnapshot` directly and
+  reported unprojected; it is now projected through the service's one gate,
+  matching the `loaded` path. Prevention: the file's TESTGAP-1 group enumerates
+  every data-returning service and bootstrap surface × the secret
+  shapes × {no `settings_read_secret`, no permissions} and marker-scans every
+  cell; the matrix was verified RED on the pre-fix code (the
+  `confirmApplied`, `load`/`reread`, `bootstrap.loaded` and
+  `bootstrap.recoveredFromLkg` cells for the affected fixtures) and
+  GREEN after the fixes.
+
+  **Finding T2C-SECR-01 (HIGH, SEC-01) — RESOLVED.** It had two parts, both
+  now fixed and pinned. (1) `AisetWriteResult.candidateText` and
+  `AisetValidationResult.candidateText` used to return the COMPLETE stored
+  source — every declared secret verbatim — to a principal with no
+  `settings_read_secret`, on the dry run, on a successful
+  write and on a `VALIDATION_ERROR` refusal, while the parallel surface
+  `AisetSnapshot.sourceText` throws `SECRET_ACCESS_DENIED` for that principal
+  over exactly those bytes; the result surfaces now report a projection with
+  the inaccessible secret subtrees dropped. (2) The value-view filter
+  missed a secret declared on an ARRAY ITEM node
+  (`list: { type: "array", children: { type: "string", secret: true } }`):
+  the snapshot carried the item verbatim, left `rawSourceVisible`
+  true and emitted no `secret_redacted`, while `get('/list/0') refused the
+  same pointer. Both surfaces now resolve the governing node through one
+  shared accessor, so they cannot drift again.
+
+  **Finding T2C-SECR-02 (LOW, pinned as implemented behavior)** — an
+  event delivered to a subscriber watching only an open path still
+  lists the secret PATH in `changedPaths`, while a catch-all subscriber is
+  suppressed entirely. What is disclosed is a pointer, not a value, and the same
+  pointers are already disclosed by the `secret_redacted` snapshot report, so
+  amendment 9's "MUST NOT leak a secret subtree through events"
+  is not contradicted; the suppression/delivery asymmetry is left for a
+  coordinator decision.
+
+  **Not testable yet (coverage gap, not a failure)** —
+  the brief's export, search, tree-node and doctor surfaces do
+  not exist in this tree: `grep` finds no `export_secrets` /
+  secret-omission helper (`SPEC_.md` 45 is explicitly "confirmed
+  requirement (not yet implemented)"), no search entry point and no
+  doctor (`SPEC.md` amendments 13/15/16, stage 3+), and masking is stage-5 UI
+  (amendments 40/44). The only part of amendment 45 that IS production code —
+  "an absent key in the update is not a write over the base" — is tested at
+  the merge level, together with the array limitation amendment 45
+  requires to stay visible. The remaining slices of these
+  acceptance IDs stay **Planned** for their own stages.
+* **Planned** — localized descriptor text: wrapper form, tag grammar and RFC-4647
+  truncation lookup, resolution order, the stable translation key, and the reported
+  fallback. Acceptance IDs DSC-02, DSC-03, LOC-02..04.
+  Scope note: the descriptor-layer half already has authored unit
+  coverage (`packages/aiset_core/test/descriptor_text_test.dart`,
+  `descriptor_text_key_tags_test.dart`); what is still owed is the
+  service-level functional story, including the host-translator
+  override and the *reported* fallback.
+* **Planned** — baseline differential sweep: the corpus areas replayed as
+  whole-document scenarios through the service rather than one engine call at a time.
+  Scope note: needs `AISET_PYTHON_BASELINE` for the comparison and must stay
+  separable from the hermetic suites above (it does not belong in
+  `aiset_functional`, which is hermetic by contract).
+* **Planned** — the 18 stable error codes as a table: every code in
+  `AisetErrorCode.all` reached through the public API, with its envelope shape
+  and HTTP status. Acceptance ID OPS-01, `SPEC.md` amendment 26.
+  Scope note: the codes and their HTTP statuses are already pinned in
+  `aiset_remote`'s envelope codec; the gap is reaching each
+  one through `AisetService`/`AisetBootstrap` and asserting the envelope.
+* **Planned** — two-process / two-context races beyond the file adapter.
+  `aiset_storage_io` already proves this for the native
+  file: `compare_and_swap_test.dart` spawns
+  `packages/aiset_storage_io/test/race_worker.dart` as a **real second OS
+  process** against one document file (CAS race, create race, torn-write
+  watcher, foreign lock holder), because the lock and the compare-and-swap
+  have to hold between independent programs. What remains **planned** is the
+  equivalent cross-context proof for the Web adapters
+  (two tabs / two isolates) and for the remote backends, which is exactly
+  where `SPEC.md` amendment 8 forbids an adapter from
+  selling an in-isolate mutex as concurrency support.
+
+## 8. Not verifiable in this environment
+
+Per `ROADMAP.md` decision **D-06** and standing rule 13, "verified"
+means what this environment can actually execute. The following are
+**unverified** and must be reported as unverified rather than as passing:
+
+* **Real browser bindings.** No browser is installed here, so
+  `flutter test --platform chrome` and `dart test -p chrome` cannot run.
+  `aiset_storage_web` is therefore tested on the VM against fakes over the
+  same production classes; the real browser bindings under
+  `packages/aiset_storage_web/lib/src/bindings/` (`dart:js_interop` /
+  `package:web` localStorage and IndexedDB calls) are not
+  executed. Web runtime behavior is checked only through the externally hosted
+  Flutter Web build.
+* **Android emulator.** No emulator image is running in this container; starting
+  one is a manual step (`emulator -avd "$ANDROID_AVD_NAME" -no-window -no-audio
+  -gpu swiftshader_indirect`, then wait for `sys.boot_completed` to report `1`).
+  Until then no on-device check is claimed.
+* **Desktop platform matrix.** No Linux desktop toolchain (clang, cmake, ninja,
+  pkg-config) and no sudo, so the Linux/Windows/macOS desktop builds cannot be
+  compiled or run here. The desktop claims stay unverified.
+* **Anything in `aiset_flutter`.** The Flutter layer does not exist yet, so
+  every widget, renderer, accessibility, theme and localization
+  scenario of `SPEC.md` amendment 25 is untestable by construction until stage 3.

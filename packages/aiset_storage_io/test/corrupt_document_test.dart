@@ -13,7 +13,7 @@ import 'test_utils/helpers.dart';
 /// * invalid UTF-8 at the path: the baseline lets a raw
 ///   `UnicodeDecodeError` escape `store.read()` and `service.load()`
 ///   (executed). Here: a clean `STORAGE_ERROR` failure, the file
-///   untouched — PENDING-A42c.
+///   untouched — A44.
 /// * a directory at the path: the baseline crashes on the
 ///   NEXT write with `IsADirectoryError` from
 ///   `read_bytes()` (executed); its `read` path wraps
@@ -40,7 +40,7 @@ void main() {
                   .writeAsBytesSync([0x7B, 0x20, 0x61, 0xFF, 0xFE, 0x7D]);
               final failure = await captureError(storageIn(dir).read());
               expect(failure, isA<AisetFailure>(),
-                  reason: 'PENDING-A42c: a stable code, not a raw exception');
+                  reason: 'A44: a stable code, not a raw exception');
               expect((failure! as AisetFailure).code, AisetErrorCode.storageError);
             }));
 

@@ -17,7 +17,9 @@
 ///
 /// `description` and `title` accept the two forms of `SPEC_.md`
 /// amendment 41: a string, which doubles as a translation key, or the
-/// `{ default, text }` wrapper. See [DescriptorText].
+/// `{ default, text, key }` wrapper, where `key` is the stable
+/// translation key of the text (`SPEC_.md` amendment 46).
+/// See [DescriptorText].
 library;
 
 import 'dart:convert';

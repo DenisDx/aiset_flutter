@@ -27,7 +27,7 @@ import 'test_utils/helpers.dart';
 ///   save LOSES the BOM (executed: a BOM'd file saved through
 ///   `Service.set` came back without the mark bytes). This adapter
 ///   keeps the mark as the first character of the text, so a write
-///   round-trips byte-identically (PENDING-A42a — a Python defect we
+///   round-trips byte-identically (A42 — a Python defect we
 ///   do not reproduce).
 /// * `read_bytes` of an absent file raises `StorageError`
 ///   ("does not exist") — never an empty document.
@@ -72,7 +72,7 @@ void main() {
           );
           expect(result.status, AisetCommitStatus.committed);
           expect(File('${dir.path}/cfg.json5').readAsBytesSync(), original,
-              reason: 'PENDING-A42a: the BOM must survive a save');
+              reason: 'A42: the BOM must survive a save');
         }));
 
     test('CRLF, bare-CR and trailing-newline content survive a round trip',

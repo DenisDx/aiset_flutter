@@ -22,7 +22,7 @@
 /// computes that flag from the ALREADY-decoded text, so the flag is
 /// always false and the mark is silently lost on the first save
 /// (verified by execution). We do not reproduce that defect
-/// (PENDING-A42a, `SPEC_.md` amendment 38).
+/// (A42, `SPEC_.md` amendment 38).
 part of 'native_file_storage.dart';
 
 /// The "file not found" OS error code. It is 2 (ENOENT) on Linux,
@@ -83,18 +83,26 @@ String _decodeText(Uint8List bytes) {
 bool _startsWithBom(List<int> bytes) =>
     bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
 
-/// Pushes the written bytes out of the user-space buffer.
-///
-/// DECISION(durability): `dart:io` exposes no `fsync` and no directory
-/// sync, so a power loss can lose a rename the baseline would
-/// (best-effort) have survived — the baseline fsyncs the temp file and
-/// the parent directory, and silently ignores a refused directory
-/// fsync. Atomicity against concurrent readers and writers — the
-/// property the CAS promise and the two-process race test are about —
-/// comes from the same-directory rename, which `dart:io` does provide,
-/// and not from fsync. Closing the power-loss durability gap needs FFI
-/// and is a 2E-c decision, not a silent extra dependency here.
-Future<void> _flushToOs(RandomAccessFile file) => file.flush();
+// The two durability layers of a commit, kept deliberately
+// separate:
+//
+// * `RandomAccessFile.flush()` — all `dart:io` offers by
+//   itself. It moves the bytes out of the Dart user-space buffer into
+//   the OS; it says nothing about the storage device, so a power loss
+//   can still lose them.
+// * `fsync` of the file and then of the parent directory — the
+//   storage-level half, which `dart:io` exposes
+//   neither for a file nor for a directory. It lives in the
+//   seam of `durability.dart`, called by
+//   `AisetNativeFileStorage._atomicReplace` between the flush and the
+//   rename (and after it, for the directory).
+//
+// Atomicity against concurrent readers and writers — the
+// property the CAS promise and the two-process race test are about —
+// comes from the same-directory rename, not from either sync. The two
+// guarantees are orthogonal, which is why the seam reports
+// `flush_only` honestly rather than counting a flush as
+// durability.
 
 /// The last path component, for either separator.
 String _basename(String path) {

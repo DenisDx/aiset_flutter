@@ -74,6 +74,36 @@ final class AisetMemoryStorage implements AisetStorage {
     return AisetCommitResult(AisetCommitStatus.committed, revision: _revision);
   }
 
+  /// Stores [sourceText] only while nothing is stored yet
+  /// (`SPEC.md` amendment 11: the initial create is create-if-absent).
+  ///
+  /// The check and the write are one synchronous body with no
+  /// await between them, so two concurrent callers inside this
+  /// isolate cannot both see "absent": exactly one gets
+  /// [AisetCommitStatus.committed] and the other
+  /// [AisetCommitStatus.alreadyExists] with the winner's revision. Like the
+  /// rest of this store the guarantee is in-isolate only, which
+  /// [capabilities] already declares (`crossContextConcurrency:
+  /// false`).
+  ///
+  /// The CAS behavior of this test double is deliberately
+  /// left alone: a store whose [compareAndSwap] runs on an absent
+  /// document still creates it, which no durable adapter may do.
+  @override
+  Future<AisetCommitResult> createIfAbsent(String sourceText) async {
+    final existing = _revision;
+    if (existing != null) {
+      return AisetCommitResult(
+        AisetCommitStatus.alreadyExists,
+        revision: existing,
+        detail: 'a document is already stored; a create never overwrites it',
+      );
+    }
+    _text = sourceText;
+    _revision = sourceRevisionOfText(sourceText);
+    return AisetCommitResult(AisetCommitStatus.committed, revision: _revision);
+  }
+
   @override
   String toString() => 'AisetMemoryStorage(${_revision ?? '<absent>'})';
 

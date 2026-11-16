@@ -1,9 +1,11 @@
 # ARCHITECTURE.md — aiset-flutter
 
-Implementation status: **no code exists yet.** This document therefore records the *target* architecture
-approved in `SPEC.md`, so that agents have one place describing how the system will be organized. Per
-`AGENTS.md` this file must describe the implemented architecture: each section carries a status marker and
-MUST be rewritten to actual state as soon as the corresponding stage in `ROADMAP.md` lands. Until then
+Implementation status: **stage 1 and the stage-2 core are implemented and tested**
+(packages and rows below marked `implemented`). UI, AI, remote
+interop against a live backend and the wider platform matrix are not built;
+for those, this document records the approved target architecture from `SPEC.md`.
+Per `AGENTS.md` each section carries a status marker and MUST be rewritten to
+actual state as soon as the corresponding stage in `ROADMAP.md` lands; until then
 `Status: planned` means "not built", never "done".
 
 Behavioral authority: the **newest commit** of Python `aiset`, with its code and tests preferred
@@ -28,7 +30,7 @@ aiset-flutter/
   TODO.md                       Near-term actionable tasks.
   DOCUMENTS.md                  Document catalog and restrictions.
   memory/                       Shared project memory (history.md, context.md).
-  packages/                     Published artifacts. Status: planned.
+  packages/                     Published artifacts. Status: implemented (core layer, 2026-11-13).
     aiset_core/                   Pure Dart: JSON5 CST, descriptor compiler, resolver, validator,
                                   merge, pointer, service pipeline, memory store, error codes.
     aiset_flutter/                Widgets, AisetEditorController, typed bindings, theme, ARB
@@ -41,6 +43,8 @@ aiset-flutter/
     aiset_ai/                     Assistant, tool loop, proposals, provider interfaces, AI panel.
     aiset_ai_openai/              OpenAI-compatible Chat Completions provider.
     aiset_mcp/                    Optional MCP facade over the same service. DEFERRED (S:33).
+  packages/aiset_functional/    Dev-only cross-adapter functional suite (test-only,
+                                publish_to: none, no lib/). Status: implemented 2026-11-13.
   examples/                       Runnable apps, also the product's living documentation.
     basic_editor/                   Zero-override quick start (S:24a).
     showcase/                       Declarative scenario registry over a library test harness.
@@ -78,16 +82,16 @@ list. The Python project is a source of required behavior, not of structure (`S:
 
 | Boundary | Responsibility it encapsulates | Public surface | Must not know |
 |---|---|---|---|
-| core / json5 | Lossless JSON5 CST, byte-accurate splices, comment ownership, placeholder nodes. Status: implemented, corpus-verified against the baseline | `parse`, `Json5Document.find` / `findParent` / `paths` / `sourceOf`, `applySet`, `applyAdd`, `applyRemove`, `applyMove`, `applyRename` | Flutter, files, HTTP |
-| core / descriptor | Compile envelope 1.0 plus `x_aiset_flutter`, typedefs, fragments, structural rules, diagnostics; resolve the two `description` and `title` forms to display text (`S:41`) | `compileDescriptor`, `validateDescriptor`, `nodeAt`, `revisionOf`, description resolution | Storage, rendering |
-| core / resolver | `${VAR}` single-pass resolution, precedence chain, conversion, provenance | `resolveValue`, `buildEffective`, injected `Resolver` sources | Process environment, secret stores |
-| core / validator | Type, constraint, limit, union and dynamic-key checks; structured issues | `validateValue`, `validateDocument`, `Limits` | Presentation |
-| core / service | The one write path: authorize → revisions → candidate → resolve → validate → preserve → probe → recheck → commit → apply → audit (`S:8`) | `AisetService`, `AisetDocumentRegistration`, `openSession`, operations, doctor, rollback, subscribe | Transport details, widgets |
-| core / storage port | Abstract adapter contract plus capability flags (`S:10`, `S:11`) | `AisetStorage`, `AisetStorageCapabilities` | Concrete backends |
-| `aiset_storage_io` | File and app storage, locking, atomic replace, backup rotation, LKG | `native_file`, `app_storage` adapters | Descriptor semantics |
-| `aiset_storage_web` | localStorage and IndexedDB adapters, quota and availability errors, envelope atomicity | same port | Cross-tab promises it cannot keep |
-| `aiset_remote` | `aiset_service` and `document_api` profiles, envelope mapping, uncertain-outcome handling | same port plus profile config | Server-side file paths |
-| `aiset_storage_host` | Calls the host object; never opens host files | `AisetHostStorage` bridge | Host storage internals |
+| core / json5 | Lossless JSON5 CST, byte-accurate splices, comment ownership, placeholder nodes. Status: implemented, corpus-verified against the baseline (1100-case generated corpus) | `parse`, `Json5Document.find` / `findParent` / `paths` / `sourceOf`, `applySet`, `applyAdd`, `applyRemove`, `applyMove`, `applyRename` | Flutter, files, HTTP |
+| core / descriptor | Compile envelope 1.0 plus `x_aiset_flutter`, typedefs, fragments, structural rules, diagnostics; resolve the two `description`/`title` forms with the stable `key` and open-standard tag lookup (`S:41`, `S:43`, `S:46`). Status: implemented 2026-11-13 | `compileDescriptor`, `validateDescriptor`, `nodeAt`, `revisionOf`, description resolution | Storage, rendering |
+| core / resolver | `${VAR}` single-pass resolution, precedence chain, conversion, provenance. Status: implemented 2026-11-13 | `resolveValue`, `buildEffective`, injected `Resolver` sources | Process environment, secret stores |
+| core / validator | Type, constraint, limit, union and dynamic-key checks; the accepted regex dialect and bounded-integer policy of `docs/grammars.md`; structured issues. Status: implemented 2026-11-13 | `validateValue`, `validateDocument`, `Limits` | Presentation |
+| core / service + bootstrap | The one write path: authorize → revisions → candidate → resolve → validate → preserve → probe → recheck → commit → apply → audit (`S:8`), plus `AisetBootstrap` source selection deciding parameters before any storage call, seeding only on confirmed absence, honest LKG and first-run-blocked outcomes (`S:11`, A45). Status: implemented 2026-11-13 | `AisetService`, `AisetDocumentRegistration`, `openSession`, operations, doctor, rollback, subscribe | Transport details, widgets |
+| core / storage port | Abstract adapter contract plus capability flags (`S:10`, `S:11`). Status: implemented — four members: capabilities, read, compareAndSwap, createIfAbsent (ratified decision A) | `AisetStorage`, `AisetStorageCapabilities`, `AisetCommitStatus` incl. `alreadyExists` | Concrete backends |
+| `aiset_storage_io` | Native-file adapter: sidecar lock, atomic replace, backup `.back` chain (depth 5), LKG, conflicted copies, create-if-absent, and a pure-Dart FFI durability seam (ordered `syncFile`→rename→`syncDirectory`, honestly reported modes; TODO T-50/T-51 open). Status: implemented 2026-11-13 | `native_file`, `app_storage` adapters | Descriptor semantics |
+| `aiset_storage_web` | `web_local_storage` (honest: no conditional write, no cross-context claim; explicit single-writer opt-in gate) and `web_indexed_db` (single-transaction CAS; both claims true), quota/availability outcome classes, envelope codec. Status: implemented 2026-11-13 (fakes on VM; `dart compile js` proof for the real bindings) | same port | Cross-tab promises it cannot keep |
+| `aiset_remote` | HTTP clients for `aiset_service` and `document_api` profiles over an injectable transport: full 18-code envelope codec, timeout→uncertain on writes, A45 create-if-absent surfaced honestly as `UNSUPPORTED_CAPABILITY`. Status: implemented 2026-11-13 (fake transports; live-server parity is stage 7) | same port plus profile config | Server-side file paths |
+| `aiset_storage_host` | Bridge over a host-provided `AisetHostStorage` object: sealed read/commit/create outcome types keep absent/invalid/unavailable distinct; host capabilities forwarded verbatim (never upgraded); opaque revisions. Status: implemented 2026-11-13 | Host storage internals |
 | flutter / controller | Editor semantics: snapshots, staged operations, dirty state, validation, conflicts, permissions, proposal merge, commands | `AisetEditorController`, `AisetSubformSession` | Rendering |
 | flutter / presentation | Default UI, slots, decorators, typed bindings, theme tokens, adaptive layout; ARB resources with no literal user-facing strings; a hint on every interactive control via tooltip plus semantics (`S:40`); hosts the assistant entry and panel when one is connected | `AisetEditor`, `AisetSettingsPage`, `AisetSettingsApp`, `AisetBoundField`, `AisetGeneratedSubform` | Private core shortcuts (`S:16`); the AI layer as a hard dependency (`S:31`); descriptor content in library ARB (`S:41`) |
 | `aiset_ai` | Bounded session, tool loop, proposals, approval binding, secret redaction; **the connection API that wires the assistant into the ready UI** (`S:31`) | `AisetAiProvider`, `AisetAiAssistant`, `AisetProposal`, `AisetAiPanel`, assistant connection entry point | Direct storage writes, which are forbidden (`S:21`) |
@@ -96,7 +100,13 @@ list. The Python project is a source of required behavior, not of structure (`S:
 Autonomy boundaries. `aiset_core` is independently executable as a Dart library and is the only package that
 must compile without Flutter. Each storage adapter, the remote profiles, the AI packages and MCP are separately
 deployable optional dependencies: an application that does not install them MUST still get a working editor
-(`S:16`, LIB-02). For the AI layer this is two-sided: it is optional to install, yet when it is installed the
+(`S:16`, LIB-02). `packages/aiset_functional` is a test-only boundary: a dev-only aggregator (no lib/,
+`publish_to: none`) whose dev_dependencies reach all five implementation packages. This exists because
+cross-adapter invariants (CAS integrity, capability honesty, durability ordering) cannot be tested
+from inside any single adapter package without violating the dependency direction — production
+packages still depend only inward toward core.
+
+For the AI layer this is two-sided: it is optional to install, yet when it is installed the
 assistant is connected and rendered by library code, not reassembled by the host or an example (`S:31`,
 AI-05, AI-06).
 
@@ -198,7 +208,7 @@ the tooling named below (`SPEC_.md` 37).
 |---|---|---|
 | Flutter 3.47.9 stable, Dart 3.13.7 | available | SDK floor for all packages |
 | `flutter test` on the VM | available | Primary gate for core and widget tests |
-| Android SDK 36, build-tools 36.0.0, AVD `flutterdev_api36`, adb, JDK 21 | available | Mobile target; `app_storage` and `native_file` verified on device |
+| Android SDK 36, build-tools 36.0.0, an adb-managed AVD, adb, JDK 21 | available | Mobile target; `app_storage` and `native_file` verified on device |
 | pub.dev and pub storage | reachable | Third-party packages may be fetched |
 | Chrome, `--platform chrome` | absent | Web checks are compile-level here; browser runtime goes through the Playwright container only |
 | Linux desktop toolchain (clang, cmake, ninja, pkg-config) | absent, no sudo | Linux desktop build and run cannot be verified; `native_file` is verified on the Dart VM and Android instead |

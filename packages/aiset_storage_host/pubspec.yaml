@@ -1,0 +1,24 @@
+name: aiset_storage_host
+description: >-
+  Host-bridge storage adapter for the Aiset pipeline: the host_api
+  mode of SPEC.md amendment 10, where the document lives in a
+  host-defined place and is read and saved by the host through the
+  AisetHostStorage interface it implements.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+
+# Pure Dart (`SPEC.md` LIB-03, like `aiset_core`, `aiset_storage_io`,
+# `aiset_storage_web` and `aiset_remote`): no Flutter dependency and no
+# `dart:io` — this package only ever calls the host object it was
+# handed, and its logic tests on the VM against a
+# scripted fake host.
+dependencies:
+  aiset_core:
+    path: ../aiset_core
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0

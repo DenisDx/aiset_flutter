@@ -179,8 +179,8 @@ final class AisetStoredDocument {
   String toString() => 'AisetStoredDocument(@ $revision, $loadedFrom)';
 }
 
-/// The answer to a conditional write
-/// (`SPEC.md` amendment 10).
+/// The answer to a conditional write or an initial create
+/// (`SPEC.md` amendments 10 and 11).
 enum AisetCommitStatus {
   /// The bytes are stored.
   committed('committed'),
@@ -195,7 +195,16 @@ enum AisetCommitStatus {
   /// The adapter cannot tell whether the write landed. The caller must
   /// re-read the state, never repeat the write
   /// (`SPEC.md` amendment 8).
-  uncertain('uncertain');
+  uncertain('uncertain'),
+
+  /// A create found the document already there, so nothing was written and
+  /// [AisetCommitResult.revision] is the revision of the EXISTING text
+  /// (`SPEC.md` amendment 11: create-if-absent).
+  ///
+  /// This is NOT a [revisionConflict]: there is no expectation the
+  /// stored value disagrees with, and a caller that confuses the two
+  /// would treat a converged first launch as a failure.
+  alreadyExists('already_exists');
 
   const AisetCommitStatus(this.label);
 
@@ -203,12 +212,15 @@ enum AisetCommitStatus {
   final String label;
 }
 
-/// The outcome of one [AisetStorage.compareAndSwap].
+/// The outcome of one [AisetStorage.compareAndSwap] or one
+/// [AisetStorage.createIfAbsent].
 final class AisetCommitResult {
   /// Creates a commit outcome.
   const AisetCommitResult(this.status, {this.revision, this.report, this.detail = ''});
 
-  /// The four-way status of the attempt.
+  /// The status of the attempt: four outcomes for a conditional
+  /// write, and [AisetCommitStatus.alreadyExists] in addition for
+  /// an initial create.
   final AisetCommitStatus status;
 
   /// The revision now stored, when it can be established.
@@ -246,6 +258,15 @@ final class AisetCommitResult {
 ///   outcomes. An adapter that cannot do this must declare
 ///   `conditionalWrite: false` and answer
 ///   `UNSUPPORTED_CAPABILITY`.
+/// * [createIfAbsent] stores the initial text only while the
+///   document is absent, so that two first launches converge on one
+///   document instead of overwriting each other
+///   (`SPEC.md` amendment 11). It is a plain port member with no
+///   capability flag of its own: a backend whose create cannot be atomic
+///   across contexts says so through
+///   [AisetStorageCapabilities.crossContextConcurrency] and its
+///   [AisetStorageCapabilities.note], exactly as the `web_local_storage`
+///   adapter does.
 /// * [capabilities] is the truth about what the adapter can
 ///   promise.
 abstract interface class AisetStorage {
@@ -260,4 +281,35 @@ abstract interface class AisetStorage {
     required String expectedRevision,
     required String sourceText,
   });
+
+  /// Stores [sourceText] as the document's initial text, but ONLY if the
+  /// document is currently absent; the initial create of
+  /// `SPEC.md` amendment 11 ("Initial create uses create-if-absent or an
+  /// equivalent so two launches do not overwrite each other"). The text is
+  /// never merged or reformatted: the adapter stores these bytes
+  /// verbatim, the same bytes [read] later hands back.
+  ///
+  /// Outcomes:
+  ///
+  /// * [AisetCommitStatus.committed] — the document was absent and these
+  ///   bytes are now stored, with [AisetCommitResult.revision] the
+  ///   revision of [sourceText].
+  /// * [AisetCommitStatus.alreadyExists] — a document is stored, these
+  ///   bytes were NOT written, and [AisetCommitResult.revision] is the
+  ///   revision of the EXISTING text so both racing launches converge on
+  ///   it: neither clobbers the other, and the caller re-reads and
+  ///   adopts what won.
+  /// * [AisetCommitStatus.rejected] and [AisetCommitStatus.uncertain] where
+  ///   the backend reports them — a policy or capacity refusal
+  ///   (which leaves the previous state intact), and a landing that
+  ///   cannot be established (which forces a re-read, never a
+  ///   repeated write, `SPEC.md` amendment 8).
+  ///
+  /// A document that exists but cannot be interpreted is corruption, not
+  /// absence: [createIfAbsent] throws `STORAGE_ERROR` rather than answering
+  /// absent and letting a seed overwrite bytes the adapter will not
+  /// interpret (`SPEC.md` amendment 11). A backend that cannot be
+  /// reached at all likewise throws `STORAGE_ERROR`: an unavailable
+  /// store is never an absent document (STO-05).
+  Future<AisetCommitResult> createIfAbsent(String sourceText);
 }

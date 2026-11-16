@@ -532,6 +532,39 @@ List<CorpusCase> _storedCases() => [
             _op('set', path: '/heavy', valueText: '"y"'),
           ],
       ),
+      _case(
+          'op_batch_mixed_undeclared_and_live',
+          'A batch dropping an undeclared key while setting a live '
+              'one still asks for a restart.',
+          const ['apply', 'batch', 'drop', 'undeclared', 'strictest'],
+          area: 'pipeline_operations',
+          config: _replaceIn(initialSource, 'plain: "p",',
+              'plain: "p",\n  extra: "left over",'),
+          operations: [
+            _op('drop', path: '/extra'),
+            _op('set', path: '/port', valueText: '8080'),
+          ],
+          divergence: _corrected(
+            id: 'PIPE-UNDECLARED-PATH-MIXED-BATCH',
+            report: 'A39',
+            note: 'The mixed-batch facet of the already-filed A39: a '
+                'changed path with no governing node contributes nothing to the '
+                'baseline policy reduction, so a batch that drops an '
+                'undeclared key AND sets a declared `live` one reports `applied` '
+                'and advances the active revision — the one restart-worthy '
+                'change rides the other path\'s live declaration. '
+                'SPEC.md amendment 8 fixes the order the other way: undeclared '
+                'means `restart`, and the strictest policy among the changed '
+                'paths determines the result; the corrected answer is '
+                '`restart_required` with the active revision left where '
+                'the application actually is. The drop-only shape of the same '
+                'defect is pinned by op_drop_under_closed_object.',
+            corrected: {
+              'result': 'stored',
+              'application': 'restart_required',
+              'activeMatchesRevision': false,
+            },
+          )),
       _case('op_changed_paths_include_subtree',
           'A replace reports the addressed node and every descendant.',
           const ['changed-paths', 'container'],

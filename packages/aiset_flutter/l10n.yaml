@@ -1,0 +1,25 @@
+# `flutter gen-l10n` configuration (stage-3 slice 3e-i,
+# `SPEC_.md` amendment 40). Flutter 3.47.9 verified:
+#
+#  * `flutter: generate: true` in `pubspec.yaml` is REQUIRED even
+#    for the CLI command — without it gen-l10n refuses
+#    and writes no output.
+#  * `synthetic-package` is DEPRECATED and cannot be enabled; the
+#    modern non-synthetic layout is the default and
+#    the flag must simply be absent. The generated
+#    `app_localizations*.dart` are regular tracked sources under
+#    `lib/l10n/` (a fresh clone is buildable without running the
+#    generator; re-run `flutter gen-l10n` after editing the ARB).
+#  * `relax-syntax` keeps a `{` that does not open a real
+#    placeholder ordinary text: the chrome needs the
+#    literal `{…}` container chip and the literal `${VAR}`
+#    token mention of `hintFormValue`, which the strict ICU parser
+#    otherwise rejects or turns into a placeholder method — both
+#    would change the rendered bytes. No shipped message has a
+#    real placeholder; when one is added, declare it under
+#    "@key"/"placeholders" exactly as always.
+arb-dir: lib/l10n
+template-arb-file: app_en.arb
+output-class: AppLocalizations
+relax-syntax: true
+required-resource-attributes: true

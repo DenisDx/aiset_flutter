@@ -1,0 +1,28 @@
+name: aiset_functional
+description: >-
+  Cross-adapter functional verification suite: service-level scenarios
+  (CAS integrity, capability honesty, durability ordering) that drive more
+  than one adapter package from a single test.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+
+# Test-only aggregator (TODO.md T-53): it has no lib/ and ships nothing to
+# consumers, so every dependency is a dev-dependency. This keeps the
+# amendment-1 layering intact - no distributed package gains an upward or
+# peer edge; only a package that is never published sees all adapters.
+dev_dependencies:
+  aiset_core:
+    path: ../aiset_core
+  aiset_storage_io:
+    path: ../aiset_storage_io
+  aiset_storage_web:
+    path: ../aiset_storage_web
+  aiset_storage_host:
+    path: ../aiset_storage_host
+  aiset_remote:
+    path: ../aiset_remote
+  lints: ^6.0.0
+  test: ^1.26.0

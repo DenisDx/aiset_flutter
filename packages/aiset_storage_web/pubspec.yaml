@@ -1,0 +1,28 @@
+name: aiset_storage_web
+description: >-
+  Flutter-Web storage adapters for the Aiset pipeline: the
+  local/web_local_storage mode over browser localStorage and the
+  local/web_indexed_db mode over IndexedDB, each declaring exactly
+  the guarantees its backend really provides.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+
+# Pure Dart (`SPEC.md` LIB-03, like `aiset_core` and
+# `aiset_storage_io`): no Flutter dependency, no `dart:io`, and no
+# `dart:html` — the real browser bindings use `dart:js_interop` and
+# `package:web`, behind conditional imports so the package resolves
+# and its logic tests on the VM. It must never import Flutter.
+dependencies:
+  aiset_core:
+    path: ../aiset_core
+  # The browser API bindings of the `local`/web_* adapters. BSD-3,
+  # which the license policy of `SPEC_.md` amendment 34 accepts
+  # without further review.
+  web: ^1.1.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0

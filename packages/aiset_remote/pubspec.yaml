@@ -1,0 +1,25 @@
+name: aiset_remote
+description: >-
+  Remote storage adapters for the Aiset pipeline: the two remote_api
+  profiles of SPEC.md amendment 10 - aiset_service over the Python
+  backend's operation API, and document_api over a minimal
+  conditional-write document store.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+
+# Pure Dart (`SPEC.md` LIB-03, like `aiset_core`, `aiset_storage_io`
+# and `aiset_storage_web`): no Flutter dependency and no third-party
+# HTTP package. Requests go through the injectable
+# `RemoteTransport` interface; the `dart:io` transport of the same
+# name is a conditional-import leaf so a browser build keeps
+# working without it.
+dependencies:
+  aiset_core:
+    path: ../aiset_core
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0

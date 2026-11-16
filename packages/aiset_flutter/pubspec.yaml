@@ -1,0 +1,54 @@
+name: aiset_flutter
+description: >-
+  Flutter editor layer for Aiset: the headless AisetEditorController over
+  the aiset_core service pipeline (staged operations, dirty
+  state, validation, revision conflicts, permission queries, search and
+  reveal), with the ready widget tree added in a later stage-3 slice.
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+# The UI package depends on core and on Flutter, and on nothing
+# else: no AI package, no native file API, no HTTP client and no
+# storage adapter (`SPEC.md` amendment 1, `SPEC_.md` 31 — storage
+# selection is host glue in the examples).
+dependencies:
+  flutter:
+    sdk: flutter
+  # The chrome strings are ARB resources compiled by `flutter
+  # gen-l10n` into `lib/l10n/app_localizations.dart`
+  # (`SPEC_.md` amendment 40, stage-3 slice 3e). The generated
+  # base class imports these two SDK-pinned packages unconditionally
+  # (the documented gen-l10n companion dependencies):
+  # `flutter_localizations` for its `localizationsDelegates`
+  # convenience list, `intl` for placeholder formatting. Neither
+  # is a pub.dev third-party package; both resolve from the
+  # Flutter SDK the package already requires.
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  aiset_core: ^0.1.0
+
+# Inside this repository `aiset_core` resolves from the
+# sibling directory; the hosted constraint above stays the release contract.
+# The alternative — a `path` dependency in `dependencies` — makes the package
+# unpublishable, which `flutter analyze` reports as `invalid_dependency`, and
+# this package is a library meant for publication
+# (`SPEC_.md` amendment 34, D-03).
+dependency_overrides:
+  aiset_core:
+    path: ../aiset_core
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  lints: ^6.0.0
+
+# Enables the `flutter gen-l10n` machinery: `l10n.yaml` configures
+# it and the generated `AppLocalizations` under `lib/l10n/` is a
+# tracked build input of the package, not an
+# environment artifact (`SPEC.md` 36).
+flutter:
+  generate: true

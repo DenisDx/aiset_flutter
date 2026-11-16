@@ -1,0 +1,65 @@
+name: basic_editor
+description: >-
+  Zero-override quick-start example for Aiset: the bootstrap
+  connection over the aiset_storage_io native-file storage (native
+  platforms) and the aiset_storage_web web_local_storage (browser
+  builds), the headless AisetEditorController, and the ready
+  AisetSettingsApp shell. No copied library sources, no custom UI, no
+  Python, no AI (`SPEC.md` amendments 1, 16 and 24a; acceptance LIB-01,
+  LIB-02, STO-04, DEM-01).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # The example consumes the REAL packages only (LIB-01). The
+  # hosted constraints state the release contract; inside this
+  # repository the `dependency_overrides` below resolve them
+  # from `packages/`. A literal `path:` entry in `dependencies`
+  # would be an `invalid_dependency` analyzer warning, which is
+  # why the sibling packages carry this same
+  # hosted-constraint-plus-override pattern.
+  # `aiset_core` is a direct dependency because the
+  # bootstrap contract of `SPEC.md` amendment 11 — the connection
+  # this example demonstrates — lives there: the host constructs
+  # the storage adapter and runs `AisetBootstrap` itself.
+  # Both local adapters are direct dependencies: the
+  # conditional export in `lib/runtime_source.dart` binds the
+  # native-file one where `dart:io` exists and the
+  # `web_local_storage` one in a browser build
+  # (`SPEC.md` amendment 10: localStorage is a mandatory Web
+  # option), so `flutter run` and `flutter build web` each compile
+  # exactly one of them.
+  aiset_core: ^0.1.0
+  aiset_flutter: ^0.1.0
+  aiset_storage_io: ^0.1.0
+  aiset_storage_web: ^0.1.0
+
+dependency_overrides:
+  aiset_core:
+    path: ../../packages/aiset_core
+  aiset_flutter:
+    path: ../../packages/aiset_flutter
+  aiset_storage_io:
+    path: ../../packages/aiset_storage_io
+  aiset_storage_web:
+    path: ../../packages/aiset_storage_web
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  lints: ^6.0.0
+
+flutter:
+  # The seed settings and their descriptor ship with the app as
+  # TRACKED, runtime-immutable assets. The bootstrap copies the seed
+  # into the runtime file only when that file is confirmed absent
+  # (`SPEC.md` 24a, DEM-01); a running example never writes these back.
+  assets:
+    - assets/settings.json5
+    - assets/settings_descriptor.json5
