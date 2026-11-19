@@ -1,0 +1,16 @@
+PRISTINE snapshot at initial load, BEFORE any toggle (boxes:true, depth:8).
+Actual persisted boot state: appearance.mode = "dark" (toggle label
+"Theme mode: dark", Mode row = "dark") - carried over in
+localStorage from earlier sessions, NOT a fresh light boot.
+Key nodes:
+- button "Theme mode: dark. Tap to cycle system, light, dark." [ref=f3e7] [box=1560,8,40,40]
+- generic [ref=f3e114]: mode
+- button "New value: /appearance/mode \"dark\"" [ref=f3e115]
+- API token row:
+  - generic [ref=f3e123]: API token
+  - generic [ref=f3e124]: token
+  - generic [ref=f3e125]: ••••        <- 4-dot fixed-length mask
+  - button "reveal reveal" [ref=f3e126] [box=268,988,36,12]
+  - generic [ref=f3e127]: Secret; hidden without the secret-read permission
+  - button "protected protected" [ref=f3e128]
+Full tree captured in session log (t92-web-minimal, 2026-11-19).

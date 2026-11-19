@@ -1,0 +1,13 @@
+LIGHT snapshot (appearance.mode = "light", forced via toggle: dark->system->light).
+browser_snapshot boxes:true depth:8. Key nodes:
+- button "Theme mode: light. Tap to cycle system, light, dark." [ref=f3e249] [box=1560,8,40,40]
+- 'button "loaded from: local Loaded from a non-file source (local)" [ref=f3e247]'   <-- NOTE: boot said "(web_local_storage)"
+- generic [ref=f3e113]: Mode ; [ref=f3e114]: mode
+- 'button "New value: /appearance/mode \"light\"" [ref=f3e250]'
+- API token row:
+  - generic [ref=f3e123]: API token   [ref=f3e124]: token
+  - generic [ref=f3e125]: ••••   <- fixed-length 4-dot mask (token is 18 chars -> length NOT leaked)
+  - button "reveal reveal" [ref=f3e126] [box=268,988,36,12]
+  - generic [ref=f3e127]: Secret; hidden without the secret-read permission
+Visual (inline screenshot page-2026-11-19T11-03-38-690Z.png):
+  page background = light cream (~#FAF7F0 family), dark text. Header "basic_editor".

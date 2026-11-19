@@ -254,8 +254,19 @@ final class AisetSnapshot {
   /// The issues that describe this state; empty for a healthy document.
   final List<AisetIssue> issues;
 
-  /// Where the state came from: `file`, `memory`, `lkg`,
-  /// `invalid` or `absent`.
+  /// Where the state came from. One of the
+  /// adapter's own precise load tokens — the value the
+  /// backing [AisetStoredDocument] carried, e.g. `file`,
+  /// `memory`, `web_local_storage`, `web_indexed_db`,
+  /// `remote`, `host` — or one of the pipeline/bootstrap
+  /// state labels `lkg`, `empty` or `invalid`.
+  ///
+  /// This is per-load provenance, NOT the capabilities'
+  /// coarse storage category (`StorageMode.label`: `local`,
+  /// `remote_api`, `host_api`, `memory`): the same adapter
+  /// must answer the SAME token on the first load and on
+  /// every later reload or post-commit rebuild
+  /// (DECISION(loaded-from-precise-token)).
   final String loadedFrom;
 
   /// Whether the authoritative source currently holds a document this engine

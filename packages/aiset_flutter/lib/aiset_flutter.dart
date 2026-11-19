@@ -25,6 +25,31 @@
 ///    extraction, and a host restyles by registering the
 ///    extension (or one facet of it) in its own
 ///    theme — nothing here ever installs one.
+///  * [AisetStyleTokens] and [aisetThemeFromTokens] — the
+///    declarative style layer of `SPEC_.md` amendment 47
+///    (stage-4 slice S4a). The parser accepts amendment 47's flat
+///    token vocabulary and resolves it, per token, over a base
+///    [AisetTheme]:
+///
+///    - colors (`#RRGGBB` or `#AARRGGBB`): `backgroundColor`,
+///      `textColor`, `secondaryTextColor`, `accentColor`,
+///      `highlightColor`, `errorColor`, `borderColor`;
+///    - type: `fontSize` (the base, which scales the sized roles
+///      proportionally) plus the absolute per-role overrides
+///      `titleFontSize`, `labelFontSize`, `captionFontSize`,
+///      `fieldFontSize`, `controlFontSize`,
+///      `sectionHeaderFontSize`;
+///    - geometry: `indent`, `edge`, `inset`, `gutter`, `chipGap`,
+///      `radius` (non-negative; `radius` sets both corner roles);
+///    - `density`: `compact` | `comfortable` | `expanded`
+///      ([AisetDensityLevel]).
+///
+///    Unknown keys are ignored and every ignored or malformed value
+///    is listed in [AisetStyleTokens.diagnostics] — the parser
+///    itself never prints, never throws and never rejects the
+///    document; the caller reports. See
+///    `src/theme/aiset_style_tokens.dart` for the exact message
+///    formats and the typography merge rules.
 ///  * [AisetSettingsPage] — the ready
 ///    page (title bar + editor body, amendment 16's
 ///    `AisetSettingsPage(controller: controller)`), rendering
@@ -91,5 +116,6 @@ library;
 export 'src/controller/controller.dart';
 export 'src/shells/aiset_settings_app.dart';
 export 'src/shells/aiset_settings_page.dart';
+export 'src/theme/aiset_style_tokens.dart';
 export 'src/theme/aiset_theme.dart';
 export 'src/widgets/aiset_editor.dart';

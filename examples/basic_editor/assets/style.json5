@@ -1,0 +1,38 @@
+// The declarative VISUAL STYLE of this example
+// (`SPEC_.md` amendment 47): the host's own style token
+// document, read at startup and resolved into the editor's
+// `AisetTheme` by `lib/style.dart`. Like the seed settings, this
+// file is a TRACKED, runtime-immutable asset — the app never writes it.
+//
+// The keys are exactly the token vocabulary of
+// `AisetStyleTokens.keys` (`accentColor`, `textColor`,
+// `secondaryTextColor`, `backgroundColor`, `highlightColor`,
+// `errorColor`, `borderColor`, `fontSize` and the per-role font
+// sizes, `indent`/`edge`/`inset`/`gutter`/`chipGap`, `radius`,
+// `density`). Anything else is ignored and REPORTED, so an
+// unknown key here is never silently dropped.
+//
+// The values deliberately differ from the library's shipped defaults
+// (page `#F6F5F4`, text `#1F1E1D`, border `#8B8886`, accent
+// `#1B57A8`, error `#B3261E`, base field size 14, comfortable
+// density, chip/button radii 4/8) so the effect of the file is
+// visible on screen and assertable in a test.
+//
+// Precedence (amendment 47, host-decided): the `theme` section of
+// the settings document overrides THIS file for the keys it carries.
+// The shipped settings store `accentColor`, `fontSize` and
+// `density`, so those three come from the settings; `textColor`,
+// `backgroundColor`, `errorColor`, `borderColor`, `radius` and the
+// `density` default stay as written below.
+{
+  accentColor: '#336699', // steel blue, not the default blue
+  backgroundColor: '#FBF9F4', // warm paper page, not the default gray-warm
+  errorColor: '#8E1B14', // brick red, deeper than the default error red
+
+  textColor: '#101820', // cool near-black text
+  borderColor: '#7A828C', // slate hairline
+
+  radius: 10, // one control radius for chip and button alike
+  fontSize: 15, // base size; the other roles scale with it
+  density: 'comfortable', // compact | comfortable | expanded
+}

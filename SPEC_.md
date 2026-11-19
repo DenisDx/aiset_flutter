@@ -5,7 +5,7 @@ process. An explicitly identified approved amendment takes precedence over the c
 provision; every unaffected baseline provision stays in force. Agents never merge this file into
 `SPEC.md` and never delete it as part of a merge.
 
-Status: **eight amendments recorded (37–46).** Created 2026-11-10 on the user's
+Status: **twelve amendments recorded (37–48).** Created 2026-11-10 on the user's
 authorization, after the previous overlay was consolidated into `SPEC.md` (commit `f7bb62b`).
 
 ## 37. Repository neutrality toward other authors and their tools
@@ -320,6 +320,136 @@ Change:
   Python follows the open standard adopted here, so the extension is expected to
   converge on both sides.
 Reference: acceptance DSC-02, DSC-03, LOC-04; amendments 5, 41, 43; handoff notes F2/F3.
+
+## 47. Declarative visual style: token file plus optional settings-driven overrides
+Affected: `SPEC.md` "UI, themes and localization" (amendments 16, 20) and
+"Generated Flutter editor" (amendment 15); extends amendments 17, 40, 44.
+Approval: user instruction 2026-11-16 — the running UI has no visual design; separate
+styles must be configurable in separate files so integrating `aiset_flutter`
+into a site or app can quickly bring it to the project's look; and key colors and
+font sizes can be set through configuration; add a section with these keys
+to the test configuration.
+State: implemented (2026-11-19; token layer + parser S4a, AA default palette S4c,
+example style-file + settings-theme round trip S4d; visually verified in the T-92 UI QA —
+host `#7A3FA0` accent paints the editor under both light and dark). Verification:
+`packages/aiset_flutter/test/` (style/theme), `examples/basic_editor/test/`
+(round trip), `qa_evidence/t92_*`.
+Change:
+- **Two style inputs, one resolved theme.** A host can drive
+  the editor's appearance without writing code, from two places that
+  resolve into the SAME `AisetTheme` token object:
+  1. **A style token document** (JSON5/JSON, host- or
+     app-supplied), and
+  2. **Optional user settings** that may carry the same keys (the
+     example demonstrates this; a real host may expose
+     or omit it).
+  When both are present, the resolution order is documented and deterministic
+  (the host declares precedence at construction).
+- **The token vocabulary** is a flat, versioned key set covering at
+  minimum: background/page color, text color, secondary (dim)
+  text, accent/primary color, selection/highlight, error color, border
+  color; base font size and a per-role scale (title,
+  label, caption, field, control, section header); spacing (indent, edge, inset,
+  gutter, chip gap); control radius; and density (compact/comfortable/
+  expanded). The names are stable identifiers, not display text.
+- **Parsing is lenient at the edges and honest in failure.** Unknown keys are
+  ignored; a malformed value falls back to its default and the whole style
+  still applies (never rejects the whole document); a total parse failure yields the
+  built-in default theme, and the fallback is reported through the
+  library diagnostics/log channel, not silently.
+- **Host integration stays code-light.** `AisetTheme.fromTokens(Map)` builds a
+  theme from the parsed map; `AisetSettingsApp(theme: ...)` and `AisetSettingsPage`
+  accept it. A host wanting to match its site loads its own style file,
+  passes the map, and the editor adopts the look — no forked
+  widget, no copied renderer (consistent with amendment 16's customization
+  levels; this is the **Theme** level, made declarative).
+- **The default style must actually look designed.** The current fallback is
+  functionally correct but visually bare; the default token set must give a clear,
+  accessible hierarchy (contrast ratios meet WCAG AA for text,
+  obvious interactive affordances, sensible spacing). "No design" is not an
+  acceptable default.
+- **Settings-driven style is a demonstration, not a mandate.** The
+  example config gains a `theme` section (primary color, text color, base font
+  size, density) so the round trip settings→theme→editor is visible and testable.
+  A host may disable reading style from settings entirely.
+- Secret masking (amendment 44) and the search rules (amendment 42) are unaffected:
+  a style token NEVER carries or reveals a secret value; masks stay
+  fixed-length.
+Reference: acceptance HUI-* theme rows; `docs/integration.md` (developer
+documentation, amendment 39) will document the token file format;
+`ROADMAP.md`.
+
+## 48. Flutter-typical theming; the host's design; the demo app's look
+Affected: `SPEC.md` "UI, themes and localization" (amendments 16, 20); redirects part of
+amendment 47: `AisetTheme` tokens MUST project into standard Material properties.
+Approval: user instruction 2026-11-16, answers to the open questions from the fix-map
+investigation: (1) add a dedicated subsection about the demo
+application's design; the theme MUST be settable in a way convenient for host-app
+developers and typical for Flutter; the design of standard elements MUST come from
+the host application (in our case the example app IS the host); take the most basic
+design from a Flutter demo app, but it must look good; a day/night switch — on
+Android/iPhone follow the system, on Web toggle by a button; some theme parameters
+(base design colors) must be added to the configuration as changeable parameters; the
+resulting application must look like a decent application. (2) For the demo
+example (not `aiset_flutter` itself) introduce as many fields as needed — a dozen is
+fine — to show and test these mechanisms. (3) On the remaining choices: "do as you think
+right".
+State: implemented (2026-11-19; T-90 explicit themed text + non-merge
+DefaultTextStyle, T-91a–c `toColorScheme`/`toTextTheme`/`toThemeData`
+projection + widget resolver reading `Theme.of(context).colorScheme` with
+`AisetTheme` fallback, defaultDark AA token set, host-propagation painted tests;
+T-91d demo-as-full-host — Material 3 shell + AppBar, `appearance` settings section,
+day/night toggle (system default non-Web, explicit Web cycle) persisted via the
+real Apply round trip, a-dozen+ rich demo config, path_provider Android runtime
+dir example-only). Visually verified in the T-92 QA on web (light/dark) and Android
+(light/dark) — `qa_evidence/t92_*`, `packages/aiset_flutter/test/theme_*`.
+
+Change:
+### 48.1 The theme is set the Flutter-typical way
+- The standard elements of the editor (text, fields, chips, buttons, panels) MUST take
+  their appearance from the standard Flutter mechanism — the ambient `ThemeData`
+  (`Theme.of(context).colorScheme` / `.textTheme`) — and not from a private token
+  layer that only some elements read. The root defect behind the red/monospace
+  screenshots is ruled out structurally, not case by case: text inside the editor
+  that sets no explicit style MUST still resolve to readable standard text.
+- `AisetTheme` remains for what it genuinely adds over Material 3: semantic roles
+  Material does not have (secret mask, validation states, tree indentation, density,
+  reveal highlight) plus the declarative token vocabulary of amendment 47.
+- New obligation: `AisetTheme` MUST project its common tokens into a standard
+  `ColorScheme` and `TextTheme` (Material 3 seed-colors pattern). The theme the
+  shell installs MUST be a normal Material theme; a host that passes its own
+  `ThemeData` gets its design used by standard elements (the host's design
+  is the source of truth; the editor conforms to it, amendment 16's Theme
+  level, no forked renderers).
+### 48.2 Day/night switch with platform-appropriate rules
+- Light and dark variants exist; following the platform brightness is the
+  default on Android/iOS/desktop (`themeMode: system`).
+- On Web, where there is no system theme, the application MUST offer an
+  explicit switch (an icon in the editor header or the host app bar). The switch
+  state is a user choice and MUST be stored in the settings document (an `appearance`
+  section with fields such as `mode: system|light|dark`, plus the amendment-47 color/
+  density/size keys) — completing the round trip: switch → settings → theme → repaint,
+  persistent across restarts via the existing storage.
+### 48.3 The demo example is a full host application
+- `examples/basic_editor` is a decent-looking app, not a connection stub: base Material 3
+  design (seed color scheme, app bar, sensible spacing, readable typography), it IS the
+  host: it supplies its own `ThemeData` + brightness and reads the
+  `appearance`/`theme` settings section.
+- The demo is encouraged to carry as many settings fields as needed to exercise the
+  mechanisms (a dozen and more): all type families (int/string/bool/enum/array/object),
+  placeholders `${VAR}`, secrets (masked, amendment 44), read-only/const, union types,
+  nested groups, and the design fields (base color, text color, font size, density,
+  day/night mode) — so the demo doubles as a live check of amendment 24a ahead of `showcase`.
+- The library keeps neutral, correct defaults; the visual richness of the interface
+  is the host's responsibility — except for what amendment 47 already demands: the
+  default look is tidy and accessible (WCAG AA), never "bare" and never red monospace.
+- Android runtime directory (finding ANDROID-RUNTIME-CAVEAT): the demo fixes its
+  default to a real writable platform path (`path_provider` is allowed in the example; the
+  ban applies to the library); the README documents the rule and
+  `--dart-define=AISET_RUNTIME_DIR` as a manual override.
+Reference: acceptance IDs HUI-02 (no implicit inherited styles — this time
+about the framework error style), UI-01, STO-04; amendments 16, 20, 44, 47;
+`proposal_stage3_editor_vertical_slice.md` slice track S4g; `ROADMAP.md`.
 
 ## Recording rules
 

@@ -64,7 +64,7 @@ dart test test/compat_corpus_test.dart --name "operations produce the expected s
 
 `aiset_storage_web` runs on the VM against the fakes in
 `packages/aiset_storage_web/test/test_utils/` (`FakeLocalStorageBackend`,
-`FakeIndexedDbBackend`) over the same production adapter classes; see §8.
+`FakeIndexedDbBackend`) over the same production adapter classes; see §9.
 
 ### What the `aiset_core` suites cover
 
@@ -450,7 +450,28 @@ now **placed** in the dev-only aggregator `packages/aiset_functional`
   where `SPEC.md` amendment 8 forbids an adapter from
   selling an in-isolate mutex as concurrency support.
 
-## 8. Not verifiable in this environment
+## 8. UI stage 3 (visual / alignment)
+
+Manual visual QA of `examples/basic_editor` (the first uitester pass). Evidence artifacts go to `qa_evidence/` (untracked scratch).
+
+### Web (Playwright MCP)
+
+1. Serve the current build: `flutter build web` in `examples/basic_editor`, then any static server on `$WEB_CONTAINER_PORT` (e.g. `python3 -m http.server` from `build/web`). Navigate the browser to `http://flutterdev:8080/`.
+2. **Enable accessibility before geometry checks**: click the `flt-semantics-placeholder` ("Enable accessibility") — Flutter web renders to canvas, so `browser_snapshot` only yields per-widget pixel boxes after semantics is on. The toggle resets on every navigation; re-enable after reloads.
+3. Screenshot with `browser_take_screenshot` `scale: css`, inline (no `filename`: the browser container cannot write `/workspace`).
+4. Sweep the three widths (no breakpoint logic exists in the widgets yet — everything is fluid): **360×740** (mobile-ish), **1024×900**, **1600×1000**+. At each: verify the app-bar title vs the toggle do not overlap, that descriptions/indicator chips align with their row's indent column (CLOSED 2026-11-19 by the alignment fix, verified by u2-align-verify; the check remains), that values wrap into the next `Wrap` run instead of clipping, and that the console shows no `RenderFlex overflowed` messages.
+5. Interaction smoke: Validate button (expect `Validate: ok` status line), a container toggle (expect the subtree to collapse — the container's type chip also shifts by ~4 px when the glyph swaps `-`→`+`), search field. **Known defect: the search `EditableText` publishes `enabled=false` on web only** — the DOM mirror is `<input disabled>`, so assistive tech and Playwright-by-role refuse it (canvas click + raw keyboard still work). The same field works fully on Android (`uiautomator`: focusable, accepts `input text`, shows live results).
+6. Console: expect exactly one app warning at startup — `Could not find a set of Noto fonts to display all missing characters` (the example ships no font manifest, `build/web/assets/FontManifest.json` is `[]` and `pubspec.yaml` lacks `uses-material-design: true`); the app-bar theme-toggle icon therefore renders as a missing-glyph tofu box on both platforms.
+
+### Android (adb)
+
+1. Emulator `emulator-5554` (1080×2400 @ 420 dpi, factor 2.625 px/dp). Launch: `adb shell monkey -p hk.emertech.basic_editor -c android.intent.category.LAUNCHER 1`.
+2. Evidence: `adb exec-out screencap -p > qa_evidence/<name>.png`; `adb shell uiautomator dump /sdcard/w.xml && adb pull /sdcard/w.xml qa_evidence/<name>.xml` — parse the `bounds="[x1,y1][x2,y2]"` from the XML, divide by 2.625 for dp, never guess coordinates.
+3. Interaction checks: `adb shell input tap X Y` DOES route to Flutter on this emulator (verify with a control tap: the container toggle collapses the tree, the node count in the dump drops; Validate prints `Validate: ok` into the dump). The theme toggle's write outcome is visible in `adb logcat | grep flutter` (`appearance: the mode write was refused …` on failure; nothing on success).
+4. **Data caveat (root cause of the earlier "toggle tap does not register" report):** if the device runtime document predates the `appearance` section, `set /appearance/mode` is refused with `VALIDATION_ERROR` — logged only via `debugPrint`, invisible in the UI. Reset with `adb shell pm clear hk.emertech.basic_editor` and relaunch to re-seed (wipes app data — allowed for this check). After the re-seed the toggle cycles system → light → dark with correct persistence (`mode: "dark"` in the runtime file).
+5. The web geometry defects reproduce identically on Android (descriptions/actions/indicator chips at x=8 dp vs row content from x≈73 dp; container-vs-leaf first-column drift) — see the uitester report findings.
+
+## 9. Not verifiable in this environment
 
 Per `ROADMAP.md` decision **D-06** and standing rule 13, "verified"
 means what this environment can actually execute. The following are
@@ -471,6 +492,10 @@ means what this environment can actually execute. The following are
 * **Desktop platform matrix.** No Linux desktop toolchain (clang, cmake, ninja,
   pkg-config) and no sudo, so the Linux/Windows/macOS desktop builds cannot be
   compiled or run here. The desktop claims stay unverified.
-* **Anything in `aiset_flutter`.** The Flutter layer does not exist yet, so
-  every widget, renderer, accessibility, theme and localization
-  scenario of `SPEC.md` amendment 25 is untestable by construction until stage 3.
+* **Full device/browser matrix for `aiset_flutter`.** The package and its
+  widget tests exist and run on the VM (flutter_tester), and the demo
+  `basic_editor` runs on the Android emulator and as a Flutter Web build
+  (see §8); iOS/macOS/Windows and a real Chrome remain unavailable here
+  (D-06), so amendment 25's accessibility/localization scenarios are covered
+  only by the VM widget tests plus the manual §8 sweep, not on every
+  platform.

@@ -158,7 +158,11 @@ void main() {
     addTearDown(controller.dispose);
     await tester.pumpWidget(BasicEditorApp(connection: connection));
     await tester.pump();
-    expect(find.byType(AisetSettingsApp), findsOneWidget);
+    // T-91d2a: structural re-pin only. The example's host is now a
+    // real MaterialApp embedding AisetSettingsPage (design
+    // decision D1), so the shell widget to look for is the PAGE,
+    // not the opt-in AisetSettingsApp.
+    expect(find.byType(AisetSettingsPage), findsOneWidget);
 
     await controller.stageOperation(const AisetOperation(
         kind: AisetOperationKind.set,
@@ -222,12 +226,23 @@ void main() {
   });
 
   test('on the VM the conditional seam resolves to the '
-      'native-file variant, never the stub or the web variant', () {
+      'native-file variant, never the stub or the web variant', () async {
     // The VM/mobile path is the io variant via `dart.library.io`;
     // the declining stub is the fallback for UNKNOWN targets
     // only, and the web variant never compiles here. Constructing
     // the adapter performs no I/O, so this touches no files.
-    final source = openRuntimeSource();
+    // T91d2d: the seam is async (the writable-directory
+    // default is a platform call); on the VM `path_provider`
+    // has no implementation, so this resolves through the
+    // working-directory tier — see
+    // `runtime_source_resolution_test.dart` for the order itself.
+    // T91d2d: the io variant answers a [Future] (its
+    // writable-directory default is a plugin call), the other
+    // variants stay synchronous. This analysis context sees the
+    // stub (the conditional export resolves with the test
+    // runner's defines), so `Future.value` — it takes
+    // `FutureOr` — keeps the await legal on both shapes.
+    final source = await Future.value(openRuntimeSource());
     expect(source, isA<RuntimeFileSource>(),
         reason: 'flutter test runs on the VM: dart.library.io '
             'must win the conditional export');

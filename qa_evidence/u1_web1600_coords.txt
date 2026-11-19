@@ -1,0 +1,57 @@
+Web 1600x1000 (CanvasKit + enabled semantics), CSS px, x,y,w,h.
+Viewport 1600x1000. Captured 2026-11-18. Source of numbers: playwright browser_snapshot boxes=true.
+
+APP BAR:
+ heading "basic_editor"        16,18,86,20
+ button theme-toggle (tooltip)   1560,8,40,40
+
+PAGE HEADER:
+ heading "configuration"             8,60,1584,17   (full-width semantics box)
+
+TOOLBAR:
+ Validate  8,85,74,25 | Apply(dis) 90,85,57,25 | Revert(dis) 155,85,62,25 | Reload 225,85,66,25
+ status chip "Loaded from a non-file source..." 8,116,292,17
+ search textbox (disabled until semantics? box) 8,137,248,36
+
+TREE (label chips / titles / keys / values / descriptions / actions):
+Settings depth0 container: toggle 8,173,14,18; chip 22,174,45,17; title "Settings" 73,173,58,19; value {…} 137,173,22,19
+Player depth1 container:        toggle 30,199,14,18; chip 44,200,45,17; title 95,199,44,19; key player 145,200,37,16; value 187,199,22,19
+Volume depth2 LEAF:             [no glyph: spacer] chip 78,242,24,17; title 108,241,54,19; key 168,243; value "3" 219,241
+  desc "Playback volume"        8,261,103,16   <== x=8 while row content at x=78
+Muted depth2 leaf:              chip 78,285,34,17; title 118,284; desc 8,304
+Speed depth2 leaf:              chip 78,327; title 126,326; desc 8,346
+Subtitle languages depth2 cont: toggle 52,369,14,18; chip 66,370; title 110,369; desc "Preferred..." 8,408
+  add action chip            8,390,31,17   <== x=8, container is at 52
+array item depth3 leaf:         chip 100,431; title "0" 148,430; 
+  remove action                 8,451 | down 66,451  <== x=8 while row at x=100
+item 1: chip 100,476; remove 8,496 | up 66,496
+Profile depth1 cont: toggle 30,520; chip 44; title 95
+Display name depth2 leaf: chip 78,546; title 126,545; desc 8,565
+Build channel depth2 leaf: chip 78,588; title 126,587; value 313,587,"beta" box
+  const chip                    8,625,41,17   <== x=8
+Install directory depth2 leaf: chip 78,648; title 126,647; read-only chip 8,685
+Appearance depth1 cont: toggle 30,706; chip 44; title 95; desc 8,726
+Accent color depth2: chip 78,750; title 126,749; desc 8,769
+Base font size depth2: chip 78,792; desc 8,811
+Density depth2: chip 78,835; desc 8,854
+Day/Night depth1 cont: toggle 30,876
+Mode depth2 leaf: chip 78,920; desc 8,939
+API depth1 cont: toggle 30,961
+API token depth2 secret leaf: chip 78,988,42,13 (!!!height 13 vs others 17); title 126,987,68,14; mask 240,987,22,14; reveal 268,988,36,12
+  desc                            8,1007   (cut off viewport bottom 1000!)
+Endpoint depth2: chip 78,1047
+Advanced depth1 cont: toggle 30,1072; desc 8,1092
+Layout depth2 union cont: toggle 52,1114; chip 66,1115; desc 8,1134
+Columns depth3 leaf: chip 100,1158; remove 8,1178
+Limits depth2 cont: toggle 52,1280; add 8,1301; desc 8,1319
+bitrate depth3: chip 100,1342; remove 8,1362; rename 66,1362
+Presets depth2: toggle 52,1464; add 8,1485; desc 8,1503
+morning depth3: chip 100,1527; remove 8,1547; rename 66,1547
+displayName depth2 leaf: chip 78,1588; required chip 8,1625
+Notes depth2 leaf: chip 78,1648
+Preferences depth2 cont: toggle 52,1689; desc 8,1709
+Interface depth3 cont: toggle 74,1732; desc 8,1752
+zoom depth4 leaf: chip 122,1775; desc 8,1794
+lastTab depth4 leaf: chip 122,1818; desc 8,1837
+retries depth2 leaf: chip 78,1860; desc 8,1879
+workspace depth2 leaf: chip 78,1903; desc 8,1922

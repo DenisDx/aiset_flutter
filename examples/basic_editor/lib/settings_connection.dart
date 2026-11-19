@@ -22,6 +22,8 @@
 /// never a fake session).
 library;
 
+import 'dart:async' show FutureOr;
+
 import 'package:aiset_core/aiset_core.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
@@ -134,6 +136,14 @@ Future<RuntimeConnection> connectSettings() async {
       await rootBundle.loadString('assets/settings_descriptor.json5');
 
   // 2. The platform seam, then 3. and 4. below.
+  //
+  // T91d2d: the call is NOT awaited here. The native
+  // variant now answers a [Future] (its writable-directory
+  // default is a `path_provider` call) while the web and stub
+  // variants still answer synchronously, and `await`ing a plain
+  // value is a lint. `connectRuntimeSource` therefore
+  // takes `FutureOr<RuntimeSource>` and awaits it once, inside
+  // the one place that already runs in an async body.
   return connectRuntimeSource(
     openRuntimeSource(),
     settingsText: settingsText,
@@ -147,11 +157,20 @@ Future<RuntimeConnection> connectSettings() async {
 /// `web_local_storage` adapter over its injected fake
 /// backend through here, which is how the single-writer wiring of
 /// this file is proven on the VM.
+///
+/// T91d2d: the seam answer may be a [Future] because the native
+/// variant's writable-directory default is a plugin call, so this
+/// accepts `FutureOr<RuntimeSource>` and awaits it. A
+/// synchronous answer — the web variant and the
+/// declining stub, which resolve their location without
+/// a platform call — stays legal, which is why neither of
+/// those files changed.
 Future<RuntimeConnection> connectRuntimeSource(
-  RuntimeSource source, {
+  FutureOr<RuntimeSource> source, {
   required String settingsText,
   required String descriptorText,
 }) async {
+  final resolved = await source;
   // The single-writer gate of `SPEC.md` amendment 10: the
   // web_local_storage adapter honestly declares
   // `conditionalWrite: false` (the HTML spec tells authors to
@@ -169,17 +188,18 @@ Future<RuntimeConnection> connectRuntimeSource(
   final AisetStorage storage;
   final bool allowSingleWriterStorage;
   final String runtimeDescription;
-  switch (source) {
+  switch (resolved) {
     case RuntimeFileSource():
-      storage = source.storage;
+      storage = resolved.storage;
       allowSingleWriterStorage = false;
-      runtimeDescription = source.path;
+      runtimeDescription = resolved.path;
     case RuntimeWebSource():
-      storage = source.storage;
+      storage = resolved.storage;
       allowSingleWriterStorage = true;
-      runtimeDescription = source.locationDescription;
+      runtimeDescription = resolved.locationDescription;
     case RuntimeUnavailable():
-      return RuntimeConnection.unavailable(kSettingsDocumentId, source.reason);
+      return RuntimeConnection.unavailable(kSettingsDocumentId,
+          resolved.reason);
   }
 
   // 3. Amendment 11's order, exactly: one [AisetBootstrap] call

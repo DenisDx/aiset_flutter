@@ -39,6 +39,16 @@ dependencies:
   aiset_flutter: ^0.1.0
   aiset_storage_io: ^0.1.0
   aiset_storage_web: ^0.1.0
+  # `path_provider` is the example's writable-runtime-directory
+  # default (T-91d2d, `SPEC_.md` amendment 48.3): on
+  # Android the process working directory is `/`, which an
+  # unprivileged app cannot write, so the native seam asks the
+  # platform for the app's own documents directory. This
+  # dependency is ALLOWED HERE AND ONLY HERE — the library
+  # packages ban it (`SPEC.md` amendments 1 and 16,
+  # enforced by `packages/aiset_flutter/test/shells_test.dart`),
+  # and nothing under `packages/` may gain it.
+  path_provider: ^2.1.6
 
 dependency_overrides:
   aiset_core:
@@ -60,6 +70,10 @@ flutter:
   # TRACKED, runtime-immutable assets. The bootstrap copies the seed
   # into the runtime file only when that file is confirmed absent
   # (`SPEC.md` 24a, DEM-01); a running example never writes these back.
+  # The style token document is the same kind of
+  # asset: it configures the look (`SPEC_.md` amendment 47) and the
+  # app never writes it either.
   assets:
     - assets/settings.json5
     - assets/settings_descriptor.json5
+    - assets/style.json5

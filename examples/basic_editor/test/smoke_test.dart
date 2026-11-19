@@ -7,8 +7,10 @@
 //    validates against it (`SPEC.md` amendment 11's
 //    seed path, over the example's REAL asset files);
 //  * the host-glue path builds: seed → `AisetBootstrap` →
-//    `AisetEditorController.fromBootstrap` → `AisetSettingsApp`
-//    renders the default editor (LIB-01: zero overrides, no host UI);
+//    `AisetEditorController.fromBootstrap` → the host's own
+//    MaterialApp embedding `AisetSettingsPage` renders the default
+//    editor (LIB-01: zero overrides below the host shell,
+//    T-91d2a design decision D1);
 //  * a staged set applied through the controller reaches storage
 //    and reads back after a reload — the in-process half of the
 //    persistence story.
@@ -96,9 +98,13 @@ void main() {
     );
     await tester.pump();
 
-    // The library shell renders, driven purely by the
+    // The library page renders, driven purely by the
     // controller's bindings — no host widget below this line.
-    expect(find.byType(AisetSettingsApp), findsOneWidget);
+    // T-91d2a: structural re-pin only. The example's host became a
+    // real MaterialApp embedding AisetSettingsPage (design decision
+    // D1), so the shell widget to look for is the PAGE, not the
+    // opt-in AisetSettingsApp.
+    expect(find.byType(AisetSettingsPage), findsOneWidget);
     expect(find.byType(AisetEditor), findsOneWidget);
 
     // The example's edit path: stage → apply through

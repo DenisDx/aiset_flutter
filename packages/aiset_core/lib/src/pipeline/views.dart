@@ -33,6 +33,9 @@ Future<AisetSnapshot> buildSnapshot({
   required String activeRevision,
   required Limits limits,
   required String registryRevision,
+  // The adapter's precise load token, never the coarse
+  // `StorageMode.label` (DECISION(loaded-from-precise-token),
+  // `AisetSnapshot.loadedFrom`).
   String loadedFrom = 'file',
   String invalidReason = '',
   List<AisetIssue> invalidIssues = const [],

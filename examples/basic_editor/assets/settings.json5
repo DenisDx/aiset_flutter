@@ -30,4 +30,74 @@
     // the honest redacted row instead of the value.
     token: "VkkLocalDemoToken9",
   },
+
+  // The day/night choice (`SPEC_.md` amendment 48.2): the app-bar
+  // toggle writes this value through the real pipeline, and
+  // the host maps it onto the platform brightness.
+  // "system" means the user has not chosen and the
+  // platform's own brightness decides.
+  appearance: {
+    mode: "system",
+  },
+
+  // The user's visual style: the SAME token keys as
+  // `assets/style.json5`, and these values win over that
+  // file (`SPEC_.md` amendment 47, host-decided precedence).
+  // A key that is NOT stored here keeps the file's value, so
+  // `textColor`, `backgroundColor`, `errorColor`, `borderColor` and
+  // `radius` stay as the style file sets them. Edit or remove a
+  // line and press Apply: the editor restyles it live.
+  theme: {
+    accentColor: "#7A3FA0", // a purple, visibly not the file's blue
+    fontSize: 16,
+    density: "compact",
+  },
+
+  // The data-case showcase (T-91d2c): every shape the rest
+  // of the descriptor does not carry lives here, and the seed
+  // deliberately covers the SIX leaf states of `SPEC.md`
+  // amendment 2 so the editor shows all of them at once:
+  //
+  //  * absent          — `advanced.telemetryId` is declared and
+  //                      stored NOWHERE (its row appears only in
+  //                      the absent-keys view);
+  //  * explicit null   — `advanced.notes` below;
+  //  * false           — `player.muted` above;
+  //  * 0                 — `advanced.retries` below;
+  //  * ""                — `advanced.workspace` below;
+  //  * default-applied — `advanced.prefs.ui.lastTab` is
+  //                      declared with a default and NOT stored, so
+  //                      the effective value is the default.
+  //
+  // The key governance of `limits`/`presets` is
+  // enforced on WRITE, not by a broken stored
+  // key: the whole seed below is VALID against the descriptor, and
+  // `test/demo_config_coverage_test.dart` proves a
+  // key outside the pattern is refused at apply time.
+  advanced: {
+    // The UNION, in its structured alternative. Comment out
+    // this line and store e.g. `"modern"` to see the string
+    // alternative of the same node.
+    layout: { columns: 3, theme: "studio" },
+    // The OPEN dynamic object: keys are the user's,
+    // values are governed. `framerate` is deliberately NOT
+    // stored, so a test can create it through the real pipeline and
+    // prove the governance accepts a matching key.
+    limits: { bitrate: 8000, duration: 120 },
+    // The CLOSED dynamic object: only the two names are legal, so
+    // `evening` stays unsaid here and shows up as an
+    // enumerable absent row in the absent-keys view.
+    presets: { morning: "sunrise" },
+    displayName: "Demo Machine",
+    notes: null,
+    prefs: {
+      ui: {
+        zoom: 1.5,
+        // `lastTab` is deliberately absent: its effective value is
+        // the descriptor's default.
+      },
+    },
+    retries: 0,
+    workspace: "",
+  },
 }

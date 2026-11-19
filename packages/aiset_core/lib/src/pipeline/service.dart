@@ -1261,13 +1261,26 @@ final class AisetService {
       );
     }
     final newRevision = commit.revision ?? sourceRevisionOfText(candidateText);
+    // DECISION(loaded-from-precise-token): `loadedFrom` is per-load
+    // provenance and its authoritative carrier is the adapter's precise
+    // token on the stored document
+    // (`AisetStoredDocument.loadedFrom`); the capabilities
+    // `mode.label` is the COARSER storage-category spelling
+    // (`local`, `memory`, …) and belongs to the audit and bootstrap
+    // reports, not to the snapshot's provenance. The commit re-read
+    // above already holds the adapter's own answer for the
+    // source, so the state built from just-committed bytes
+    // reuses that precise token: it stays STABLE for the backend
+    // across a boot read, an external-write reread, an adopted
+    // re-read and this post-commit build, instead of drifting to
+    // the coarse label after the first write.
     var newState = await buildSnapshot(
       registration: registration,
       sourceText: candidateText,
       sourceRevision: newRevision,
       activeTree: _activeTrees[documentId],
       activeRevision: state.activeRevision,
-      loadedFrom: storage.capabilities.mode.label,
+      loadedFrom: current.loadedFrom,
       limits: limits,
       registryRevision: captured.registry,
     );

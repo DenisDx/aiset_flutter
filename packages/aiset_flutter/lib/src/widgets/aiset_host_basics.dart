@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'theme_resolve.dart' show withFallbackTheme;
 
 /// The locale resolution order of the
 /// chrome and the shells (`SPEC.md` amendment 20):
@@ -65,19 +66,32 @@ AppLocalizations chromeOf(BuildContext context) =>
 
 /// The inherited widgets the render tree needs before it can lay
 /// out, paint and LOCALIZE text at all — a direction, the media
-/// metrics and the chrome [Localizations] scope — added ONLY
-/// where the host tree provides them not. None of them is a
-/// MaterialApp, a router or a theme, so amendment 16's "Embedded
-/// widgets MUST NOT create a mandatory MaterialApp, router or
-/// global theme" holds; a host with its own ancestors keeps full
-/// control because every check is conditional.
+/// metrics, the chrome [Localizations] scope and a MATERIAL THEME —
+/// added ONLY where the host tree provides them not. None of them
+/// is a MaterialApp or a router; the theme step is CONDITIONAL
+/// (a host `Theme` always wins — see below), so amendment 16's
+/// "Embedded widgets MUST NOT create a mandatory MaterialApp,
+/// router or global theme" holds: every check is conditional
+/// and a host with its own ancestors keeps full control.
 ///
 /// [DefaultTextStyle] is deliberately NOT injected: [Text] resolves
 /// it itself and falls back on its own, so an injected style would
-/// only risk shadowing the host's. The theme-token layer
+/// only risk shadowing the host's. The token layer itself
 /// (`src/theme/aiset_theme.dart`) needs no ancestor either —
-/// `AisetTheme.of` falls back on its own — which is why this
-/// function does not grow a `Theme` branch.
+/// `AisetTheme.of` falls back on its own. The THEME injection this
+/// slice adds exists for the other half of the paint:
+/// since T-91c2 (ruling R5) the widgets resolve standard text
+/// colors from `Theme.of(context).colorScheme`, and a bare tree's
+/// `Theme.of` answers Material's PRIVATE framework-default
+/// `ThemeData` (it does not throw — verified against the SDK —
+/// but its scheme is Material's own baseline, which
+/// would silently restyle a bare host's text away from the
+/// shipped tokens). [withFallbackTheme] injects the shipped
+/// `AisetTheme.defaultLight.toThemeData()` ONLY where no theme
+/// ancestor exists, so the bare tree keeps the shipped pixels;
+/// a host theme (a `MaterialApp`'s included) always wins
+/// because the injection is conditional. See
+/// `theme_resolve.dart`'s library doc for the resolution model.
 ///
 /// [explicitLocale] is the explicit host PARAMETER of amendment
 /// 20's locale order — the shells pass the controller's `locale`
@@ -96,6 +110,7 @@ Widget ensureHostBasics(Widget child, {Locale? explicitLocale}) {
       if (MediaQuery.maybeOf(context) == null) {
         result = MediaQuery(data: MediaQueryData.fromView(View.of(context)), child: result);
       }
+      result = withFallbackTheme(context, result);
       return _ensureChrome(context, result, explicitLocale: explicitLocale);
     },
   );

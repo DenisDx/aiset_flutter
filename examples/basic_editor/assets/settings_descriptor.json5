@@ -68,6 +68,87 @@
           },
         },
       },
+      // The user's own visual style (`SPEC_.md` amendment 47):
+      // the same token keys the host's style document
+      // `assets/style.json5` uses. PRECEDENCE IS HOST-DECIDED AND
+      // FIXED HERE: a key set in SETTINGS overrides that key
+      // from the style FILE, and a key settings does
+      // not carry keeps the file's value. See `lib/style.dart`.
+      // NOTE THE ABSENT DEFAULTS on purpose: a descriptor `default`
+      // would materialize into the effective tree and therefore
+      // override the style file for a key the user never
+      // touched, which is exactly what the sentence above
+      // forbids. A key the user does not store stays
+      // absent and the file governs it. Colors use the token
+      // layer's `#RRGGBB`/`#AARRGGBB` hex grammar, and the
+      // pattern/enum/number constraints below mirror
+      // it so a bad value is caught where the user can fix
+      // it; anything that still reaches the token layer
+      // leniently is reported by `lib/style.dart` rather than
+      // silently dropped.
+      theme: {
+        type: "object",
+        title: "Appearance",
+        description: "Visual style; overrides the shipped style file",
+        apply: "live",
+        children: {
+          accentColor: {
+            type: "string",
+            pattern: "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+            title: "Accent color",
+            description: "The accent role; unset keeps the style file",
+          },
+          textColor: {
+            type: "string",
+            pattern: "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+            title: "Text color",
+            description: "The text role; unset keeps the style file",
+          },
+          fontSize: {
+            type: "number",
+            minimum: 10,
+            maximum: 24,
+            title: "Base font size",
+            description:
+              "Logical pixels; the other text roles scale with it",
+          },
+          density: {
+            type: "string",
+            enum: ["compact", "comfortable", "expanded"],
+            title: "Density",
+            description: "The vertical room a settings row takes",
+          },
+        },
+      },
+      // The day/night choice (`SPEC_.md` amendment 48.2, T-91d2):
+      // the host's app-bar toggle cycles this value and maps it
+      // onto MaterialApp's `themeMode`. Unlike the `theme` colors
+      // above, declaring a `default` here is CORRECT and
+      // deliberate: the file side of amendment 47
+      // (`assets/style.json5`) carries no mode key, so a
+      // materialized default cannot outrank a file value nobody
+      // can store — the S4d-defaults precedence trap does not
+      // apply. `mode: 'system'` then honestly means "the
+      // user never chose; follow the platform". TOGETHER the
+      // `theme` section (S4d) and this `appearance` section (d2a)
+      // are this example's amendment-48/47 style inputs.
+      appearance: {
+        type: "object",
+        title: "Day/Night",
+        description: "Light or dark look; the app-bar toggle cycles it",
+        apply: "live",
+        children: {
+          mode: {
+            type: "string",
+            enum: ["system", "light", "dark"],
+            default: "system",
+            apply: "live",
+            title: "Mode",
+            description:
+              "system follows the platform brightness; light/dark force it",
+          },
+        },
+      },
       api: {
         type: "object",
         title: "API",
@@ -82,6 +163,166 @@
             type: "string",
             default: "https://example.invalid/api",
             title: "Endpoint",
+          },
+        },
+      },
+      // THE DATA-CASE SHOWCASE (`SPEC.md` amendments 2, 5 and 15;
+      // T-91d2c). Every node in the grammar the rest of this
+      // descriptor did not exercise lives here, in its OWN top-level
+      // group: a union (`children_options`), a dynamic-keyed object
+      // with a governed value type (`additional_children`),
+      // both governed-key forms (`key_pattern`, `key_enum` —
+      // mutually exclusive per node, so they get two nodes),
+      // `required`, `nullable`, and one level of nested group so
+      // the tree really indents. The six leaf states of
+      // amendment 2 — absent / explicit null / false / 0 / "" /
+      // default-applied — are one pointer each across this group and
+      // the seed `assets/settings.json5`; `test/demo_config_coverage_test.dart`
+      // pins that they render distinctly. `player.muted`
+      // is this demo's stored-false row, so no second false lives here.
+      advanced: {
+        type: "object",
+        title: "Advanced",
+        description: "The remaining data shapes the editor handles",
+        apply: "live",
+        children: {
+          // A UNION: one value that may be any of several shapes.
+          // A layout is either a named preset (a plain string) or a
+          // structured object the host composes itself.
+          layout: {
+            type: "union",
+            title: "Layout",
+            description: "A named preset, or a structured layout",
+            apply: "live",
+            children_options: [
+              {
+                type: "string",
+                enum: ["classic", "modern"],
+                title: "Preset",
+                description: "One of the shipped layout presets",
+              },
+              {
+                type: "object",
+                title: "Structured layout",
+                description: "A layout the host composes itself",
+                children: {
+                  columns: {
+                    type: "int",
+                    default: 2,
+                    minimum: 1,
+                    maximum: 4,
+                    title: "Columns",
+                    description: "How many columns the layout has",
+                  },
+                  theme: {
+                    type: "string",
+                    enum: ["studio", "minimal"],
+                    default: "minimal",
+                    title: "Layout theme",
+                    description: "The visual family of the layout",
+                  },
+                },
+              },
+            ],
+          },
+          // An OPEN dynamic object: the keys are the user's, every
+          // value is governed by `additional_children`, and the
+          // key space itself is governed by `key_pattern`. The row
+          // offers the create; a key outside the pattern is
+          // refused by the pipeline when the batch is applied.
+          limits: {
+            type: "object",
+            title: "Limits",
+            description:
+              "Open per-name limits; keys are lowercase words and digits",
+            key_pattern: "^[a-z][a-z0-9_]*$",
+            additional_children: {
+              type: "int",
+              minimum: 1,
+              title: "Limit",
+              description: "The maximum stored for this name",
+            },
+          },
+          // The CLOSED variant of the same idea: `key_enum` fixes the
+          // vocabulary, so the editor can enumerate the
+          // not-yet-stored keys as absent rows. (`key_enum` and
+          // `key_pattern` are mutually exclusive on one node, hence the
+          // two sibling groups.)
+          presets: {
+            type: "object",
+            title: "Presets",
+            description: "The named presets; an unlisted key is refused",
+            key_enum: ["morning", "evening"],
+            additional_children: {
+              type: "string",
+              title: "Preset",
+              description: "The preset file for this name",
+            },
+          },
+          displayName: {
+            type: "string",
+            required: true,
+            title: "Display name",
+            description: "Required: the pipeline refuses to remove it",
+          },
+          notes: {
+            type: "string",
+            nullable: true,
+            title: "Notes",
+            description: "Nullable: the seed stores an explicit null here",
+          },
+          // A GROUP INSIDE A GROUP, so the tree's indent and
+          // expand affordance have something to fold.
+          prefs: {
+            type: "object",
+            title: "Preferences",
+            description: "A nested group",
+            children: {
+              ui: {
+                type: "object",
+                title: "Interface",
+                description: "Nested one level deeper still",
+                children: {
+                  zoom: {
+                    type: "number",
+                    minimum: 0.5,
+                    maximum: 3,
+                    title: "Zoom",
+                    description: "The interface scale factor",
+                  },
+                  // THE DEFAULT-APPLIED STATE: declared with a
+                  // `default` and deliberately NOT stored by the
+                  // seed, so the effective value is the default while the
+                  // stored tree holds nothing here.
+                  lastTab: {
+                    type: "string",
+                    default: "home",
+                    apply: "live",
+                    title: "Last tab",
+                    description:
+                      "The tab the host opens; the seed stores no value",
+                  },
+                },
+              },
+            },
+          },
+          retries: {
+            type: "int",
+            minimum: 0,
+            maximum: 5,
+            title: "Retries",
+            description: "A stored zero is its own state, not absence",
+          },
+          workspace: {
+            type: "string",
+            title: "Workspace",
+            description: "A stored empty string is its own state, not absence",
+          },
+          telemetryId: {
+            type: "string",
+            title: "Telemetry id",
+            description:
+              "Declared and never stored: the row shows only in the absent-keys view",
           },
         },
       },

@@ -260,8 +260,15 @@ void main() {
     expect(tester.takeException(), isNull);
     final inside = tester.element(key('aiset-settings-page-title'));
     expect(Theme.of(inside).extension<AisetTheme>(), isNotNull);
+    // S4c: this is the redesign's
+    // shipped page color. The app registers
+    // `AisetTheme.themeDataWith(ThemeData.fallback())`, i.e. the
+    // default token set and no literal of its own, so
+    // what this pins is "the app hands down the shipped
+    // default" — the value simply follows the
+    // redesign.
     expect(AisetTheme.of(inside).colors.shellBackground,
-        const Color(0xFFFFFFFF));
+        const Color(0xFFF6F5F4));
 
     // Override: the host's AisetTheme reaches the rendered page
     // background through the app's theme slot. The MaterialApp

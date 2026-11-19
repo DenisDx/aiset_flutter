@@ -10,8 +10,17 @@
 /// example, a settings-only tool) gets the MaterialApp, the
 /// chrome localization delegates, the supported-locale
 /// list, the theme plumbing and the home page without
-/// hand-rolling any of them (`examples/basic_editor`, slice
-/// 3f, uses exactly this).
+/// hand-rolling any of them.
+///
+/// That makes this shell the MINIMAL integration path — the
+/// one-liner the shipped example documents in its `README.md`.
+/// It is NOT what that example runs: since `SPEC_.md` amendment
+/// 48.3 `examples/basic_editor` is a full host of its own —
+/// its `MaterialApp`, `Scaffold` and day/night-toggle `AppBar`
+/// over an embedded [AisetSettingsPage] — and its appearance
+/// test asserts this class is absent. The README keeps the
+/// one-liner beside the host snippet, so both flavors stay
+/// documented.
 ///
 /// It is deliberately THIN: no storage, no bootstrap,
 /// no router, no business logic — the controller comes
@@ -44,10 +53,12 @@ import 'aiset_settings_page.dart';
 ///
 /// The theme: [theme] overrides the Material theme
 /// wholesale (the MaterialApp's own `theme` slot); by default
-/// the app runs [MaterialApp.theme] =
-/// [ThemeData.fallback] with the [AisetTheme] facets
-/// registered on top — a bare default, nothing of
-/// the host's own look is ever implied.
+/// the app synthesizes its Material 3 theme FROM the shipped
+/// token set — [AisetTheme.defaultLight] [AisetTheme.toThemeData],
+/// i.e. a [ThemeData] whose `colorScheme`/`textTheme` ARE the
+/// amendment-48.1 projection, plus the facets registered (T-91c
+/// ruling R2). A host that passes its own theme keeps it untouched,
+/// scheme included: synthesis happens only when `theme` is null.
 class AisetSettingsApp extends StatelessWidget {
   /// The standalone app showing [controller]'s settings.
   const AisetSettingsApp({
@@ -65,8 +76,8 @@ class AisetSettingsApp extends StatelessWidget {
   final String title;
 
   /// The Material theme override. Null keeps the default:
-  /// Material's own fallback with the token facets registered
-  /// (see [AisetTheme.themeDataWith]).
+  /// the shipped token set synthesized into a Material 3
+  /// theme (see [AisetTheme.toThemeData]).
   final ThemeData? theme;
 
   @override
@@ -85,7 +96,7 @@ class AisetSettingsApp extends StatelessWidget {
       locale: _appLocale(controller.locale),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      theme: theme ?? AisetTheme.themeDataWith(ThemeData.fallback()),
+      theme: theme ?? AisetTheme.defaultLight.toThemeData(),
       home: AisetSettingsPage(controller: controller),
       // No router, no observers, no custom builder: the
       // amendment-16 opt-in shell is one page.

@@ -107,7 +107,7 @@ class _StatusChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final snapshot = controller.snapshot;
     final conflict = controller.conflict;
     final validation = controller.lastValidation;
@@ -122,21 +122,21 @@ class _StatusChips extends StatelessWidget {
           onTap: onConflictTap,
           child: _ChipBox(
             label: chrome.statusConflict,
-            foreground: theme.colors.error,
+            foreground: paint.error,
             keyName: 'status-chip-conflict-label',
           ),
         ),
       if (validation != null && !controller.validationIsCurrent(validation))
         _ChipBox(
           label: chrome.statusValidationStale,
-          foreground: theme.colors.secondaryText,
+          foreground: paint.secondaryText,
           keyName: 'status-chip-stale',
           hint: chrome.statusValidationStale,
         ),
       if (note != null)
         _ChipBox(
           label: note,
-          foreground: theme.colors.secondaryText,
+          foreground: paint.secondaryText,
           keyName: 'status-note-loaded',
           hint: '${chrome.statusLoadedFrom}: '
               '${snapshot!.loadedFrom}',
@@ -144,21 +144,21 @@ class _StatusChips extends StatelessWidget {
       if (snapshot != null && ownership == _InvalidOwnership.chip)
         _ChipBox(
           label: chrome.indicatorInvalid,
-          foreground: theme.colors.error,
+          foreground: paint.error,
           keyName: 'status-chip-invalid',
           hint: chrome.indicatorInvalid,
         ),
     ];
     if (chips.isEmpty) {
       return SizedBox(
-          width: theme.spacing.controlGap, height: theme.spacing.formGap);
+          width: paint.spacing.controlGap, height: paint.spacing.formGap);
     }
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: theme.spacing.edge),
+      padding: EdgeInsets.symmetric(horizontal: paint.spacing.edge),
       child: Wrap(
         key: const ValueKey<String>('status-chips'),
-        spacing: theme.spacing.chipGap,
-        runSpacing: theme.spacing.formGap,
+        spacing: paint.spacing.chipGap,
+        runSpacing: paint.spacing.formGap,
         children: chips,
       ),
     );
@@ -201,14 +201,14 @@ class _DiagnosticsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final rawVisible = controller.snapshot?.rawSourceVisible ?? false;
     return Column(
       key: const ValueKey<String>('diagnostics-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: theme.spacing.edge),
+          padding: EdgeInsets.symmetric(horizontal: paint.spacing.edge),
           child: _TapArea(
             keyName: 'diagnostics-toggle',
             hint: chrome.hintDiagnosticsToggle,
@@ -217,7 +217,9 @@ class _DiagnosticsPanel extends StatelessWidget {
               '${expanded ? chrome.glyphExpanded : chrome.glyphCollapsed} '
               '${chrome.diagnosticsTitle} (${entries.length})',
               key: const ValueKey<String>('diagnostics-title'),
-              style: theme.typography.sectionHeader,
+              // S4f: a panel header is PRIMARY text of its panel.
+              style: paint.typography.sectionHeader
+                  .merge(TextStyle(color: paint.primaryText)),
             ),
           ),
         ),
@@ -257,7 +259,7 @@ class _DiagnosticRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final issue = entry.issue;
     final severity = issue.severity == AisetSeverity.error
         ? chrome.severityError
@@ -266,23 +268,26 @@ class _DiagnosticRow extends StatelessWidget {
         issue.path.isEmpty ? chrome.labelRoot : issue.path;
     return Padding(
       padding: EdgeInsets.symmetric(
-          horizontal: theme.spacing.gutter, vertical: theme.spacing.micro),
+          horizontal: paint.spacing.gutter, vertical: paint.spacing.micro),
       child: Wrap(
-        spacing: theme.spacing.chipGap,
-        runSpacing: theme.spacing.formGap,
+        spacing: paint.spacing.chipGap,
+        runSpacing: paint.spacing.formGap,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           _ChipBox(
             label: severity,
             foreground: issue.severity == AisetSeverity.error
-                ? theme.colors.error
-                : theme.colors.secondaryText,
+                ? paint.error
+                : paint.secondaryText,
             keyName: 'diagnostics-kind:${entry.key}',
           ),
           Text(
             '${entry.origin}: $pathLabel — ${issue.message}',
             key: ValueKey<String>('diagnostics-text:${entry.key}'),
-            style: theme.typography.caption,
+            // S4f: the issue line is secondary text; it names its
+            // role instead of inheriting the tree default.
+            style: paint.typography.caption
+                .merge(TextStyle(color: paint.secondaryText)),
           ),
           if (issue.line != null)
             Text(
@@ -291,8 +296,8 @@ class _DiagnosticRow extends StatelessWidget {
                       '${issue.line}:${issue.column ?? 0}'
                   : chrome.issuePositionHidden,
               key: ValueKey<String>('diagnostics-position:${entry.key}'),
-              style: theme.typography.label
-                  .merge(TextStyle(color: theme.colors.secondaryText)),
+              style: paint.typography.label
+                  .merge(TextStyle(color: paint.secondaryText)),
             ),
           _TapArea(
             keyName: 'diagnostics-reveal:${entry.key}',
@@ -300,7 +305,12 @@ class _DiagnosticRow extends StatelessWidget {
             onTap: () => onReveal(issue.path),
             child: _ChipBox(
               label: chrome.actionReveal.toUpperCase(),
-              foreground: theme.colors.fieldText,
+              // S4f-accent (the third, optional site): the
+              // barrier's "diagnostics REVEAL chip" is an
+              // interactive affordance, so it carries the
+              // accent. The chip paints no fill, and the shipped
+              // accent clears AA on both the page and white.
+              foreground: paint.accent,
               keyName: 'diagnostics-reveal-label:${entry.key}',
             ),
           ),

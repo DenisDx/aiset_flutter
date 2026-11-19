@@ -226,22 +226,153 @@ Blocked until the user answers `ROADMAP.md` §4, except the tasks marked **unblo
 - [x] **T-70 / 3a** aiset_flutter skeleton + headless controller (22 tests).
 - [x] **T-71 / 3b** default tree rendering + scalar edit path (widgets).
 - [x] **T-72 / 3c** commands + structural basics UI (add/remove/rename/move, Apply/Revert, conflict).
-- [ ] **T-77 (a11y polish)** Split the shared FocusNode in the structural
+- [x] **T-77 (a11y polish)** FIXED 2026-11-19 (u3-a11y-fix). `_InlineStructuralFormState`
+      now owns `_keyFocus` and `_valueFocus` separately (anti-vacuity proven: the new
+      test FAILS red against the shared-node code, passes green after the split). amend-40 field
+      accessible names added via the library's existing search-field pattern
+      (`Semantics(label: chrome.hintFormKey/hintFormValue, child: ...)`). aiset_flutter 184→**188**
+      (4 new tests in `editor_structural_form_a11y_test.dart`).
+      Out-of-scope by-product flagged for follow-up: the stale comment at
+      `editor_structural_commands_test.dart:194-199` (describes the pre-fix shared-node
+      workaround) is now wrong; comment-only fix, no test re-pin needed.
+      accessible names on the inline fields (A11Y-INLINE-FIELD-UNNAMED-PROXY).
       mini-form (S3C-FOCUS-01); bundle with the 3e a11y/theme pass.
 - [x] **T-73 / 3d** search/reveal/status panels UI.
 - [x] **T-74a / 3e-i** l10n machinery (ARB, AppLocalizations); **[x] T-74b / 3e-ii** shells/theme shells + theme + l10n ARB scaffold (English only).
-- [ ] **T-75 / 3f** examples/basic_editor (zero-override, real persistence, DEM-01).
-- [ ] **T-76 / 3g** stage-3 verification: widget/integration tests, `flutter build web` +
-      Playwright smoke of basic_editor (screenshot as the user's first look at the UI),
-      emulator build if reliable; honest D-06 reporting.
+- [x] **T-75 / 3f** examples/basic_editor (zero-override, real persistence, DEM-01).
+- [x] **T-76 / 3g** stage-3 verification RUN 2026-11-19 (all gates executed by
+      coordinator after subagent returns): aiset_flutter 184, example 47, core 1907
+      with clone / 1903+1skip without, functional 92; analyze clean; clone pristine;
+      `flutter build web` + `flutter build apk` OK; Playwright web smoke = 0 console errors,
+      light/dark + secret-mask + persistence verified (qa_evidence/t92_web_*_snapshot.txt);
+      Android light/dark via adb + uiautomator (qa_evidence/t92_android_*.png).
+      D-06 honesty: verified = Web and Android only (no Chrome, no desktop/iOS toolchains here).
+      Three residual items remain OPEN before the proposal can be marked completed:
+      (a) UI-01 formal narrow-vs-wide breakpoint widget tests (widgets are fluid, the manual
+      sweep passed but no automated 2-width assertion exists); (b) T-77 FocusNode split a11y
+      polish; (c) full uitester *accessibility* deep-pass. See
+      `proposal_stage3_editor_vertical_slice.md` 2026-11-19 entry.
 
 ## Reporting hygiene
 
-- [ ] **T-20** Create `TEST.md` with the actual commands and the environment limits from
-      `ARCHITECTURE.md` §5, when the first runnable tests exist. Every long or network-bound step is
-      documented as a **policy** — stalled or transport-failed steps are restarted until they
-      pass, genuine failures are not — with the note that each author may satisfy it with their
-      own tooling. The helper used in this environment is `local_tools/run_retry.sh`, deliberately not part of
-      the repository (`SPEC_.md` 37).
-- [ ] **T-21** Keep `ARCHITECTURE.md` `Status: planned` markers honest: rewrite a section to
-      implemented state only after its checks run.
+- [~] **T-20** `TEST.md` exists, maintained by the tester agent (owned by tester, not
+      coordinator); §1..§9 cover prerequisites, every unit suite, functional
+      scenarios, hygiene, corpus, static analysis and env limits. §8
+      was updated 2026-11-19 to reflect the ALIGN-01/02 closure (the pre-fix
+      text said 'they do not' — now corrected). No blockers here.
+- [~] **T-21** `ARCHITECTURE.md` partially refreshed 2026-11-19 (flutter/controller and
+      flutter/presentation rows now carry accurate Status + PLANNED-API caveats for
+      `AisetSubformSession`/`AisetBoundField`/`AisetGeneratedSubform`). Section §4 "Runtime object model
+      (entry points)" still lists those planned classes WITHOUT an inline caveat, and the §2 table's
+      `aiset_ai`/`aiset_mcp` rows describe planned surface. A dedicated
+      documenter session is the right follow-up before stage-4 kicks off.
+
+## Amendment-47 visual style + UI QA (2026-16)
+- [x] **T-80 / S4a** token parser (AisetStyleTokens/aisetThemeFromTokens).
+- [x] **T-81 / S4b** parser contract tests (+20).
+- [x] **T-82 / S4c** default-palette redesign + WCAG contrast pins (AA).
+- [x] **T-83 / S4d** example style file + settings `theme` section + round trip.
+- [x] **T-84 / S4e-1** Android: flutter create --platforms=android, build apk, install+launch on emulator-5554, screenshot (adb exec-out screencap). D-06: Android IS in the verified set.
+- [x] **T-85 / S4e-2 COMPLETE 2026-11-19.** uitester (bounded t92-web-minimal + u3-a11y-deeppass)
+      (bounded t92-web-minimal) confirmed on the served web build: light/dark
+      repaint correct, `appearance` toggle tracks the mode in the semantics label, day/night
+      PERSISTS across reload (localStorage), secret row renders a FIXED-LENGTH
+      4-dot mask over an 18-char token (no length leak) toggling to the readable value on REVEAL and
+      back on HIDE. Android (coordinator-run, same day): light + dark + secret mask +
+      persistence all verified. One LOW finding routed to coder and FIXED +
+      coordinator-verified: LOADED-FROM-LABEL-DRIFT (status chip `web_local_storage` on boot
+      vs `local` after Apply — service.dart post-commit rebuild used the coarse
+      `mode.label`; now uses the precise token, DECISION(loaded-from-precise-token), pinned by
+      `packages/aiset_core/test/functional/loaded_from_stability_test.dart`).
+      A11Y deep-pass also RUN (u3-a11y-deeppass): label coverage 114/114 non-empty
+      names; secret masked; 0 console errors. The one real a11y defect (T-77 shared
+      FocusNode) was CONFIRMED by source and FIXED + pinned by 4 a11y widget tests.
+- [ ] **T-86** docs/integration.md token-file format + the no-default precedence note (amendment 39/47; documenter) — after QA settles the look.
+
+## Amendment-47 is only HALF-realized (discovered on the Android/web screenshots 2026-16)
+The declarative token layer (S4a parser, S4c AA default TOKENS, S4d example
+reads the settings theme section) is implemented and unit-tested, but the default
+UI does not PAINT the theme: both web and Android render the tree as
+large RED MONOSPACE text with YELLOW UNDERLINES (not the intended purple accent
+from the seed). This is the user's original "no design" complaint, STILL OPEN.
+- [x] **T-89 / S4f-read** INVESTIGATE (read-only) — DONE (reviewer session): root cause = MaterialApp installs Flutter's private `_errorTextStyle` as the tree DefaultTextStyle; the widgets' primary text deliberately sets no color and inherits it (theme IS applied+readable, widgets ignore it for text; revealHighlight correctly scoped, not the leak). Fix map produced. Superseded direction per user: **amendment 48** (Flutter-typical theming) replaces the hand-paint-every-Text plan:
+      render red/monospace/yellow-underline on every platform; trace the
+      DefaultTextStyle chain from AisetSettingsApp → MaterialApp → each Text/
+      EditableText; find every row that does NOT explicitly take
+      theme.colors.fieldText / theme.typography; explain whether revealHighlight (0x80D97C06)
+      is leaking onto all rows (yellow underline/highlight) and where the red+monospace
+      comes from; confirm whether theme.colors.accent and backgroundColor are in
+      the RESOLVED theme but simply unused by widgets. Output: a precise fix
+      map (file:line + what style to apply) — NO code changes.
+- [x] **T-90 / S4f-fix** DONE (barrier `theme_painted_text_test.dart` 11/11; aiset_flutter 137/0; analyze clean; example 15/15).
+      Landed: every editor `Text` names a shape WITH an explicit size and a role color
+      (primary=fieldText / secondary / error); a non-merge ambient `DefaultTextStyle` is installed over
+      the editor subtree AND the page header (robust under ANY host, incl. bare);
+      `_kTitle` given size 16; accent painted at 3 sites (expand glyph, reveal/hide label,
+      diagnostics REVEAL chip) — never body text. revealHighlight logic untouched (correctly scoped).
+      **DEFERRED to T-91 (honest):** amendment 48.1's *host-ThemeData-is-the-source*
+      half — `AisetTheme.toColorScheme()`/`toTextTheme()` projection + widgets reading
+      `Theme.of(context).colorScheme`/`textTheme` — is NOT yet done; widgets still read the private
+      `AisetTheme` token layer, so a host passing its own brand `ThemeData` is currently IGNORED by editor
+      text. That capability ("привести дизайн к единому с проектом виду") is built AND demonstrated+
+      tested in T-91 (the demo IS the host), not built twice here. T-91 MUST close it.
+- [ ] **T-87 / S4g** fix the SEC-02 hygiene scanner to skip Flutter-generated platform
+      boilerplate (android/gradlew `media/`, gradlew.bat, gradle-wrapper.*, local.properties)
+      so a tracked android/ folder no longer turns core `dart test` red with a false positive.
+- [x] **T-88 / S4h** README basic_editor: document the Android runtime-dir caveat (build/run
+      with --dart-define=AISET_RUNTIME_DIR=<app files dir>) + the amendment-47
+      partial-status note; amend proposal_stage3 slice notes with amendment-47 being HALF done.
+
+## Amendment-48 track (Flutter-typical theming, day/night, demo as a full host)
+### T-91 decomposition (ruling R7 after T-91b's honest escalation)
+- [x] **T-91a** pure projections toColorScheme()/toTextTheme() (16 tests; done via s4g-t91a).
+- [x] **T-91b** blocked-and-resolved: agent escalated 3 falsified premises instead of
+      breaking the gate (correct call); coordinator RULINGS R1-R7 recorded in
+      memory/history 2026-11-16T17:05Z.
+- [x] **T-91c1** toThemeData() + real AA defaultDark + shell synthesis (168/0; no existing test edited).
+- [x] **T-91c2** widget resolver: DONE (s4j-t91c2 verified: aiset_flutter 178/0, core 1903~1, example 15/15 unedited; painted host-propagation tests delivered INSIDE c2, so c3 reduces to leftovers folded into T-91d/T-92). standard roles from Theme.of(context).colorScheme
+      (onSurface/onSurfaceVariant/error/primary-accent), AisetTheme keeps aiset-only semantics +
+      shape-only typography; ensureHostBasics injects a fallback Theme when absent
+      (precedent: the S4f DefaultTextStyle injection; amendment-16-safe: scoped to the
+      editor subtree, host ancestors win).
+- [x] **T-91c3** absorbed into c2 (group 3 painted host tests + equality pins). Remaining extras (Scaffold interplay, host-scheme REVEAL chip) folded into T-91d.
+- [x] **T-91d1** example installs `_theme.toThemeData()` (painted scheme ==
+      resolved tokens, negative control pinned; example gate 16).
+      **COORDINATOR DESIGN DECISION (user mandate 'as you think right'):**
+      for d2 the example becomes a real HOST shell (its own MaterialApp +
+      Scaffold + AppBar with the day/night toggle + embedded AisetSettingsPage). The library
+      stays slot-free (a full slots system is stage 5 / amendment 17); the zero-override
+      one-liner (AisetSettingsApp) remains the documented minimal path in the README.
+      Platform rule per amendment 48.2: on non-Web platforms follow system brightness;
+      on Web an explicit toggle (defaulting to light since 'system' is
+      meaningless for the QA gate). Platform detection is constructor-injected for testability.
+- [x] **T-91d2a** host shell + `appearance` section + day/night toggle + persistence:
+      DONE + coordinator-verified (example 30/0; own MaterialApp+AppBar,
+      AisetSettingsPage embedded, AisetSettingsApp no longer used; toggle persists
+      via real applyOperations round trip proven 3 ways).
+- [x] **T-91d2c** RICH DEMO CONFIG: DONE + coordinator-verified (example 30→43, analyze clean, siblings untouched; every missing family present; six leaf states seeded + pinned distinct). extend assets (descriptor+seed) so EVERY
+      family/case appears (union children_options, dynamic object
+      additional_children/key_pattern/key_enum, required, nullable, explicit-null leaf,
+      deeper nesting) + a coverage test that the editor renders each.
+      Do NOT shift values existing tests pin (#7A3FA0 accent, volume 3, mode system, etc.).
+- [x] **T-91d2d** path_provider Android writable runtime-dir default (example-only): DONE 2026-11-19 (s4r-pathprovider) + coordinator-verified on emulator-5554 WITHOUT --dart-define — logcat prints `[path_provider documents directory] -> /data/user/0/.../app_flutter/aiset_runtime` and the seed settings.json5 lands there. Three-tier order: AISET_RUNTIME_DIR define > path_provider documents dir > CWD fallback. openRuntimeSource() now Future; connectRuntimeSource takes FutureOr. Example gate 43→47. Library ban intact (grep path_provider packages/ = only the shells_test:343 import-ban check). Evidence: qa_evidence/android_after_d2d_no_define.png.
+- [x] **T-91d2b** README basic_editor: Visual style + day/night + Android story + the minimal
+      AisetSettingsApp one-liner (folds T-88). LAST, after the demo content settles. `appearance` settings section (mode system|light|dark +
+      base colors + font size + density), day/night with platform rules (system default; web
+      toggle button), persist via Apply round trip, path_provider default runtime dir
+      (example only), richer config (a dozen+ fields per user), README updates (folds T-88).
+- [x] **T-92 gate RUN 2026-11-19.** Canonical `flutter run -d web-server --web-hostname
+      0.0.0.0 --web-port $WEB_CONTAINER_PORT` boots and serves in ~20s AND Playwright
+      renders + enables semantics fine (the older memory note "flutter run --debug web
+      FAILS under Playwright" was WRONG — that was for `-d chrome`, not `-d web-server`.
+      CORRECTED in context.md). Web visual smoke via uitester (bounded) + Android visual via
+      adb by the coordinator: PASS on light/dark/persist/secret-mask/reveal/hide. One low finding
+      LOADED-FROM-LABEL-DRIFT was routed to coder, FIXED, coordinator-verified (unit tests
+      1904→1907 green; Android APK rebuilt and re-screenshotted, no regression).
+      STILL OPEN for a fully-closed T-92: (a) a formal uitester accessibility deep-pass — the
+      brief explicitly scoped that OUT (T-77 remains for the a11y fix slice); (b) UI-01
+      narrow-vs-wide breakpoint widget tests (fluid layout passes the manual sweep, no
+      automated assertion).
+- [ ] **T-91 / S4g** demo app: seed ColorScheme Material 3 base, AppBar, proper spacing; settings document extended with an `appearance` section (mode:system|light|dark, seed color, font size, density) and many more fields for amendment-48 (a dozen or more: all families, placeholders, secret, read-only/const, union, nested); day/night: system default on Android/iOS; a header icon toggles themeMode on Web; themeMode + colors persisted to settings via Apply (round trip). path_provider fix in the example only (library ban stands, shells_test.dart:333). README documents both (T-88).
+- [x] **T-92 / S4h** superseded by the T-92 line above — same scope, the
+      gate ran on 2026-11-19 with the same residuals listed there.

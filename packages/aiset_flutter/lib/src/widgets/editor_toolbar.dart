@@ -69,14 +69,14 @@ class _DraftToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final dirty = controller.isDirty;
     return Padding(
       padding: EdgeInsets.symmetric(
-          horizontal: theme.spacing.edge, vertical: theme.spacing.rowGap),
+          horizontal: paint.spacing.edge, vertical: paint.spacing.rowGap),
       child: Wrap(
-        spacing: theme.spacing.controlGap,
-        runSpacing: theme.spacing.rowGap,
+        spacing: paint.spacing.controlGap,
+        runSpacing: paint.spacing.rowGap,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           _FlatButton(
@@ -106,7 +106,7 @@ class _DraftToolbar extends StatelessWidget {
           if (dirty)
             _ChipBox(
               label: chrome.toolbarDirty,
-              foreground: theme.colors.error,
+              foreground: paint.error,
               keyName: 'toolbar-dirty',
               hint: chrome.hintToolbarDirty,
             ),
@@ -130,19 +130,19 @@ class _StatusLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final message = text;
     if (message == null) {
       return SizedBox(
-          width: theme.spacing.controlGap, height: theme.spacing.formGap);
+          width: paint.spacing.controlGap, height: paint.spacing.formGap);
     }
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: theme.spacing.edge),
+      padding: EdgeInsets.symmetric(horizontal: paint.spacing.edge),
       child: Text(
         message,
         key: const ValueKey<String>('toolbar-status'),
-        style: theme.typography.caption.merge(
-            TextStyle(color: isError ? theme.colors.error : theme.colors.secondaryText)),
+        style: paint.typography.caption.merge(
+            TextStyle(color: isError ? paint.error : paint.secondaryText)),
       ),
     );
   }
@@ -195,14 +195,14 @@ class _DraftPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final staged = controller.pendingOperations;
     return Column(
       key: const ValueKey<String>('draft-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: theme.spacing.edge),
+          padding: EdgeInsets.symmetric(horizontal: paint.spacing.edge),
           child: Row(
             children: [
               _TapArea(
@@ -213,11 +213,13 @@ class _DraftPanel extends StatelessWidget {
                   '${expanded ? chrome.glyphExpanded : chrome.glyphCollapsed} '
                   '${chrome.draftTitle} (${staged.length})',
                   key: const ValueKey<String>('draft-title'),
-                  style: theme.typography.sectionHeader,
+                  // S4f: a panel header is PRIMARY text of its panel.
+                  style: paint.typography.sectionHeader
+                      .merge(TextStyle(color: paint.primaryText)),
                 ),
               ),
               if (staged.isNotEmpty) ...[
-                SizedBox(width: theme.spacing.controlGap),
+                SizedBox(width: paint.spacing.controlGap),
                 _FlatButton(
                   label: chrome.draftClear,
                   keyName: 'draft-clear',
@@ -259,10 +261,10 @@ class _DraftRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     return Padding(
       padding: EdgeInsets.symmetric(
-          horizontal: theme.spacing.gutter, vertical: theme.spacing.micro),
+          horizontal: paint.spacing.gutter, vertical: paint.spacing.micro),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -270,7 +272,10 @@ class _DraftRow extends StatelessWidget {
             child: Text(
               '$index. ${_describeOperation(chrome, operation, maskValue: masked)}',
               key: ValueKey<String>('draft-row:$index'),
-              style: theme.typography.caption,
+              // S4f: a draft row is a secondary line; it names
+              // its role rather than inheriting the tree default.
+              style: paint.typography.caption
+                  .merge(TextStyle(color: paint.secondaryText)),
             ),
           ),
           _TapArea(
@@ -279,8 +284,8 @@ class _DraftRow extends StatelessWidget {
             onTap: () => controller.removeStaged(index),
             child: Text(
               chrome.draftRemove,
-              style: theme.typography.caption
-                  .merge(TextStyle(color: theme.colors.secondaryText)),
+              style: paint.typography.caption
+                  .merge(TextStyle(color: paint.secondaryText)),
             ),
           ),
         ],
@@ -318,40 +323,43 @@ class _ConflictBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final stored = conflict.storedRevision ?? conflict.failure.code;
     return Padding(
       padding: EdgeInsets.symmetric(
-          horizontal: theme.spacing.inset, vertical: theme.spacing.rowGap),
+          horizontal: paint.spacing.inset, vertical: paint.spacing.rowGap),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border.all(color: theme.colors.error),
-          borderRadius: BorderRadius.circular(theme.radii.button),
+          border: Border.all(color: paint.error),
+          borderRadius: BorderRadius.circular(paint.radii.button),
         ),
         child: Padding(
           padding: EdgeInsets.symmetric(
-              horizontal: theme.spacing.edge,
-              vertical: theme.spacing.bannerPadding),
+              horizontal: paint.spacing.edge,
+              vertical: paint.spacing.bannerPadding),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 chrome.conflictTitle,
                 key: const ValueKey<String>('conflict-title'),
-                style: theme.typography.sectionHeader
-                    .merge(TextStyle(color: theme.colors.error)),
+                style: paint.typography.sectionHeader
+                    .merge(TextStyle(color: paint.error)),
               ),
               Text(
                 '${chrome.conflictStoredLabel}: $stored\n'
                 '${chrome.conflictEditorLabel}: ${conflict.editorRevision}',
                 key: const ValueKey<String>('conflict-revisions'),
-                style: theme.typography.caption,
+                // S4f: the revision line is a secondary line under an
+                // error-titled banner; it names its role.
+                style: paint.typography.caption
+                    .merge(TextStyle(color: paint.secondaryText)),
               ),
               Padding(
-                padding: EdgeInsets.only(top: theme.spacing.rowGap),
+                padding: EdgeInsets.only(top: paint.spacing.rowGap),
                 child: Wrap(
-                  spacing: theme.spacing.controlGap,
-                  runSpacing: theme.spacing.rowGap,
+                  spacing: paint.spacing.controlGap,
+                  runSpacing: paint.spacing.rowGap,
                   children: [
                     _FlatButton(
                       label: chrome.actionAdopt,

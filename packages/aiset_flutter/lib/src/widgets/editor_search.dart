@@ -88,7 +88,7 @@ class _SearchPanelState extends State<_SearchPanel> {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final query = widget.text.text;
     final hasQuery = query.trim().isNotEmpty;
     final results = hasQuery ? widget.controller.search(query) : null;
@@ -99,10 +99,10 @@ class _SearchPanelState extends State<_SearchPanel> {
       children: [
         Padding(
           padding: EdgeInsets.symmetric(
-              horizontal: theme.spacing.edge, vertical: theme.spacing.rowGap),
+              horizontal: paint.spacing.edge, vertical: paint.spacing.rowGap),
           child: Wrap(
-            spacing: theme.spacing.controlGap,
-            runSpacing: theme.spacing.rowGap,
+            spacing: paint.spacing.controlGap,
+            runSpacing: paint.spacing.rowGap,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               // The accessible NAME of the field (amendment
@@ -116,23 +116,23 @@ class _SearchPanelState extends State<_SearchPanel> {
               Semantics(
                 label: chrome.searchHint,
                 child: SizedBox(
-                  width: theme.spacing.fieldWidth,
-                  height: theme.spacing.fieldHeight,
+                  width: paint.spacing.fieldWidth,
+                  height: paint.spacing.fieldHeight,
                   child: DecoratedBox(
                     decoration:
-                        BoxDecoration(border: Border.all(color: theme.colors.border)),
+                        BoxDecoration(border: Border.all(color: paint.border)),
                     child: Padding(
                       padding: EdgeInsets.symmetric(
-                          horizontal: theme.spacing.fieldPadding,
-                          vertical: theme.spacing.fieldVertical),
+                          horizontal: paint.spacing.fieldPadding,
+                          vertical: paint.spacing.fieldVertical),
                       child: EditableText(
                         key: const ValueKey<String>('search-field'),
                         controller: widget.text,
                         focusNode: _focus,
-                        style: theme.typography.field
-                            .merge(TextStyle(color: theme.colors.fieldText)),
-                        cursorColor: theme.colors.fieldText,
-                        backgroundCursorColor: theme.colors.border,
+                        style: paint.typography.field
+                            .merge(TextStyle(color: paint.primaryText)),
+                        cursorColor: paint.primaryText,
+                        backgroundCursorColor: paint.border,
                         onChanged: widget.onQueryChanged,
                         onSubmitted: widget.onQueryChanged,
                       ),
@@ -152,7 +152,7 @@ class _SearchPanelState extends State<_SearchPanel> {
         ),
         if (results != null)
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: theme.spacing.edge),
+            padding: EdgeInsets.symmetric(horizontal: paint.spacing.edge),
             child: Row(
               children: [
                 _TapArea(
@@ -163,7 +163,11 @@ class _SearchPanelState extends State<_SearchPanel> {
                     '${widget.resultsExpanded ? chrome.glyphExpanded : chrome.glyphCollapsed} '
                     '${chrome.searchResultsTitle} (${hits.length})',
                     key: const ValueKey<String>('search-results-title'),
-                    style: theme.typography.sectionHeader,
+                    // S4f: the panel header is PRIMARY text (the
+                    // barrier's "a panel header resolves to a
+                    // themed color" case).
+                    style: paint.typography.sectionHeader
+                        .merge(TextStyle(color: paint.primaryText)),
                   ),
                 ),
               ],
@@ -172,13 +176,13 @@ class _SearchPanelState extends State<_SearchPanel> {
         if (results != null && hits.isEmpty)
           Padding(
             padding: EdgeInsets.symmetric(
-                horizontal: theme.spacing.gutter,
-                vertical: theme.spacing.formGap),
+                horizontal: paint.spacing.gutter,
+                vertical: paint.spacing.formGap),
             child: Text(
               chrome.searchNoResults,
               key: const ValueKey<String>('search-empty'),
-              style: theme.typography.caption
-                  .merge(TextStyle(color: theme.colors.secondaryText)),
+              style: paint.typography.caption
+                  .merge(TextStyle(color: paint.secondaryText)),
             ),
           ),
         if (results != null && widget.resultsExpanded)
@@ -194,13 +198,13 @@ class _SearchPanelState extends State<_SearchPanel> {
         if (widget.revealMessage case final String message)
           Padding(
             padding: EdgeInsets.symmetric(
-                horizontal: theme.spacing.gutter,
-                vertical: theme.spacing.formGap),
+                horizontal: paint.spacing.gutter,
+                vertical: paint.spacing.formGap),
             child: Text(
               message,
               key: const ValueKey<String>('reveal-message'),
-              style: theme.typography.caption
-                  .merge(TextStyle(color: theme.colors.error)),
+              style: paint.typography.caption
+                  .merge(TextStyle(color: paint.error)),
             ),
           ),
       ],
@@ -236,16 +240,16 @@ class _SearchResultRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final pathLabel = hit.path.isEmpty ? chrome.labelRoot : hit.path;
     final title = hit.title;
     final keyLabel = hit.key.isEmpty ? null : hit.key;
     return Padding(
       padding: EdgeInsets.symmetric(
-          horizontal: theme.spacing.gutter, vertical: theme.spacing.formGap),
+          horizontal: paint.spacing.gutter, vertical: paint.spacing.formGap),
       child: Wrap(
-        spacing: theme.spacing.chipGap,
-        runSpacing: theme.spacing.formGap,
+        spacing: paint.spacing.chipGap,
+        runSpacing: paint.spacing.formGap,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           _TapArea(
@@ -253,34 +257,43 @@ class _SearchResultRow extends StatelessWidget {
             hint: chrome.hintSearchResultReveal,
             onTap: () => onReveal(hit.path),
             child: Wrap(
-              spacing: theme.spacing.chipGap,
-              runSpacing: theme.spacing.formGap,
+              spacing: paint.spacing.chipGap,
+              runSpacing: paint.spacing.formGap,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   pathLabel,
                   key: ValueKey<String>('search-path:${hit.path}'),
-                  style: theme.typography.captionEmphasized,
+                  // S4f: the result's path is the PRIMARY line of
+                  // the row, so it takes the primary role; the
+                  // shape stays `captionEmphasized` (the row is a
+                  // caption-tier line, and the accent
+                  // role is reserved for the affordances).
+                  style: paint.typography.captionEmphasized
+                      .merge(TextStyle(color: paint.primaryText)),
                 ),
                 if (keyLabel != null && keyLabel != pathLabel)
                   Text(
                     keyLabel,
                     key: ValueKey<String>('search-key:${hit.path}'),
-                    style: theme.typography.caption
-                        .merge(TextStyle(color: theme.colors.secondaryText)),
+                    style: paint.typography.caption
+                        .merge(TextStyle(color: paint.secondaryText)),
                   ),
                 if (title != null && title != keyLabel)
                   Text(
                     title,
                     key: ValueKey<String>('search-title:${hit.path}'),
-                    style: theme.typography.caption,
+                    // S4f: the descriptor title beside the path is
+                    // a secondary line.
+                    style: paint.typography.caption
+                        .merge(TextStyle(color: paint.secondaryText)),
                   ),
                 if (_valueDisplay(chrome) case final String value)
                   Text(
                     value,
                     key: ValueKey<String>('search-value:${hit.path}'),
-                    style: theme.typography.caption
-                        .merge(TextStyle(color: theme.colors.secondaryText)),
+                    style: paint.typography.caption
+                        .merge(TextStyle(color: paint.secondaryText)),
                   ),
               ],
             ),
@@ -288,13 +301,13 @@ class _SearchResultRow extends StatelessWidget {
           for (final field in hit.matchedOn)
             _ChipBox(
               label: _matchFieldLabel(field, chrome),
-              foreground: theme.colors.secondaryText,
+              foreground: paint.secondaryText,
               keyName: 'search-match-${field.name}:${hit.path}',
             ),
           if (hit.secret)
             _ChipBox(
               label: chrome.indicatorSecret,
-              foreground: theme.colors.secondaryText,
+              foreground: paint.secondaryText,
               keyName: 'search-chip-secret:${hit.path}',
             ),
           if (hit.secret && hit.valueText != null && mayReadSecret)
@@ -305,8 +318,8 @@ class _SearchResultRow extends StatelessWidget {
               onTap: () => onValueToggle(hit.path),
               child: Text(
                 valueRevealed ? chrome.actionHide : chrome.actionReveal,
-                style: theme.typography.caption
-                    .merge(TextStyle(color: theme.colors.secondaryText)),
+                style: paint.typography.caption
+                    .merge(TextStyle(color: paint.secondaryText)),
               ),
             ),
         ],

@@ -73,6 +73,7 @@ import '../../l10n/app_localizations.dart';
 import '../controller/controller.dart';
 import '../theme/aiset_theme.dart';
 import 'aiset_host_basics.dart';
+import 'theme_resolve.dart';
 
 part 'bindings.dart';
 part 'editor_rows.dart';
@@ -340,7 +341,17 @@ class _AisetEditorState extends State<AisetEditor> {
     _syncExpansionHints(controller);
     final snapshot = controller.snapshot;
     if (snapshot == null) {
-      return ensureHostBasics(const _StatusPlaceholder());
+      return ensureHostBasics(
+        // The paint (and the chrome) must resolve INSIDE the
+        // injected host basics: the editor's own `context` sits
+        // ABOVE the fallback Theme [ensureHostBasics] may
+        // inject, and a bare tree must paint the shipped
+        // tokens, not Material's internal fallback.
+        Builder(
+          builder: (context) =>
+              _withShellTextDefaults(context, const _StatusPlaceholder()),
+        ),
+      );
     }
     final model = _buildTreeModel(
       snapshot: snapshot,
@@ -463,14 +474,58 @@ class _AisetEditorState extends State<AisetEditor> {
     ];
 
     return ensureHostBasics(
-      SingleChildScrollView(
-        key: const ValueKey<String>('aiset-editor-scroll'),
-        child: Column(
-          key: const ValueKey<String>('aiset-editor-tree'),
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: rows,
+      // R5 (T-91c2): the paint AND the ambient default must
+      // resolve INSIDE the host basics the editor injects — the
+      // State's own `context` sits ABOVE a fallback [Theme]
+      // `ensureHostBasics` may add, and a bare tree must
+      // resolve the shipped scheme, not Material's internal
+      // fallback theme. Under a host the `Builder`
+      // resolves through the host's `Theme` exactly as before
+      // (the injection is conditional), so nothing changes.
+      Builder(
+        builder: (context) => _withShellTextDefaults(
+          context,
+          SingleChildScrollView(
+            key: const ValueKey<String>('aiset-editor-scroll'),
+            child: Column(
+              key: const ValueKey<String>('aiset-editor-tree'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            ),
+          ),
         ),
       ),
+    );
+  }
+
+  /// The shell's OWN ambient `DefaultTextStyle` (T-90 / S4f,
+  /// `SPEC_.md` amendment 48.1: text that names no style of its own
+  /// MUST still resolve to readable standard text).
+  ///
+  /// `Text` merges its style INTO the nearest `DefaultTextStyle`,
+  /// and `AisetSettingsApp`'s `MaterialApp` installs Flutter's PRIVATE
+  /// `_errorTextStyle` as the app-wide one (`WidgetsApp.textStyle`,
+  /// `flutter/lib/src/material/app.dart`): error red, monospace,
+  /// 48 px, yellow double underline. Because `TextStyle.merge`
+  /// takes every non-null property of the incoming style, even
+  /// a line that named only a color and a weight still picked up
+  /// the monospace family and the underline.
+  ///
+  /// So this installs a real default for the editor subtree:
+  /// `fieldText` on the `field` shape plus an explicit no-decoration.
+  /// It is deliberately local to the editor's own subtree and NOT a
+  /// `DefaultTextStyle.merge` — merging would carry the error style's
+  /// family, size and underline forward. A host that wraps the
+  /// editor still controls everything outside it (amendment 16's
+  /// "MUST NOT overwrite the host globally").
+  static Widget _withShellTextDefaults(BuildContext context, Widget child) {
+    final paint = AisetPaint.of(context);
+    return DefaultTextStyle(
+      style: paint.typography.field.merge(TextStyle(
+            color: paint.primaryText,
+            decoration: TextDecoration.none,
+          )),
+      child: child,
     );
   }
 
@@ -1010,12 +1065,17 @@ class _StatusPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     return Padding(
-      padding: EdgeInsets.all(theme.spacing.inset),
+      padding: EdgeInsets.all(paint.spacing.inset),
+      // S4f: a plain status line names its role — the caption
+      // shape in the secondary text role (amendment 48.1:
+      // no line of the shell may fall back to the ambient style).
       child: Text(
         chromeOf(context).statusLoading,
         key: const ValueKey<String>('aiset-editor-status'),
+        style: paint.typography.caption
+            .merge(TextStyle(color: paint.secondaryText)),
       ),
     );
   }
@@ -1031,14 +1091,19 @@ class _DocumentBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     return Padding(
       padding: EdgeInsets.symmetric(
-          horizontal: theme.spacing.inset, vertical: theme.spacing.rowGap),
+          horizontal: paint.spacing.inset, vertical: paint.spacing.rowGap),
       child: Text(
         reason,
         key: const ValueKey<String>('aiset-editor-banner'),
-        style: TextStyle(color: theme.colors.error),
+        // S4f: the banner names its shape, not only its color:
+        // a color-only style used to take the ambient size.
+        // T-91c2 (R5): the color resolves through the scheme
+        // (`error`), the shape stays the extension's.
+        style: paint.typography.caption
+            .merge(TextStyle(color: paint.error)),
       ),
     );
   }

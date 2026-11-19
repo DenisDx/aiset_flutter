@@ -24,14 +24,27 @@ part of 'aiset_editor.dart';
 // DECISION(interim-palette) is CLOSED by slice 3e-ii: the const
 // colors lived here until the semantic `AisetTheme` tokens of
 // `SPEC.md` amendment 20 arrived (`src/theme/aiset_theme.dart`
-// — its file doc lists every interim value each token extracted). Rows
-// now read `AisetTheme.of(context)`, which falls back to the shipped
-// default set when the tree carries no theme at all,
-// so amendment 16's no-forced-theme bare render keeps its exact
-// pixels. Primary text still sets NO color so it inherits the
-// host's DefaultTextStyle (a bare tree falls back to the framework's
-// own). Colors remain decorative: no meaning rides on a color alone
-// (every state also carries TEXT — amendment 40's rule).
+// — its file doc lists every interim value each token extracted).
+// T-91c2 (ruling R5) moved the standard color roles
+// onto the ambient `ColorScheme` through
+// `AisetPaint.of(context)` (`theme_resolve.dart`): under the shell
+// default the scheme IS the token projection (equal by
+// construction, pinned by `test/theme_resolver_test.dart`), so
+// amendment 16's no-forced-theme bare render keeps its exact
+// pixels, and a host theme now drives editor
+// text — which is amendment 48.1's point.
+//
+// S4f (`SPEC_.md` amendment 48.1) retires the palette's one remaining
+// "style-less" rule: primary text NO LONGER sets no color. Under
+// `AisetSettingsApp` the inherited style is Flutter's private
+// `_errorTextStyle` (red, monospace, 48 px, yellow double underline),
+// and `Text` merges into it, so a style-less line rendered as
+// the red-monospace defect in the screenshots. Every line here
+// therefore names BOTH a shape and a palette role, and
+// `AisetEditor` installs a real `DefaultTextStyle` for the
+// subtree as the structural backstop. Colors remain
+// decorative: no meaning rides on a color alone (every state also
+// carries TEXT — amendment 40's rule).
 
 // -- the row ------------------------------------------------------------------
 
@@ -138,11 +151,23 @@ class _NodeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final defaultContent = Container(
-      padding: EdgeInsets.symmetric(
-          horizontal: theme.density.rowHorizontal,
-          vertical: theme.density.rowVertical),
+      // s4p-align ALIGN-01: the tree-depth indent belongs to the WHOLE
+      // row block, not to its first line: applied ONCE here it
+      // covers the first line, the description, the action
+      // affordances and the indicator chips alike, so every line
+      // of a row shares one left edge that grows with the depth.
+      // `Container` puts its `padding` INSIDE the `decoration`
+      // (the SDK wraps the padded child in the `DecoratedBox`),
+      // so the bottom separator and the reveal-highlight fill keep
+      // spanning the row full-bleed at every depth.
+      padding: EdgeInsets.only(
+          left: paint.density.rowHorizontal +
+              paint.spacing.indent * binding.depth,
+          right: paint.density.rowHorizontal,
+          top: paint.density.rowVertical,
+          bottom: paint.density.rowVertical),
       // The reveal highlight is a DECORATION toggle only: a
       // key here would change `Widget.canUpdate` between frames
       // and remount the row subtree, destroying an open
@@ -150,27 +175,27 @@ class _NodeRow extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(
             bottom: BorderSide(
-                color: theme.colors.border,
-                width: theme.radii.borderWidth)),
-        color: isHighlighted ? theme.colors.revealHighlight : null,
+                color: paint.border,
+                width: paint.radii.borderWidth)),
+        color: isHighlighted ? paint.revealHighlight : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _firstLine(chrome, theme),
-          if (_actionLine(chrome, theme) case final Widget actions) actions,
+          _firstLine(chrome, paint),
+          if (_actionLine(chrome, paint) case final Widget actions) actions,
           if (_resolvedDescription(controller, binding) case final String help)
             Padding(
-              padding: EdgeInsets.only(top: theme.spacing.micro),
+              padding: EdgeInsets.only(top: paint.spacing.micro),
               child: Text(
                 help,
                 key: ValueKey<String>('row-description:${binding.path}'),
-                style: theme.typography.caption
-                    .merge(TextStyle(color: theme.colors.secondaryText)),
+                style: paint.typography.caption
+                    .merge(TextStyle(color: paint.secondaryText)),
               ),
             ),
-          _indicatorLine(chrome, theme),
-          for (final issue in errors) _errorChip(issue, theme),
+          _indicatorLine(chrome, paint),
+          for (final issue in errors) _errorChip(issue, paint),
         ],
       ),
     );
@@ -190,7 +215,7 @@ class _NodeRow extends StatelessWidget {
   /// the batch (`SPEC.md` amendment 8). A row with a
   /// form already open renders no line (one affordance
   /// in flight at a time).
-  Widget? _actionLine(AppLocalizations chrome, AisetTheme theme) {
+  Widget? _actionLine(AppLocalizations chrome, AisetPaint paint) {
     if (isAdding || isRenaming || isEditing) return null;
     final buttons = <Widget>[
       // The add affordance of a CONTAINER row (an array
@@ -203,7 +228,7 @@ class _NodeRow extends StatelessWidget {
           onTap: onAddStart,
           child: _ChipBox(
             label: chrome.actionAddDisabled,
-            foreground: theme.colors.fieldText,
+            foreground: paint.primaryText,
             keyName: 'row-action-add-label:${binding.path}',
           ),
         ),
@@ -214,7 +239,7 @@ class _NodeRow extends StatelessWidget {
           onTap: onRemoveTap,
           child: _ChipBox(
             label: chrome.actionRemove,
-            foreground: theme.colors.fieldText,
+            foreground: paint.primaryText,
             keyName: 'row-action-remove-label:${binding.path}',
           ),
         ),
@@ -225,7 +250,7 @@ class _NodeRow extends StatelessWidget {
           onTap: onRenameStart,
           child: _ChipBox(
             label: chrome.actionRename,
-            foreground: theme.colors.fieldText,
+            foreground: paint.primaryText,
             keyName: 'row-action-rename-label:${binding.path}',
           ),
         ),
@@ -236,7 +261,7 @@ class _NodeRow extends StatelessWidget {
           onTap: () => onMove(-1),
           child: _ChipBox(
             label: chrome.actionMoveUp,
-            foreground: theme.colors.fieldText,
+            foreground: paint.primaryText,
             keyName: 'row-action-up-label:${binding.path}',
           ),
         ),
@@ -247,84 +272,105 @@ class _NodeRow extends StatelessWidget {
           onTap: () => onMove(1),
           child: _ChipBox(
             label: chrome.actionMoveDown,
-            foreground: theme.colors.fieldText,
+            foreground: paint.primaryText,
             keyName: 'row-action-down-label:${binding.path}',
           ),
         ),
     ];
     if (buttons.isEmpty) return null;
     return Padding(
-      padding: EdgeInsets.only(top: theme.spacing.formGap),
+      padding: EdgeInsets.only(top: paint.spacing.formGap),
       child: Wrap(key: ValueKey<String>('row-actions:${binding.path}'),
-          spacing: theme.spacing.chipGap,
-          runSpacing: theme.spacing.formGap,
+          spacing: paint.spacing.chipGap,
+          runSpacing: paint.spacing.formGap,
           children: buttons),
     );
   }
 
-  Widget _firstLine(AppLocalizations chrome, AisetTheme theme) {
-    return Padding(
-      padding: EdgeInsets.only(left: theme.spacing.indent * binding.depth),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _toggleSlot(chrome, theme),
-          Expanded(child: _titleAndValue(chrome, theme)),
-        ],
-      ),
+  /// The row's first line: the leading toggle slot and the
+  /// chip/title/value flow. The depth indent is NOT applied here —
+  /// s4p-align ALIGN-01 hoisted it to the row's outer container so
+  /// every line of the row carries it exactly once.
+  Widget _firstLine(AppLocalizations chrome, AisetPaint paint) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _toggleSlot(chrome, paint),
+        Expanded(child: _titleAndValue(chrome, paint)),
+      ],
     );
   }
 
   /// The expand/collapse affordance: a tappable glyph for a
   /// container, a spacer otherwise (amendment 15's expandable
   /// objects and arrays).
-  Widget _toggleSlot(AppLocalizations chrome, AisetTheme theme) {
+  ///
+  /// s4p-align ALIGN-02: BOTH kinds occupy the SAME `toggleSlot`
+  /// width, so a container row and a leaf row at one depth start
+  /// their chip/title/value columns at one x. The glyph is
+  /// laid out INSIDE the token slot (the old
+  /// glyph-width + `glyphGap` flow made the container slot
+  /// font-dependent and narrower than the leaf spacer).
+  ///
+  /// S4f-accent: the glyph is the FIRST accent paint site —
+  /// `SPEC_.md` amendment 47's `accentColor` is the interactive-affordance
+  /// color, and this is the affordance that opens a container. It
+  /// paints accent TEXT (the shipped accent clears WCAG AA on the page
+  /// and on white, so this stays readable), never a fill.
+  Widget _toggleSlot(AppLocalizations chrome, AisetPaint paint) {
     if (!binding.isContainer) {
-      return SizedBox(width: theme.spacing.toggleSlot);
+      return SizedBox(width: paint.spacing.toggleSlot);
     }
     final glyph =
         isOpen ? chrome.glyphExpanded : chrome.glyphCollapsed;
-    return _TapArea(
-      keyName: 'row-toggle:${binding.path}',
-      hint: '${_resolvedTitle(controller, binding, chrome)} ($glyph)',
-      onTap: onToggle,
-      child: Padding(
-        padding: EdgeInsets.only(
-            right: theme.spacing.glyphGap, top: theme.spacing.micro),
-        child: Text(glyph,
-            style: theme.typography.control
-                .merge(TextStyle(color: theme.colors.secondaryText))),
+    return SizedBox(
+      width: paint.spacing.toggleSlot,
+      child: _TapArea(
+        keyName: 'row-toggle:${binding.path}',
+        hint: '${_resolvedTitle(controller, binding, chrome)} ($glyph)',
+        onTap: onToggle,
+        child: Padding(
+          padding: EdgeInsets.only(
+              right: paint.spacing.glyphGap, top: paint.spacing.micro),
+          child: Text(glyph,
+              style: paint.typography.control
+                  .merge(TextStyle(color: paint.accent))),
+        ),
       ),
     );
   }
 
-  Widget _titleAndValue(AppLocalizations chrome, AisetTheme theme) {
+  Widget _titleAndValue(AppLocalizations chrome, AisetPaint paint) {
     final title = _resolvedTitle(controller, binding, chrome);
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: theme.spacing.chipGap,
-      runSpacing: theme.spacing.formGap,
+      spacing: paint.spacing.chipGap,
+      runSpacing: paint.spacing.formGap,
       children: [
         _ChipBox(
           label: _typeLabel(binding, chrome),
-          foreground: theme.colors.secondaryText,
+          foreground: paint.secondaryText,
           keyName: 'row-type:${binding.path}',
         ),
         // No Flexible: Wrap gives each child the
         // row's max width, so a long title soft-wraps in place.
+        // S4f: PRIMARY text names its role explicitly (the
+        // amendment-48.1 rule that replaced "inherit the host's
+        // DefaultTextStyle").
         Text(
           title,
           key: ValueKey<String>('row-title:${binding.path}'),
-          style: theme.typography.title,
+          style: paint.typography.title
+              .merge(TextStyle(color: paint.primaryText)),
         ),
         if (binding.key.isNotEmpty && title != binding.key)
           Text(
             binding.key,
             key: ValueKey<String>('row-key:${binding.path}'),
-            style: theme.typography.caption
-                .merge(TextStyle(color: theme.colors.secondaryText)),
+            style: paint.typography.caption
+                .merge(TextStyle(color: paint.secondaryText)),
           ),
-        _valueColumn(chrome, theme),
+        _valueColumn(chrome, paint),
       ],
     );
   }
@@ -333,7 +379,7 @@ class _NodeRow extends StatelessWidget {
   /// six-state leaf text otherwise, and the ENABLED add command
   /// on an absent row of the absent-keys view (slice 3c — the
   /// amendment-15 add affordance mounted at 3b's placeholder).
-  Widget _valueColumn(AppLocalizations chrome, AisetTheme theme) {
+  Widget _valueColumn(AppLocalizations chrome, AisetPaint paint) {
     if (isAdding) {
       // The inline, dialog-less add mini-form (slice 3c): key
       // text + raw value text, exactly the STORED-text
@@ -401,7 +447,8 @@ class _NodeRow extends StatelessWidget {
         _renderLeafValue(chrome, binding,
             valuesAsText: controller.valuesAsText),
         key: ValueKey<String>('row-value:${binding.path}'),
-        style: TextStyle(color: theme.colors.secondaryText),
+        style: paint.typography.field
+            .merge(TextStyle(color: paint.secondaryText)),
       );
     }
     if (binding.maskedSecret) {
@@ -417,19 +464,26 @@ class _NodeRow extends StatelessWidget {
           Flexible(
             child: Text(
               text,
+              // S4f: the mask/revealed line is PRIMARY text and
+              // paints `fieldText` at the field shape's own size.
               key: ValueKey<String>('row-value:${binding.path}'),
+              style: paint.typography.field
+                  .merge(TextStyle(color: paint.primaryText)),
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          SizedBox(width: theme.spacing.chipGap),
+          SizedBox(width: paint.spacing.chipGap),
           _TapArea(
             keyName: 'row-reveal:${binding.path}',
             hint: isRevealed ? chrome.actionHide : chrome.actionReveal,
             onTap: onRevealToggle,
+            // S4f-accent: the second REQUIRED accent paint site —
+            // reveal/hide is an interactive affordance, so it
+            // carries the accent rather than the secondary text role.
             child: Text(
               isRevealed ? chrome.actionHide : chrome.actionReveal,
-              style: theme.typography.caption
-                  .merge(TextStyle(color: theme.colors.secondaryText)),
+              style: paint.typography.caption
+                  .merge(TextStyle(color: paint.accent)),
             ),
           ),
         ],
@@ -445,7 +499,8 @@ class _NodeRow extends StatelessWidget {
       final echo = Text(
         staged!.valueText ?? '',
         key: ValueKey<String>('row-staged:${binding.path}'),
-        style: TextStyle(color: theme.colors.secondaryText),
+        style: paint.typography.field
+            .merge(TextStyle(color: paint.secondaryText)),
         overflow: TextOverflow.ellipsis,
       );
       if (!_opensScalarEditor()) return echo;
@@ -467,7 +522,11 @@ class _NodeRow extends StatelessWidget {
       final value = Text(
           _renderLeafValue(chrome, binding,
               valuesAsText: controller.valuesAsText),
-          key: ValueKey<String>('row-value:${binding.path}'));
+          key: ValueKey<String>('row-value:${binding.path}'),
+          // S4f: an absent declared key has no value, so its line
+          // is a secondary caption rather than primary field text.
+          style: paint.typography.caption
+              .merge(TextStyle(color: paint.secondaryText)));
       if (!canAddChild) {
         return Wrap(
           spacing: 6,
@@ -476,7 +535,7 @@ class _NodeRow extends StatelessWidget {
             value,
             _ChipBox(
               label: chrome.actionAddDisabled,
-              foreground: theme.colors.disabledText,
+              foreground: paint.disabledText,
               keyName: 'row-add:${binding.path}',
               disabled: true,
               hint: chrome.hintCreate,
@@ -495,19 +554,28 @@ class _NodeRow extends StatelessWidget {
             onTap: onAddStart,
             child: _ChipBox(
               label: chrome.actionAddDisabled,
-              foreground: theme.colors.fieldText,
+              foreground: paint.primaryText,
               keyName: 'row-add-label:${binding.path}',
             ),
           ),
         ],
       );
     }
+    // S4f: the value line names its role and its shape. A leaf that
+    // carries a value is PRIMARY text (`fieldText`); an
+    // explicit-null leaf has nothing to read and stays
+    // the secondary line, exactly as the row tree's two
+    // roles divide. The `field` shape gives both a
+    // concrete size so the ambient 48 px fallback can never
+    // reach the painted line.
     final valueText = Text(
       _renderLeafValue(chrome, binding, valuesAsText: controller.valuesAsText),
       key: ValueKey<String>('row-value:${binding.path}'),
-      style: _opensScalarEditor()
-          ? null
-          : TextStyle(color: theme.colors.secondaryText),
+      style: paint.typography.field.merge(TextStyle(
+          color: _opensScalarEditor() &&
+                  binding.leafState != _LeafState.explicitNull
+              ? paint.primaryText
+              : paint.secondaryText)),
       overflow: TextOverflow.ellipsis,
     );
     if (!_opensScalarEditor()) {
@@ -549,43 +617,43 @@ class _NodeRow extends StatelessWidget {
   /// pending (the staged draft — slice 3c broadens the badge
   /// from `set`-only to ANY staged operation touching this
   /// row, via [structuralStaged]).
-  Widget _indicatorLine(AppLocalizations chrome, AisetTheme theme) {
+  Widget _indicatorLine(AppLocalizations chrome, AisetPaint paint) {
     final node = binding.node;
     final chips = <Widget>[
       if (structuralStaged)
         _ChipBox(
           label: chrome.badgePending,
-          foreground: theme.colors.error,
+          foreground: paint.error,
           keyName: 'chip-pending:${binding.path}',
         ),
       if (node != null && node.required)
         _ChipBox(
           label: chrome.indicatorRequired,
-          foreground: theme.colors.secondaryText,
+          foreground: paint.secondaryText,
           keyName: 'chip-required:${binding.path}',
         ),
       if (node != null && node.hasConst)
         _ChipBox(
           label: chrome.indicatorConst,
-          foreground: theme.colors.secondaryText,
+          foreground: paint.secondaryText,
           keyName: 'chip-const:${binding.path}',
         ),
       if (node != null && node.readOnly && !node.hasConst)
         _ChipBox(
           label: chrome.indicatorReadOnly,
-          foreground: theme.colors.secondaryText,
+          foreground: paint.secondaryText,
           keyName: 'chip-readonly:${binding.path}',
         ),
       if (node != null && node.secret)
         _ChipBox(
           label: chrome.indicatorSecret,
-          foreground: theme.colors.secondaryText,
+          foreground: paint.secondaryText,
           keyName: 'chip-secret:${binding.path}',
         ),
       if (binding.invalidOnDisk)
         _ChipBox(
           label: chrome.indicatorInvalid,
-          foreground: theme.colors.error,
+          foreground: paint.error,
           keyName: 'chip-invalid:${binding.path}',
         ),
       if (!_opensScalarEditor() &&
@@ -598,33 +666,33 @@ class _NodeRow extends StatelessWidget {
           binding.path.isNotEmpty)
         _ChipBox(
           label: chrome.reasonNotEditable,
-          foreground: theme.colors.disabledText,
+          foreground: paint.disabledText,
           keyName: 'chip-noteditable:${binding.path}',
         ),
     ];
     if (chips.isEmpty) {
       return SizedBox(
-          width: theme.spacing.controlGap, height: theme.spacing.formGap);
+          width: paint.spacing.controlGap, height: paint.spacing.formGap);
     }
     return Padding(
-      padding: EdgeInsets.only(top: theme.spacing.formGap),
+      padding: EdgeInsets.only(top: paint.spacing.formGap),
       child: Wrap(
-          spacing: theme.spacing.chipGap,
-          runSpacing: theme.spacing.formGap,
+          spacing: paint.spacing.chipGap,
+          runSpacing: paint.spacing.formGap,
           children: chips),
     );
   }
 
   /// The per-path validation chip (rule + the core's own
   /// message; an issue never contains a configured value).
-  Widget _errorChip(AisetIssue issue, AisetTheme theme) {
+  Widget _errorChip(AisetIssue issue, AisetPaint paint) {
     return Padding(
-      padding: EdgeInsets.only(top: theme.spacing.formGap),
+      padding: EdgeInsets.only(top: paint.spacing.formGap),
       child: Text(
         '${issue.rule}: ${issue.message}',
         key: ValueKey<String>('row-error:${binding.path}:${issue.rule}'),
-        style: theme.typography.caption
-            .merge(TextStyle(color: theme.colors.error)),
+        style: paint.typography.caption
+            .merge(TextStyle(color: paint.error)),
       ),
     );
   }
@@ -712,22 +780,22 @@ class _ChipBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final chip = DecoratedBox(
       decoration: BoxDecoration(
         border: Border.all(
             color:
-                disabled ? theme.colors.disabledText : theme.colors.border),
-        borderRadius: BorderRadius.circular(theme.radii.chip),
+                disabled ? paint.disabledText : paint.border),
+        borderRadius: BorderRadius.circular(paint.radii.chip),
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
-            horizontal: theme.spacing.chipPadding,
-            vertical: theme.spacing.micro),
+            horizontal: paint.spacing.chipPadding,
+            vertical: paint.spacing.micro),
         child: Text(
           label,
           style:
-              theme.typography.label.merge(TextStyle(color: foreground)),
+              paint.typography.label.merge(TextStyle(color: foreground)),
         ),
       ),
     );
@@ -856,7 +924,7 @@ class _InlineScalarEditorState extends State<_InlineScalarEditor> {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final node = widget.binding.node;
     final type = node?.type ?? 'any';
     return Column(
@@ -866,26 +934,26 @@ class _InlineScalarEditorState extends State<_InlineScalarEditor> {
         Text(
           '${chrome.editorHint} (${_typeLabel(widget.binding, chrome)})',
           key: ValueKey<String>('editor-hint:${widget.binding.path}'),
-          style: theme.typography.label
-              .merge(TextStyle(color: theme.colors.secondaryText))),
+          style: paint.typography.label
+              .merge(TextStyle(color: paint.secondaryText))),
         SizedBox(
-          width: theme.spacing.fieldWidth,
-          height: theme.spacing.fieldHeight,
+          width: paint.spacing.fieldWidth,
+          height: paint.spacing.fieldHeight,
           child: DecoratedBox(
             decoration: BoxDecoration(
-                border: Border.all(color: theme.colors.border)),
+                border: Border.all(color: paint.border)),
             child: Padding(
               padding: EdgeInsets.symmetric(
-                  horizontal: theme.spacing.fieldPadding,
-                  vertical: theme.spacing.fieldVertical),
+                  horizontal: paint.spacing.fieldPadding,
+                  vertical: paint.spacing.fieldVertical),
               child: EditableText(
                 key: ValueKey<String>('editor-field:${widget.binding.path}'),
                 controller: _text,
                 focusNode: _focus,
-                style: theme.typography.field
-                    .merge(TextStyle(color: theme.colors.fieldText)),
-                cursorColor: theme.colors.fieldText,
-                backgroundCursorColor: theme.colors.border,
+                style: paint.typography.field
+                    .merge(TextStyle(color: paint.primaryText)),
+                cursorColor: paint.primaryText,
+                backgroundCursorColor: paint.border,
                 keyboardType: switch (type) {
                   'int' => const TextInputType.numberWithOptions(signed: true),
                   'number' => const TextInputType.numberWithOptions(signed: true, decimal: true),
@@ -902,7 +970,7 @@ class _InlineScalarEditorState extends State<_InlineScalarEditor> {
         ),
         if (_choiceValues(node, chrome) case final List<String> choices)
           Padding(
-            padding: EdgeInsets.only(top: theme.spacing.rowGap),
+            padding: EdgeInsets.only(top: paint.spacing.rowGap),
             child: Wrap(
               spacing: 6,
               runSpacing: 2,
@@ -914,7 +982,7 @@ class _InlineScalarEditorState extends State<_InlineScalarEditor> {
                     onTap: () => _setBuffer(choice),
                     child: _ChipBox(
                       label: choice,
-                      foreground: theme.colors.fieldText,
+                      foreground: paint.primaryText,
                       keyName: 'editor-choice-label:${widget.binding.path}:$choice',
                     ),
                   ),
@@ -922,7 +990,7 @@ class _InlineScalarEditorState extends State<_InlineScalarEditor> {
             ),
           ),
         Padding(
-          padding: EdgeInsets.only(top: theme.spacing.rowGap),
+          padding: EdgeInsets.only(top: paint.spacing.rowGap),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -931,7 +999,7 @@ class _InlineScalarEditorState extends State<_InlineScalarEditor> {
                 keyName: 'editor-commit:${widget.binding.path}',
                 onTap: _busy ? null : _commit,
               ),
-              SizedBox(width: theme.spacing.controlGap),
+              SizedBox(width: paint.spacing.controlGap),
               _FlatButton(
                 label: chrome.actionCancel,
                 keyName: 'editor-cancel:${widget.binding.path}',
@@ -980,24 +1048,24 @@ class _FlatButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final enabled = onTap != null;
     final button = DecoratedBox(
       decoration: BoxDecoration(
         border: Border.all(
-            color: enabled ? theme.colors.border : theme.colors.disabledText),
-        borderRadius: BorderRadius.circular(theme.radii.button),
+            color: enabled ? paint.border : paint.disabledText),
+        borderRadius: BorderRadius.circular(paint.radii.button),
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
-            horizontal: theme.spacing.buttonGap,
-            vertical: theme.spacing.fieldVertical),
+            horizontal: paint.spacing.buttonGap,
+            vertical: paint.spacing.fieldVertical),
         child: Text(
           label,
-          style: theme.typography.control.merge(TextStyle(
+          style: paint.typography.control.merge(TextStyle(
               color: enabled
-                  ? theme.colors.fieldText
-                  : theme.colors.disabledText)),
+                  ? paint.primaryText
+                  : paint.disabledText)),
         ),
       ),
     );
@@ -1090,7 +1158,12 @@ class _InlineStructuralForm extends StatefulWidget {
 class _InlineStructuralFormState extends State<_InlineStructuralForm> {
   late final TextEditingController _key;
   late final TextEditingController _value;
-  late final FocusNode _focus;
+
+  // T-77: ONE node per field. The shared node made the two
+  // `EditableText`s a single focus unit, so keyboard Tab could not
+  // move between the new-key and the value field.
+  late final FocusNode _keyFocus;
+  late final FocusNode _valueFocus;
   bool _busy = false;
 
   @override
@@ -1098,14 +1171,16 @@ class _InlineStructuralFormState extends State<_InlineStructuralForm> {
     super.initState();
     _key = TextEditingController();
     _value = TextEditingController();
-    _focus = FocusNode();
+    _keyFocus = FocusNode();
+    _valueFocus = FocusNode();
   }
 
   @override
   void dispose() {
     _key.dispose();
     _value.dispose();
-    _focus.dispose();
+    _keyFocus.dispose();
+    _valueFocus.dispose();
     super.dispose();
   }
 
@@ -1127,7 +1202,7 @@ class _InlineStructuralFormState extends State<_InlineStructuralForm> {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    final theme = AisetTheme.of(context);
+    final paint = AisetPaint.of(context);
     final rename = widget.kind == _StructuralFormKind.rename;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1137,26 +1212,29 @@ class _InlineStructuralFormState extends State<_InlineStructuralForm> {
           Text(
             chrome.formKeyLabel,
             key: ValueKey<String>('form-key-label:${widget.path}'),
-            style: theme.typography.label
-                .merge(TextStyle(color: theme.colors.secondaryText)),
+            style: paint.typography.label
+                .merge(TextStyle(color: paint.secondaryText)),
           ),
-          _field(theme, 'form-key',
-              controllerText: _key, hint: chrome.hintFormKey),
+          _field(paint, 'form-key',
+              controllerText: _key,
+              hint: chrome.hintFormKey,
+              focusNode: _keyFocus),
         ],
         Text(
           _label(chrome),
           key: ValueKey<String>('form-value-label:${widget.path}'),
-          style: theme.typography.label
-              .merge(TextStyle(color: theme.colors.secondaryText)),
+          style: paint.typography.label
+              .merge(TextStyle(color: paint.secondaryText)),
         ),
         _field(
-          theme,
+          paint,
           rename ? 'form-key' : 'form-value',
           controllerText: rename ? _key : _value,
           hint: rename ? chrome.hintFormKey : chrome.hintFormValue,
+          focusNode: rename ? _keyFocus : _valueFocus,
         ),
         Padding(
-          padding: EdgeInsets.only(top: theme.spacing.rowGap),
+          padding: EdgeInsets.only(top: paint.spacing.rowGap),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1165,7 +1243,7 @@ class _InlineStructuralFormState extends State<_InlineStructuralForm> {
                 keyName: 'form-commit:${widget.path}',
                 onTap: _busy ? null : _commit,
               ),
-              SizedBox(width: theme.spacing.controlGap),
+              SizedBox(width: paint.spacing.controlGap),
               _FlatButton(
                 label: chrome.actionCancel,
                 keyName: 'form-cancel:${widget.path}',
@@ -1178,26 +1256,37 @@ class _InlineStructuralFormState extends State<_InlineStructuralForm> {
     );
   }
 
-  Widget _field(AisetTheme theme, String name,
-      {required TextEditingController controllerText, required String hint}) {
-    return SizedBox(
-      width: theme.spacing.fieldWidth,
-      height: theme.spacing.fieldHeight,
-      child: DecoratedBox(
-        decoration:
-            BoxDecoration(border: Border.all(color: theme.colors.border)),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-              horizontal: theme.spacing.fieldPadding,
-              vertical: theme.spacing.fieldVertical),
-          child: EditableText(
-            key: ValueKey<String>('$name:${widget.path}'),
-            controller: controllerText,
-            focusNode: _focus,
-            style: theme.typography.field
-                .merge(TextStyle(color: theme.colors.fieldText)),
-            cursorColor: theme.colors.fieldText,
-            backgroundCursorColor: theme.colors.border,
+  Widget _field(AisetPaint paint, String name,
+      {required TextEditingController controllerText,
+      required String hint,
+      required FocusNode focusNode}) {
+    // The accessible NAME of the field (amendment 40): the visible
+    // `Text` label above it is a SIBLING node, so a screen reader
+    // reaching the input would hear nothing useful. The descriptive
+    // hint doubles as the semantics label, exactly the search-field
+    // pattern (`editor_search.dart`): the outer Semantics label
+    // merges onto the EditableText's own text-field node.
+    return Semantics(
+      label: hint,
+      child: SizedBox(
+        width: paint.spacing.fieldWidth,
+        height: paint.spacing.fieldHeight,
+        child: DecoratedBox(
+          decoration:
+              BoxDecoration(border: Border.all(color: paint.border)),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: paint.spacing.fieldPadding,
+                vertical: paint.spacing.fieldVertical),
+            child: EditableText(
+              key: ValueKey<String>('$name:${widget.path}'),
+              controller: controllerText,
+              focusNode: focusNode,
+              style: paint.typography.field
+                  .merge(TextStyle(color: paint.primaryText)),
+              cursorColor: paint.primaryText,
+              backgroundCursorColor: paint.border,
+            ),
           ),
         ),
       ),

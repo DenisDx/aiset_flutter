@@ -20,6 +20,12 @@ import 'fixtures_io.dart';
 /// address is never compared against a value read from `.env`: the check takes it
 /// from the process environment instead, so the check itself carries no local data.
 ///
+/// A nested ignore file is part of what the mirror has to hold:
+/// `flutter create` generates an `android/.gitignore` next to its own
+/// boilerplate, and [_isPlatformBoilerplate] mirrors the entries of it that a
+/// tracked platform folder can carry (`TODO.md` T-87). This is not an exemption:
+/// the scan reports *tracked* content, and git does not track those files.
+///
 /// The two rules deliberately look at different content:
 ///
 /// * **SEC-02** applies to every scanned file, prose included. A private-range
@@ -129,6 +135,93 @@ void main() {
       }
       expect(problems, contains('PLANTED.md: machine-specific absolute path'),
           reason: 'a non-ignored root .md must not escape the leak scan');
+    });
+  });
+
+  group('tool-generated platform boilerplate (T-87)', () {
+    test('only the named boilerplate under a platform dir is skipped', () {
+      // The rule is a NAME inside a platform DIRECTORY, so both halves are
+      // pinned in both directions rather than inferred from a green
+      // scan: a set that matched nothing would look exactly like this one.
+      for (final name in _platformBoilerplateNames) {
+        expect(isIgnored('examples/app/android/$name'), isTrue,
+            reason: 'generated android wrapper files are not tracked');
+        expect(isIgnored('ios/Runner/$name'), isTrue,
+            reason: 'the sibling platform dirs get the same rule');
+      }
+      expect(
+          isIgnored('examples/app/android/gradle/wrapper/gradle-wrapper.properties'),
+          isFalse,
+          reason: 'git tracks this wrapper properties file, so a leak in it '
+              'is a real leak');
+      for (final kept in const [
+        'examples/app/android/app/build.gradle.kts',
+        'examples/app/android/app/src/main/AndroidManifest.xml',
+        'examples/app/android/app/src/main/res/values/strings.xml',
+        'examples/app/android/app/src/main/kotlin/app/MainActivity.kt',
+      ]) {
+        expect(isIgnored(kept), isFalse,
+            reason: 'a hand-edited platform file must stay in the scan');
+      }
+      // Outside a platform directory the same names are ordinary source.
+      expect(isIgnored('gradlew'), isFalse,
+          reason: 'the rule needs a platform segment, not only the file name');
+      expect(isIgnored('tool/gradle/local.properties'), isFalse);
+    });
+
+    test('a planted leak under android/ is still flagged, the boilerplate is '
+        'not', () {
+      // The companion proof to the skip above: an `android/` prefix is not a
+      // free pass. A miniature repository in a scratch directory gets the
+      // same walk, so the generated boilerplate and a hand-edited sibling
+      // carrying the identical forbidden path split on the file name alone.
+      final scratch =
+          Directory.systemTemp.createTempSync('aiset_hygiene_platform');
+      addTearDown(() {
+        if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+      });
+      // Composed so this scanner does not contain the literal.
+      final machinePath = '/ho' 'me/dev/planted-secret.txt';
+      final android = join(scratch.path, 'examples', 'android');
+      Directory(android).createSync(recursive: true);
+      File(join(android, 'gradlew'))
+          .writeAsStringSync('GRADLE_OPTS="$machinePath"\n');
+      File(join(android, 'gradlew.bat'))
+          .writeAsStringSync('set DEFAULT_JVM_OPTS="$machinePath"\n');
+      File(join(android, 'local.properties'))
+          .writeAsStringSync('sdk.dir=$machinePath\n');
+      final values = Directory(join(android, 'app/src/main/res', 'values'));
+      values.createSync(recursive: true);
+      File(join(values.path, 'strings.xml'))
+          .writeAsStringSync('<string name="a">$machinePath</string>\n');
+
+      final scanned = [
+        for (final file in scannedFiles(scratch)) relativeTo(scratch, file),
+      ];
+      expect(scanned, contains('examples/android/app/src/main/res/values/strings.xml'),
+          reason: 'a non-boilerplate path under android/ must be scanned');
+      expect(scanned, isNot(contains('examples/android/gradlew')),
+          reason: 'the generated wrapper is not tracked content');
+
+      final problems = <String>[];
+      for (final file in scannedFiles(scratch)) {
+        final text = scanText(file);
+        for (final (rule, pattern) in _leakRules) {
+          if (pattern.hasMatch(text)) {
+            problems.add('${relativeTo(scratch, file)}: $rule');
+          }
+        }
+      }
+      expect(
+          problems,
+          contains('examples/android/app/src/main/res/values/strings.xml: '
+              'machine-specific absolute path'),
+          reason: 'a real leak in a hand-edited android resource must be '
+              'flagged');
+      expect(
+          problems.where((p) => p.startsWith('examples/android/gradlew')),
+          isEmpty,
+          reason: 'only the boilerplate skip excuses gradlew, not the scan');
     });
   });
 
@@ -318,6 +411,7 @@ bool isIgnored(String path) {
   }
   if (segments.length == 1 && _ignoredRootFiles.contains(fileName)) return true;
   if (_ignoredNames.contains(fileName)) return true;
+  if (_isPlatformBoilerplate(segments)) return true;
   if (fileName.startsWith('local_')) return true;
   if (fileName == '.env') return true;
   if (fileName.startsWith('.env.') && fileName != '.env.example') return true;
@@ -374,6 +468,52 @@ const Set<String> _ignoredNames = {
   '.packages',
   'Thumbs.db',
 };
+
+/// The platform directories `flutter create` generates.
+const Set<String> _platformDirectories = {
+  'android',
+  'ios',
+  'linux',
+  'macos',
+  'windows',
+};
+
+/// Generated or machine-local platform build boilerplate, named by the
+/// ignore file that `flutter create` writes inside the platform directory:
+/// `gradlew`, `gradlew.bat`, `gradle-wrapper.jar`, `local.properties` and
+/// `GeneratedPluginRegistrant.java` are all git-ignored there. The scan reports
+/// *tracked* content, so it must not open them: `gradlew` carries Gradle's own
+/// `-Xdock:icon=$APP_HOME[/]media[/]gradle.icns` line, which matches the
+/// `machine-specific absolute path` needle and was a false positive on
+/// every run once the example gained a real android folder (`TODO.md` T-87).
+///
+/// Two things keep this from becoming a hole:
+///
+/// * It is a list of exact **file names**, not of directories. Everything else
+///   under `android/` - the manifests, the `*.gradle.kts` scripts, `res/`,
+///   `MainActivity.kt`, `gradle-wrapper.properties` (which git *does* track here)
+///   - is still scanned, because a human edits those and a real leak can
+///   hide in them. The companion test plants a leak in
+///   `android/app/src/main/res/values/strings.xml` and shows it is still flagged.
+/// * [isIgnored] applies a name only when the path also has a
+///   [_platformDirectories] segment before it, so a hand-written `gradlew` in
+///   ordinary source is still scanned.
+const Set<String> _platformBoilerplateNames = {
+  'GeneratedPluginRegistrant.java',
+  'gradle-wrapper.jar',
+  'gradlew',
+  'gradlew.bat',
+  'local.properties',
+};
+
+/// Whether [segments] is a [_platformBoilerplateNames] file inside a
+/// [_platformDirectories] directory, i.e. boilerplate git does not track.
+bool _isPlatformBoilerplate(List<String> segments) {
+  if (!_platformBoilerplateNames.contains(segments.last)) return false;
+  return segments
+      .take(segments.length - 1)
+      .any((segment) => _platformDirectories.contains(segment));
+}
 
 /// Whether a scanned file is prose rather than executable content.
 ///

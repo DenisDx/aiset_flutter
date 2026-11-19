@@ -168,7 +168,14 @@ final class AisetStoredDocument {
   /// The revision the adapter computed for those bytes.
   final String revision;
 
-  /// Where it came from: `file`, `memory`, `lkg`, `remote`.
+  /// Where it came from: the adapter's precise load token,
+  /// e.g. `file`, `memory`, `web_local_storage`, `web_indexed_db`,
+  /// `remote`, `host`, or `lkg` for an adopted fallback read.
+  /// This is per-load provenance, NOT the capabilities' coarse
+  /// storage category `StorageMode.label`; the pipeline copies it
+  /// verbatim onto the snapshot so the token is
+  /// stable for a backend across every load path
+  /// (DECISION(loaded-from-precise-token)).
   final String loadedFrom;
 
   /// Permitted metadata. Physical secret paths are never part of it

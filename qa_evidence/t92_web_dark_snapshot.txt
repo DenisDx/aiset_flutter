@@ -1,0 +1,13 @@
+DARK snapshot (appearance.mode = "dark", toggled from light in ONE click: light->dark).
+Key nodes:
+- button "Theme mode: dark. Tap to cycle system, light, dark."  (app-bar toggle)
+- 'button "loaded from: local Loaded from a non-file source (local)"'   <-- label now "local"
+- 'button "New value: /appearance/mode \"dark\"" [ref=f3e252]'
+- API token row unchanged: generic "••••" + button "reveal reveal"
+Visual (inline screenshot page-2026-11-19T11-05-20-831Z.png):
+  page background = near-black (~#121212 family), light text.
+  -> DARK IS APPLIED: same widget tree, background flips light->dark.
+DIFF light(11-03-38) vs dark(11-05-20):
+  Mode value:  "light"  ->  "dark"
+  Toggle label:    "Theme mode: light..." -> "Theme mode: dark..."
+  Background:      light cream -> near-black (visually confirmed)

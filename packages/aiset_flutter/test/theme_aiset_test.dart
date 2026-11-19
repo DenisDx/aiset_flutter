@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:aiset_core/aiset_core.dart' show AisetOperation, AisetOperationKind;
 import 'package:aiset_flutter/aiset_flutter.dart';
 import 'package:flutter/material.dart';
@@ -5,19 +7,32 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/render_fixtures.dart';
 
+// The two backgrounds a default-palette token has to survive:
+// the shipped page, and white — what shows through an
+// UNFILLED field or chip when a host puts the editor on a white
+// `Scaffold`/`Material`. Written independently of the lib, as
+// an external anchor for the contrast group.
+const Color _fallbackPage = Color(0xFFF6F5F4);
+const Color _whiteSurface = Color(0xFFFFFFFF);
+
 // Stage-3 slice 3e-ii, the `AisetTheme` token layer (`SPEC.md`
 // amendment 20) on its own terms. The 85 migrated widget tests
-// already prove the extraction kept the rendered text and pixels
-// unchanged; what they cannot pin is the contract of the token API:
+// already prove the widgets read the tokens faithfully; what they
+// cannot pin is the contract of the token API:
 //
 //  1. `AisetTheme.of` on a bare context (no MaterialApp, no Theme —
 //     amendment 16) answers the shipped defaults, and those defaults
-//     ARE the retired `DECISION(interim-palette)` literals of
-//     `src/widgets/editor_rows.dart`. The CLOSED-decision note there
-//     and the theme file's "the shipped values" block name every
-//     value; the literals below are written independently here, so
-//     a future restyle fails this test instead of silently
-//     re-tinting the editor;
+//     ARE the redesigned `SPEC_.md` amendment 47 literal set of
+//     `src/theme/aiset_theme.dart`. (They used to be the CLOSED
+//     `DECISION(interim-palette)` literals of
+//     `src/widgets/editor_rows.dart`; amendment 47's "the default
+//     style must actually look designed" replaced those
+//     VALUES, roles and structure intact.) The theme
+//     file's "the shipped values" block names and justifies
+//     every value; the literals below are written independently
+//     here, so a future restyle fails this test instead of silently
+//     re-tinting the editor — and the contrast group at the end
+//     is what says a restyle may not quietly drop below WCAG AA;
 //  2. a host-registered custom token reaches the rendered pixels;
 //  3. the merge precedence of `of`: a directly registered facet
 //     REPLACES the umbrella's member of that category wholesale (the
@@ -55,7 +70,8 @@ void main() {
   // -- 1. the bare tree answers the shipped defaults ----------------------------
 
   testWidgets('AisetTheme.of on a bare context returns the fallback set — '
-      'every token equals the interim literal it replaced', (tester) async {
+      'every token equals the redesigned literal it ships',
+      (tester) async {
     final context = await pumpBareContext(tester);
     final theme = AisetTheme.of(context);
     expect(tester.takeException(), isNull,
@@ -65,29 +81,46 @@ void main() {
     expect(theme, equals(AisetTheme.fallback));
     expect(AisetTheme.defaultLight, equals(AisetTheme.fallback));
 
-    // Colors: the `DECISION(interim-palette)` consts of editor_rows.
+    // Colors: the amendment-47 redesign of the
+    // `DECISION(interim-palette)` roles of editor_rows. The
+    // reasons quote the interim value each role replaced;
+    // `lib/src/theme/aiset_theme.dart` states why the new
+    // one ships.
     expect(theme.colors, equals(AisetColors.fallback));
-    expect(theme.colors.error, const Color(0xFFB00020),
-        reason: 'interim `_kError`');
-    expect(theme.colors.secondaryText, const Color(0xFF797775),
-        reason: 'interim `_kDim`');
-    expect(theme.colors.disabledText, const Color(0xFFA19F9D),
-        reason: 'interim `_kFaint`');
-    expect(theme.colors.border, const Color(0xFFC8C6C5),
-        reason: 'interim `_kBorder`');
-    expect(theme.colors.fieldText, const Color(0xFF323130),
-        reason: 'interim `_kFieldText`');
-    expect(theme.colors.revealHighlight, const Color(0x33F2C200),
-        reason: 'interim `_kHighlight`');
-    expect(theme.colors.shellBackground, const Color(0xFFFFFFFF),
-        reason: 'the shell page background added by 3e-ii');
+    expect(theme.colors.error, const Color(0xFFB3261E),
+        reason: 'was interim `_kError` 0xFFB00020');
+    expect(theme.colors.secondaryText, const Color(0xFF5E5B59),
+        reason: 'was interim `_kDim` 0xFF797775');
+    expect(theme.colors.disabledText, const Color(0xFFA6A3A0),
+        reason: 'was interim `_kFaint` 0xFFA19F9D');
+    expect(theme.colors.border, const Color(0xFF8B8886),
+        reason: 'was interim `_kBorder` 0xFFC8C6C5');
+    expect(theme.colors.fieldText, const Color(0xFF1F1E1D),
+        reason: 'was interim `_kFieldText` 0xFF323130');
+    expect(theme.colors.revealHighlight, const Color(0x80D97C06),
+        reason: 'was interim `_kHighlight` 0x33F2C200');
+    expect(theme.colors.shellBackground, const Color(0xFFF6F5F4),
+        reason: 'was white: the shell page background added by 3e-ii');
+    // S4a added the role; the redesign gave it its value.
+    expect(theme.colors.accent, const Color(0xFF1B57A8),
+        reason: 'the amendment-47 accent role, no paint site yet');
 
-    // Typography: the interim shapes; a shape carries NO color.
+    // Typography: the shipped shapes; a shape carries NO color.
+    // The redesign moved exactly one size-free knob, the title
+    // weight; every other shape is byte-identical to the
+    // interim one.
     expect(theme.typography, equals(AisetTypography.fallback));
-    expect(theme.typography.title, const TextStyle(fontWeight: FontWeight.w600));
+    // S4f: `title` gained an explicit `fontSize: 16` (shape-only
+    // re-pin). A size-less shape inherits the tree
+    // default, and under `MaterialApp` that default is Flutter's
+    // private `_errorTextStyle` at 48 px — amendment 48.1 rules the
+    // fallback out, so every shape now names its own size.
+    expect(theme.typography.title,
+        const TextStyle(fontSize: 16, fontWeight: FontWeight.w700));
     expect(theme.typography.title.color, isNull,
-        reason: 'primary text inherits the host DefaultTextStyle — the '
-            'deliberate rule of the retired interim palette');
+        reason: 'a shape carries NO color; the use site tints it '
+            '(since S4f the use sites name `fieldText` explicitly '
+            'instead of inheriting the host DefaultTextStyle)');
     expect(theme.typography.caption, const TextStyle(fontSize: 12));
     expect(theme.typography.captionEmphasized,
         const TextStyle(fontSize: 12, fontWeight: FontWeight.w600));
@@ -97,7 +130,8 @@ void main() {
     expect(theme.typography.sectionHeader,
         const TextStyle(fontWeight: FontWeight.w600, fontSize: 13));
 
-    // Spacing: the interim paddings, gaps and box sizes.
+    // Spacing: the interim paddings, gaps and box sizes — the
+    // redesign moved no spacing at all.
     expect(theme.spacing, equals(AisetSpacing.fallback));
     expect(theme.spacing.indent, 22.0, reason: 'interim `22.0 * depth`');
     expect(theme.spacing.edge, 8.0);
@@ -107,17 +141,19 @@ void main() {
     expect(theme.spacing.fieldHeight, 30.0);
     expect(theme.spacing.toggleSlot, 26.0);
 
-    // Radii, density, motion.
+    // Radii (redesigned), density (unchanged), motion (flash
+    // redesigned).
     expect(theme.radii, equals(AisetRadii.fallback));
-    expect(theme.radii.chip, 3.0);
-    expect(theme.radii.button, 4.0);
-    expect(theme.radii.borderWidth, 0.5);
+    expect(theme.radii.chip, 4.0, reason: 'was `BorderRadius.circular(3)`');
+    expect(theme.radii.button, 8.0, reason: 'was `BorderRadius.circular(4)`');
+    expect(theme.radii.borderWidth, 0.5, reason: 'the amendment-20 hairline');
     expect(theme.density, equals(AisetDensity.fallback));
-    expect(theme.density.rowVertical, 4.0);
+    expect(theme.density.rowVertical, 4.0,
+        reason: 'comfortable stays, and `AisetDensityLevel` expresses it');
     expect(theme.density.rowHorizontal, 8.0);
     expect(theme.motion, equals(AisetMotion.fallback));
-    expect(theme.motion.revealHighlight, const Duration(milliseconds: 1200),
-        reason: 'the editor `_reveal` flash duration');
+    expect(theme.motion.revealHighlight, const Duration(milliseconds: 200),
+        reason: 'the redesigned flash; the interim `_reveal` used 1200 ms');
     expect(theme.motion.themeFade, kThemeAnimationDuration);
   });
 
@@ -143,10 +179,10 @@ void main() {
         reason: 'the shell paints the registered shellBackground token');
 
     // The SAME tree without the registration keeps the shipped
-    // white: the override is opt-in per scope.
+    // page: the override is opt-in per scope.
     await tester.pumpWidget(AisetSettingsPage(controller: controller));
     await tester.pump();
-    expect(_pageBackground(tester), const Color(0xFFFFFFFF));
+    expect(_pageBackground(tester), const Color(0xFFF6F5F4));
   });
 
   // -- 3. the merge precedence of `of` --------------------------------------------
@@ -175,10 +211,11 @@ void main() {
     final merged = AisetTheme.of(context);
     expect(merged.colors.border, customBorder,
         reason: 'the directly registered facet wins over the umbrella');
-    expect(merged.colors.fieldText, const Color(0xFF323130),
+    expect(merged.colors.fieldText, const Color(0xFF1F1E1D),
         reason: 'the facet-to-facet replacement is WHOLESALE: the winning '
             'AisetColors replaces the umbrella colors entirely, so the '
-            'fieldText the umbrella carried never shows');
+            'fieldText the umbrella carried never shows (the pin is the '
+            'shipped redesign default)');
     expect(merged.spacing, AisetSpacing.fallback,
         reason: 'the untouched categories still come from the umbrella');
     expect(merged.typography, AisetTypography.fallback);
@@ -295,13 +332,205 @@ void main() {
     final slower = AisetMotion.fallback
         .copyWith(revealHighlight: const Duration(seconds: 9));
     expect(AisetMotion.fallback.lerp(slower, 0.25).revealHighlight,
-        const Duration(milliseconds: 1200));
+        const Duration(milliseconds: 200),
+        reason: 'the shipped flash length, pinned against a 9 s '
+            'variant that is distinguishably different either way');
     expect(AisetMotion.fallback.lerp(slower, 0.75).revealHighlight,
         const Duration(seconds: 9));
 
     expect(const AisetDensity.compact().rowVertical, 2.0);
     expect(const AisetDensity.compact().rowHorizontal, 8.0);
   });
+
+  // -- 7. the default palette's contrast ------------------------------------
+
+  group('the shipped palette meets WCAG AA', () {
+    const shipped = AisetTheme.fallback;
+    // The amendment-47 requirement: "the default style
+    // must actually look designed" and "contrast ratios meet
+    // WCAG AA for text". The golden test above pins WHICH
+    // pixels ship; this group pins WHY they ship, so
+    // the next restyle has to clear the same bar instead
+    // of quietly dropping below it.
+    //
+    // The two backgrounds a token can sit on:
+    // `shipped.colors.shellBackground`, and white. White is
+    // in the set because an inline field or a chip
+    // paints NO fill (the facet model has no field-surface
+    // token), so whatever is behind the widget shows through
+    // a host's white `Scaffold` just as it shows the page under a
+    // bare tree. A token must clear its bar on BOTH.
+    const backgrounds = <Color>[_fallbackPage, _whiteSurface];
+
+    // NOTE the WCAG bars below are the AA text bar
+    // (4.5), the UI-boundary bar (3.0) and the deliberate
+    // 1.5 floor for the transient reveal flash. The
+    // checks are written independently of
+    // `lib/src/theme/aiset_theme.dart`'s rationale comment:
+    // that comment CLAIMS the ratios, this group proves them.
+    test('text roles clear 4.5:1 on every background', () {
+      for (final role in <String, Color>{
+        'fieldText': shipped.colors.fieldText,
+        'secondaryText': shipped.colors.secondaryText,
+        'accent': shipped.colors.accent,
+        'error': shipped.colors.error,
+      }.entries) {
+        for (final bg in backgrounds) {
+          expect(contrastRatio(role.value, bg),
+              greaterThanOrEqualTo(4.5),
+              reason: '${role.key} on ${_hex(bg)} must be readable '
+                  'at WCAG AA (amendment 47)');
+        }
+      }
+    });
+
+    test('the border is a visible boundary: >= 3:1 on '
+        'every background', () {
+      for (final bg in backgrounds) {
+        expect(contrastRatio(shipped.colors.border, bg),
+            greaterThanOrEqualTo(3.0),
+            reason: 'the hairline that separates rows and outlines '
+                'fields must read as an edge (amendment 20 counts '
+                'it as a border); the interim #C8C6C5 managed only '
+                '1.56:1 on the page, which is why the old UI looked flat');
+      }
+    });
+
+    test('the reveal flash is visible against the surface '
+        'behind it: >= 1.5:1 once composited', () {
+      for (final bg in backgrounds) {
+        expect(contrastRatio(_composite(shipped.colors.revealHighlight, bg), bg),
+            greaterThanOrEqualTo(1.5),
+            reason: 'a highlight the eye cannot follow is not an '
+                'affordance; the floor is below the 3:1 UI bar on '
+                'purpose because the flash is transient AND because the '
+                'text over it stays AA-readable, checked below');
+      }
+    });
+
+    test('primary text stays AA-readable ON the flash', () {
+      for (final bg in backgrounds) {
+        final flash = _composite(shipped.colors.revealHighlight, bg);
+        expect(contrastRatio(shipped.colors.fieldText, flash),
+            greaterThanOrEqualTo(4.5),
+            reason: 'the flash must never wash out the value it '
+                'is pointing at');
+      }
+    });
+
+    test('`disabledText` is the ONE deliberate AA exception', () {
+      // WCAG 1.4.3 exempts inactive components, and a disabled
+      // affordance has to LOOK disabled — that is its whole
+      // signal. This pin exists so the exemption stays a
+      // documented decision and never becomes an accident: the
+      // role must stay a light gray (below the text bar) and
+      // must still be perceivable (above 2:1).
+      for (final bg in backgrounds) {
+        final ratio = contrastRatio(shipped.colors.disabledText, bg);
+        expect(ratio, lessThan(4.5),
+            reason: '${_hex(bg)}: at or above the text bar the role '
+                'would no longer read as disabled');
+        expect(ratio, greaterThanOrEqualTo(2.0),
+            reason: '${_hex(bg)}: still perceivable');
+      }
+    });
+
+    test('the page itself is a soft, non-glaring light neutral', () {
+      // Amendment 47 asks for a "very light neutral (not pure
+      // white)" page. The page's relative
+      // luminance puts it in the very-light band without
+      // reaching white, and the two surfaces the group
+      // checks against really are different colors.
+      final pageLum = relativeLuminance(_fallbackPage);
+      expect(pageLum, greaterThan(0.85),
+          reason: 'the page must stay a very light surface so dark text '
+              'carries the whole hierarchy');
+      expect(pageLum, lessThan(0.98),
+          reason: 'and must not be pure white — the point of the '
+              'redesign is that a full panel of settings stops glaring');
+      expect(shipped.colors.shellBackground, isNot(equals(_whiteSurface)),
+          reason: 'the shipped page is not white');
+    });
+
+    test('the palette keeps a lightness ladder: text darkest, then '
+        'secondary, then border, then disabled lightest', () {
+      // The hierarchy the amendment asks for, as a
+      // relation rather than as eight absolute numbers: a later
+      // restyle may retune any one of them but may not flatten
+      // the levels into each other. Luminance ASCENDS down the
+      // ladder (a darker role has a LOWER luminance).
+      final text = relativeLuminance(shipped.colors.fieldText);
+      final secondary = relativeLuminance(shipped.colors.secondaryText);
+      final border = relativeLuminance(shipped.colors.border);
+      final disabled = relativeLuminance(shipped.colors.disabledText);
+      expect(text, lessThan(secondary),
+          reason: 'primary text is the darkest role');
+      expect(secondary, lessThan(border),
+          reason: 'secondary text still beats a hairline');
+      expect(border, lessThan(disabled),
+          reason: 'a disabled affordance is the faintest thing on screen');
+    });
+  });
+}
+
+// -- the WCAG 2.x contrast helpers -------------------------------------
+//
+// Written to the spec here, NOT copied from the library: a
+// barrier that reused the thing it guards would not
+// guard anything. Both work on the color's own sRGB
+// channels, which is what `Color` stores on
+// Flutter 3.47 (`.r`/`.g`/`.b`/`.a` are 0..1 doubles).
+
+/// The WCAG relative luminance of [color]'s
+/// sRGB channels: `0.2126R + 0.7152G + 0.0722B` over the
+/// linearized channels. Alpha is ignored — pass an
+/// opaque or already-composited color.
+double relativeLuminance(Color color) {
+  return 0.2126 * _linearize(color.r) +
+      0.7152 * _linearize(color.g) +
+      0.0722 * _linearize(color.b);
+}
+
+/// The WCAG contrast ratio between [a] and [b]:
+/// `(Lbrighter + 0.05) / (Ldarker + 0.05)`, i.e. 1.0 for equal
+/// colors and 21.0 for black on white. Alpha is ignored.
+double contrastRatio(Color a, Color b) {
+  final la = relativeLuminance(a);
+  final lb = relativeLuminance(b);
+  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+}
+
+/// [overlay] onto [underlying] as source-over at [overlay]'s own
+/// alpha, i.e. what the eye actually sees. An
+/// opaque overlay is returned unchanged; the alpha
+/// is never premultiplied twice because the
+/// result's alpha is dropped (the composited color is opaque).
+Color _composite(Color overlay, Color underlying) {
+  final a = overlay.a;
+  if (a == 1.0) return overlay;
+  double mix(double top, double bottom) => a * top + (1 - a) * bottom;
+  return Color.fromRGBO(
+    (mix(overlay.r, underlying.r) * 255).round(),
+    (mix(overlay.g, underlying.g) * 255).round(),
+    (mix(overlay.b, underlying.b) * 255).round(),
+    1.0,
+  );
+}
+
+/// The WCAG sRGB channel linearization. The 0.04045 knee is the
+/// current WCAG 2.x definition; the legacy 0.03928 gives the same
+/// verdicts for this palette (checked).
+double _linearize(double channel) {
+  return channel <= 0.04045
+      ? channel / 12.92
+      : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+}
+
+/// `#RRGGBB`, for a readable failure reason.
+String _hex(Color color) {
+  String two(double channel) =>
+      (channel * 255).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+  return '#${two(color.r)}${two(color.g)}${two(color.b)}';
 }
 
 /// The [DecoratedBox] color the page paints behind its body — the
