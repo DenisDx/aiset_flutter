@@ -22,6 +22,8 @@
 /// controller below IS the current public surface of this package.
 library;
 
+import 'dart:async' show Timer, unawaited;
+
 import 'package:aiset_core/aiset_core.dart';
 import 'package:flutter/foundation.dart';
 
@@ -125,7 +127,9 @@ class AisetEditorController extends ChangeNotifier {
         documentId = session.documentId,
         principal = session.principal,
         _session = session,
-        _snapshot = initialSnapshot ?? session.snapshot;
+        _snapshot = initialSnapshot ?? session.snapshot {
+    _activate();
+  }
 
   /// The bare wiring for a host that registered its document without
   /// [AisetBootstrap] (`SPEC.md` amendment 14): the service, the
@@ -146,7 +150,9 @@ class AisetEditorController extends ChangeNotifier {
         // The parameter is publicly named `snapshot`; the
         // field it initializes is private.
         // ignore: prefer_initializing_formals
-        _snapshot = snapshot;
+        _snapshot = snapshot {
+    _activate();
+  }
 
   /// The service every command goes through.
   final AisetService service;
@@ -165,6 +171,141 @@ class AisetEditorController extends ChangeNotifier {
   final AisetBootstrapSession? _session;
 
   AisetSnapshot? _snapshot;
+
+  // -- live change events (stage-4 slice 4f, `SPEC.md` amendment 8) -----------
+
+  /// The ONE subscription this controller holds for its
+  /// lifetime (`SPEC_.md` amendment 8, 4f): registered in
+  /// the constructor against the service, cancelled in [dispose], never
+  /// re-created. `null` when the principal may not even
+  /// ask for notifications (the service gates `subscribe` on
+  /// [AisetPermission.readEffective]) or when the document id is
+  /// not registered yet — exactly as before 4f, the manual [reload] stays
+  /// the refresh path then. The widget layer never sees the handle.
+  SubscriptionHandle? _subscription;
+
+  /// How many times this controller adopted an EXTERNAL change through its
+  /// 4f subscription — a commit from another window or another actor —
+  /// rather than through a user command. The editor widget reports
+  /// each refresh on its status line; a host may render its own affordance.
+  /// The counter moves ONLY for a refresh that actually reread the state.
+  int get externalRefreshCount => _externalRefreshCount;
+  int _externalRefreshCount = 0;
+
+  // -- internals of the 4f live refresh ---------------------------------------
+
+  /// The one per-constructor activation hook: nothing else runs
+  /// at construction today, and the 4f subscription is the only work.
+  void _activate() => _subscribe();
+
+  /// Registers this controller's ONE subscription (`SPEC_.md` amendment 8,
+  /// slice 4f). Both constructors call it and nothing else does: the handle
+  /// belongs to the CONTROLLER, not to a snapshot, so it survives every
+  /// [_snapshot] assignment and is released once, in [dispose].
+  ///
+  /// The watch set is the root pointer `const <String>['']`:
+  /// `SubscriptionHandle.matches` counts a watched pointer that CONTAINS the
+  /// changed pointer as an overlap (`subscriptions.dart:82-86`), every JSON
+  /// Pointer begins with `/`, so the root overlaps EVERY change of the
+  /// document. An EMPTY path list is not "everything" — the registry
+  /// refuses it with `BAD_REQUEST` on purpose (`subscriptions.dart:109`),
+  /// "an empty filter would mean everything and invite a host to subscribe
+  /// to a whole document without deciding it" — so the root pointer is
+  /// the honest spelling of the decision this slice does make: the editor
+  /// watches its whole document, and the SERVICE decides per
+  /// delivery which of those changes the principal may hear about
+  /// (SEC-01; HUI-09, the controller re-derives nothing).
+  ///
+  /// A registration that the service refuses is NOT fatal and is NOT
+  /// re-derived here: `subscribe` gates on [AisetPermission.readEffective]
+  /// (`service.dart:216`) and answers `NOT_FOUND` for a document
+  /// the service does not know. Such a controller simply keeps the pre-4f
+  /// contract — the manual [reload] is its refresh path — because
+  /// "may not watch the document" must not become "may not construct an
+  /// editor over it". [_subscription] stays `null`; no state pretends
+  /// to be live.
+  void _subscribe() {
+    try {
+      _subscription = service.subscribe(
+        documentId,
+        const <String>[''],
+        _onExternalChange,
+        principal: principal,
+      );
+    } on AisetFailure {
+      // Refused (a principal with no effective read) or an
+      // unregistered id: the controller is simply not
+      // live, exactly as it was before 4f. `reload` remains the
+      // refresh path and the manual Reload command is
+      // never removed.
+      _subscription = null;
+    }
+  }
+
+  /// The 4f listener. On a delivered event the controller rereads
+  /// the authoritative state through the service ([reload], which also
+  /// refreshes the UI-1b capability map and clears the conflict and
+  /// validation state) and notifies its listeners, so the open editor
+  /// shows another window's commit WITHOUT any Reload tap.
+  ///
+  /// The dirty check runs SYNCHRONOUSLY here, before
+  /// any work is scheduled, and it is what makes a SELF-commit
+  /// invisible to this listener. The service delivers the event
+  /// INSIDE the committing call (`_deliver` is awaited before
+  /// `applyOperations` returns), and the controller clears its
+  /// draft only AFTER that call returns, so at delivery time the
+  /// controller's OWN [applyPending] is still `isDirty` and returns here
+  /// without scheduling anything — no reload, no extra notification,
+  /// no timer. `SPEC.md` amendment 8's rule for the genuinely
+  /// external case is the same one: a draft that holds uncommitted work
+  /// is never silently re-based (a stale draft must answer
+  /// `REVISION_CONFLICT` on the user's next validate/apply and write nothing,
+  /// exactly as the REV-01 scenario pins), so the conflict
+  /// machinery — not a live reload — is the honest path for a
+  /// dirty editor.
+  ///
+  /// A refresh that IS needed is deferred with a
+  /// zero-duration [Timer] rather than run inline. A panel command
+  /// (Doctor apply, Import commit) writes through the service
+  /// directly and stays `!isDirty`, so it does reach here; if
+  /// the reload ran inline it would notify the widget in the middle of the
+  /// panel's own `await` and trip its stale-generation guard. The timer runs
+  /// the refresh on the next event-loop turn, after the commit has fully
+  /// settled — the live update still lands before the next frame, so the
+  /// amendment-8 "no Reload tap" contract holds for the external case this
+  /// slice targets. By then a self-commit has already adopted [ChangeEvent.revision]
+  /// into its own snapshot, and [_adoptExternalChange] skips it.
+  ///
+  /// It never lets anything escape: [reload] reports a refusal as an
+  /// [AisetReloadResult] and does not throw by contract, and the refresh
+  /// runs off the delivery stack, so the committed write of the OTHER
+  /// window stands regardless (amendment 9).
+  void _onExternalChange(ChangeEvent event) {
+    if (_disposed) return;
+    if (isDirty) return;
+    Timer(Duration.zero, () => _adoptExternalChange(event));
+  }
+
+  /// The deferred half of [_onExternalChange].
+  ///
+  /// The revision guard is the last self-echo filter: a panel
+  /// command of THIS controller committed [event.revision] and its own
+  /// `reload()` has already adopted it by the time the timer fires, so
+  /// the state is current and nothing is re-read. A
+  /// failed reread leaves the revision unmoved and so is never
+  /// counted as a refresh.
+  void _adoptExternalChange(ChangeEvent event) {
+    if (_disposed) return;
+    if (isDirty) return;
+    if (_snapshot?.sourceRevision == event.revision) return;
+    // `reload()` notifies and refreshes the capability map itself; a
+    // failure is a reported result, never a throw.
+    unawaited(reload().then((_) {
+      if (_disposed) return;
+      if (_snapshot?.sourceRevision == event.revision) _externalRefreshCount++;
+      _notify();
+    }));
+  }
 
   // The cached getTree capability map (UI-1b, `proposal_stage4_service_operations.md`
   // §D6 ESCALATE-1 / §A3 step (b)): the SINGLE capability source the `can*`
@@ -975,9 +1116,16 @@ class AisetEditorController extends ChangeNotifier {
   /// the widget never disposes a controller it was handed); after
   /// disposal every command throws, queries answer empty, and no
   /// notification fires.
+  ///
+  /// The 4f subscription is cancelled FIRST: a cancelled
+  /// handle is never called again (`subscriptions.dart:72-74`), and a
+  /// delivery already in flight sees [_disposed] and returns
+  /// without touching the released state (amendment 9).
   @override
   void dispose() {
     if (_disposed) return;
+    _subscription?.cancel();
+    _subscription = null;
     _disposed = true;
     _snapshot = null;
     _treeCache = null;

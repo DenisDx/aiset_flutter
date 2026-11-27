@@ -399,6 +399,14 @@ class _AisetEditorState extends State<AisetEditor> {
   String? _statusMessage;
   bool _statusIsError = false;
 
+  /// The controller's external-refresh count as
+  /// last observed. 4f (`SPEC.md` amendment 8) uses the
+  /// move of that counter — which happens ONLY on a live reload
+  /// from another window's commit — as the one signal for the
+  /// status line, so the widget re-derives no security or revision
+  /// state of its own (HUI-09).
+  int _externalRefreshSeen = 0;
+
   /// Whether a toolbar command is in flight (blocks
   /// re-entrancy; the service serializes commits regardless).
   bool _busy = false;
@@ -425,6 +433,10 @@ class _AisetEditorState extends State<AisetEditor> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
+    // 4f: baseline the external-refresh counter so a controller
+    // that already live-refreshed does not paint a status
+    // line the moment it is mounted (see [_trackExternalRefresh]).
+    _externalRefreshSeen = widget.controller.externalRefreshCount;
     if (widget.controller.snapshot == null) {
       _loadInitial();
     }
@@ -436,6 +448,9 @@ class _AisetEditorState extends State<AisetEditor> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
+      // 4f: the counter belongs to the new controller; re-baseline it
+      // silently with the rest of the per-document state.
+      _externalRefreshSeen = widget.controller.externalRefreshCount;
       _editingPath = null;
       _addingPath = null;
       _renamingPath = null;
@@ -503,6 +518,7 @@ class _AisetEditorState extends State<AisetEditor> {
   void _onControllerChanged() {
     if (!mounted) return;
     final controller = widget.controller;
+    _trackExternalRefresh(controller);
     if (controller.draftEpoch != _draftEpochSeen) {
       _draftEpochSeen = controller.draftEpoch;
       _lastApply = null;
@@ -549,6 +565,35 @@ class _AisetEditorState extends State<AisetEditor> {
 
   int _draftEpochSeen = 0;
   String? _snapshotRevisionSeen;
+
+  /// The 4f affordance (`SPEC.md` amendment 8): when the
+  /// controller reports a LIVE refresh — a commit from another
+  /// window arrived as a change event and the controller reloaded from
+  /// it — say so on the status line, one-shot, no dialog,
+  /// no Overlay (§D0).
+  ///
+  /// The trigger is the controller's own [externalRefreshCount]
+  /// moving: the counter bumps ONLY inside the controller's
+  /// 4f subscription listener after a reread actually moved
+  /// the revision, so a user's Apply/Reload, a
+  /// dirty editor whose refresh the amendment-8
+  /// rule defers, and a suppressed secret event all leave
+  /// it alone and leave the status line alone. The widget therefore
+  /// re-derives no revision, permission or security
+  /// state (HUI-09) — it only relabels an event the
+  /// controller already decided was an external refresh.
+  ///
+  /// The label: a reload just ran and adopted fresh
+  /// state, which is exactly what the existing `actionReload`
+  /// chrome names (the manual Reload command renders
+  /// the same word for the same operation). No new ARB key is
+  /// invented here, and nothing the user did not see is claimed.
+  void _trackExternalRefresh(AisetEditorController controller) {
+    final count = controller.externalRefreshCount;
+    if (count == _externalRefreshSeen) return;
+    _externalRefreshSeen = count;
+    _setStatus(chromeOf(context).actionReload, isError: false);
+  }
 
   Future<void> _loadInitial() async {
     try {
