@@ -1,0 +1,64 @@
+{
+  "schema": "1",
+  "area": "doctor",
+  "id": "doctor_forbidden_skip",
+  "description": "Design B6.4 (probe D4): a repairable document with a repair requested by a principal that lacks settings_write — every requested path is skipped with \"forbidden: Principal 'n' lacks settings_write\", nothing is applied and the file is unchanged.",
+  "classes": [
+    "apply",
+    "forbidden",
+    "rejection",
+    "doctor"
+  ],
+  "input": "{ port: 70000, host: \"h\", enabled: true, workers: 2, stale_key: 1 }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    port:    { type: \"int\", minimum: 1, maximum: 65535 },\n    host:    { type: \"string\" },\n    enabled: { type: \"bool\" },\n    level:   { type: \"union\", children_options: [ { type: \"int\" }, { type: \"string\" } ] },\n    workers: { type: \"int\" },\n  } } }\n",
+  "config": "{ port: 70000, host: \"h\", enabled: true, workers: 2, stale_key: 1 }\n",
+  "fix": [
+    "clamp",
+    "coerce",
+    "drop_unknown"
+  ],
+  "principal": "no_write",
+  "expected": {
+    "applied": false,
+    "descriptor_revision": null,
+    "document": "cfg",
+    "fileAfter": "{ port: 70000, host: \"h\", enabled: true, workers: 2, stale_key: 1 }\n",
+    "fileUnchanged": true,
+    "fixes": [],
+    "issues": [
+      {
+        "after": 65535,
+        "before": 70000,
+        "fix": "clamp",
+        "hasMessage": true,
+        "path": "/port",
+        "rule": "maximum",
+        "severity": "error"
+      },
+      {
+        "after": null,
+        "before": null,
+        "fix": "drop_unknown",
+        "hasMessage": true,
+        "path": "/stale_key",
+        "rule": "undeclared_field",
+        "severity": "error"
+      }
+    ],
+    "new_revision": null,
+    "ok": true,
+    "result": "reported",
+    "revision": null,
+    "skipped": [
+      {
+        "path": "/port",
+        "reason": "forbidden: Principal 'n' lacks settings_write"
+      },
+      {
+        "path": "/stale_key",
+        "reason": "forbidden: Principal 'n' lacks settings_write"
+      }
+    ],
+    "valid": false
+  }
+}

@@ -1,0 +1,312 @@
+{
+  "schema": "1",
+  "area": "pipeline_views",
+  "id": "tree_array_subtree",
+  "description": "An array document: each array container lists its items in FILE order (`items`, never `children`), an item row is `array_item`, and the empty array carries no item paths.",
+  "classes": [
+    "tree",
+    "source",
+    "array",
+    "accept",
+    "tree"
+  ],
+  "input": "{ list: [3, 1], empt: [] }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    list: { type: \"array\", children: { type: \"int\" } },\n    empt: { type: \"array\", children: { type: \"int\" } } } } }\n",
+  "config": "{ list: [3, 1], empt: [] }\n",
+  "query": {
+    "op": "tree",
+    "pointer": "",
+    "view": "source"
+  },
+  "layers": {
+    "overrides": {},
+    "environ": {},
+    "dotenv": {}
+  },
+  "principal": "demo",
+  "expected": {
+    "document": "cfg",
+    "invalidOnDisk": false,
+    "loadedFrom": "file",
+    "node": {
+      "access_denied": false,
+      "apply": "restart",
+      "capabilities": {
+        "add": false,
+        "add_child": true,
+        "edit": true,
+        "remove": false,
+        "remove_child": false,
+        "reorder": false
+      },
+      "children": [
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": true,
+            "add_child": false,
+            "edit": true,
+            "remove": true,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "children": {
+              "apply": "restart",
+              "nullable": false,
+              "read_only": false,
+              "required": false,
+              "secret": false,
+              "type": "int"
+            },
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "array"
+          },
+          "items": [
+            {
+              "access_denied": false,
+              "apply": "restart",
+              "capabilities": {
+                "add": false,
+                "add_child": false,
+                "edit": true,
+                "remove": true,
+                "remove_child": false,
+                "reorder": true
+              },
+              "children": [],
+              "exists": true,
+              "field": {
+                "apply": "restart",
+                "nullable": false,
+                "read_only": false,
+                "required": false,
+                "secret": false,
+                "type": "int"
+              },
+              "items": [],
+              "kind": "array_item",
+              "origin": {
+                "kind": "file"
+              },
+              "path": "/list/0",
+              "type": "int",
+              "value_text": "3"
+            },
+            {
+              "access_denied": false,
+              "apply": "restart",
+              "capabilities": {
+                "add": false,
+                "add_child": false,
+                "edit": true,
+                "remove": true,
+                "remove_child": false,
+                "reorder": true
+              },
+              "children": [],
+              "exists": true,
+              "field": {
+                "apply": "restart",
+                "nullable": false,
+                "read_only": false,
+                "required": false,
+                "secret": false,
+                "type": "int"
+              },
+              "items": [],
+              "kind": "array_item",
+              "origin": {
+                "kind": "file"
+              },
+              "path": "/list/1",
+              "type": "int",
+              "value_text": "1"
+            }
+          ],
+          "kind": "array",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/list",
+          "type": "array",
+          "value_text": "[3, 1]"
+        },
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": true,
+            "add_child": false,
+            "edit": true,
+            "remove": true,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "children": {
+              "apply": "restart",
+              "nullable": false,
+              "read_only": false,
+              "required": false,
+              "secret": false,
+              "type": "int"
+            },
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "array"
+          },
+          "items": [],
+          "kind": "array",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/empt",
+          "type": "array",
+          "value_text": "[]"
+        }
+      ],
+      "exists": true,
+      "field": {
+        "apply": "restart",
+        "children": {
+          "empt": {
+            "apply": "restart",
+            "children": {
+              "apply": "restart",
+              "nullable": false,
+              "read_only": false,
+              "required": false,
+              "secret": false,
+              "type": "int"
+            },
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "array"
+          },
+          "list": {
+            "apply": "restart",
+            "children": {
+              "apply": "restart",
+              "nullable": false,
+              "read_only": false,
+              "required": false,
+              "secret": false,
+              "type": "int"
+            },
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "array"
+          }
+        },
+        "nullable": false,
+        "read_only": false,
+        "required": false,
+        "secret": false,
+        "type": "object"
+      },
+      "items": [],
+      "kind": "object",
+      "origin": {
+        "kind": "file"
+      },
+      "path": "",
+      "type": "object",
+      "value_text": "{ list: [3, 1], empt: [] }"
+    },
+    "nodeFound": true,
+    "ok": true,
+    "query": {
+      "op": "tree",
+      "pointer": "",
+      "view": "source"
+    },
+    "rows": [
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "childPaths": [
+          "/list",
+          "/empt"
+        ],
+        "exists": true,
+        "kind": "object",
+        "path": "",
+        "type": "object"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "itemPaths": [
+          "/list/0",
+          "/list/1"
+        ],
+        "kind": "array",
+        "path": "/list",
+        "type": "array"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "int"
+        },
+        "kind": "array_item",
+        "path": "/list/0",
+        "type": "int",
+        "viewText": "3"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "int"
+        },
+        "kind": "array_item",
+        "path": "/list/1",
+        "type": "int",
+        "viewText": "1"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "kind": "array",
+        "path": "/empt",
+        "type": "array"
+      }
+    ],
+    "treePath": "",
+    "unchanged": true,
+    "view": "source"
+  }
+}

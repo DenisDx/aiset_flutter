@@ -1,0 +1,74 @@
+{
+  "schema": "1",
+  "area": "doctor",
+  "id": "doctor_coerce_applied",
+  "description": "Design B2 (probe D5): quoted-string values that are unambiguous literals for their declared type are coerced — \"9000\" to the int 9000 and \"true\" to the bool true — both repairs set, applied=true.",
+  "classes": [
+    "apply",
+    "coerce",
+    "accept",
+    "doctor"
+  ],
+  "input": "{ admin_port: \"9000\", enabled: \"true\" }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    admin_port: { type: \"int\" },\n    enabled:    { type: \"bool\" },\n  } } }\n",
+  "config": "{ admin_port: \"9000\", enabled: \"true\" }\n",
+  "fix": [
+    "clamp",
+    "coerce",
+    "drop_unknown"
+  ],
+  "principal": "demo",
+  "expected": {
+    "applied": true,
+    "descriptor_revision": null,
+    "document": "cfg",
+    "fileAfter": "{ admin_port: 9000, enabled: true }\n",
+    "fileUnchanged": false,
+    "fixes": [
+      {
+        "action": "set",
+        "after": 9000,
+        "before": "9000",
+        "class": "coerce",
+        "path": "/admin_port",
+        "rule": "type"
+      },
+      {
+        "action": "set",
+        "after": true,
+        "before": "true",
+        "class": "coerce",
+        "path": "/enabled",
+        "rule": "type"
+      }
+    ],
+    "issues": [
+      {
+        "after": 9000,
+        "before": "9000",
+        "fix": "coerce",
+        "hasMessage": true,
+        "path": "/admin_port",
+        "resolved": true,
+        "rule": "type",
+        "severity": "error"
+      },
+      {
+        "after": true,
+        "before": "true",
+        "fix": "coerce",
+        "hasMessage": true,
+        "path": "/enabled",
+        "resolved": true,
+        "rule": "type",
+        "severity": "error"
+      }
+    ],
+    "new_revision": null,
+    "ok": true,
+    "result": "reported",
+    "revision": null,
+    "skipped": [],
+    "valid": true
+  }
+}

@@ -1,10 +1,13 @@
 # Stage 3 — editor vertical slice (`aiset_flutter` + `examples/basic_editor`)
 
-Status: approved
+Status: completed
 Approval: user directive 2026-11-13 ("запускайте 2E и далее, контролируйте продолжение
 работы, не останавливайтесь пока разработка и тестирование не будут успешно завершены")
-+ stage plan `ROADMAP.md` §2; requirements `SPEC.md` amendments 15–20 and
-`SPEC_.md` 40–44.
++ stage plan `ROADMAP.md` §2; requirements `SPEC.md` amendments 15–20 and `SPEC_.md` 40–44,
+extended in-flight by `SPEC_.md` amendments 47 and 48.
+Close: user directive 2026-11-19 ("закрывайте если все закрыто") — all residuals
+(UI-01, T-77, a11y deep-pass, LOADED-FROM drift) closed; final gates green:
+aiset_flutter 194, example 47, core 1907, functional 92, analyze clean, clone pristine.
 
 ## Scope and requirements
 

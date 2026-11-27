@@ -39,6 +39,7 @@ import 'dart:io';
 
 import 'corpus_cases.dart';
 import 'descriptor_cases.dart';
+import 'doctor_cases.dart';
 import 'merge_cases.dart';
 import 'pipeline_cases.dart';
 import 'resolver_cases.dart';
@@ -52,6 +53,7 @@ const List<String> generatorFiles = [
   'tool/generate_corpus.dart',
   'tool/corpus_cases.dart',
   'tool/descriptor_cases.dart',
+  'tool/doctor_cases.dart',
   'tool/resolver_cases.dart',
   'tool/validator_cases.dart',
   'tool/merge_cases.dart',
@@ -142,6 +144,7 @@ class _Generate {
       ...validatorCases(),
       ...mergeCases(),
       ...pipelineCases(),
+      ...doctorCases(),
       ..._preservationCases(repoRoot),
     ];
     _checkUniqueIds(cases);
@@ -395,6 +398,7 @@ const List<String> _areas = [
   'pipeline_revision_pair',
   'pipeline_views',
   'pipeline_callbacks',
+  'doctor',
 ];
 
 // -- process helpers -----------------------------------------------------

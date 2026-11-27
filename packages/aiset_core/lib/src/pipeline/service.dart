@@ -111,6 +111,24 @@ final class AisetService {
     return registration;
   }
 
+  /// The source text of [documentId]'s descriptor
+  /// (`SPEC.md` amendment 14's "raw descriptor view", the
+  /// `settings_descriptor_raw` binding of T-64).
+  ///
+  /// The text is the exact [AisetDocumentRegistration.descriptorSource] the
+  /// host registered, not a re-encode of the compiled descriptor. A
+  /// descriptor is metadata — it declares titles, defaults and pointers and
+  /// holds no configured value, so no SEC-01 projection applies to
+  /// it. [principal] must hold [AisetPermission.descriptorRaw] — the
+  /// permission was declared unenforced until this surface landed — and the
+  /// call throws the same `FORBIDDEN` as every other denied permission
+  /// and `NOT_FOUND` for an unregistered id.
+  String descriptorSourceOf(String documentId, {required Principal principal}) {
+    final registration = registrationOf(documentId);
+    _require(principal, AisetPermission.descriptorRaw);
+    return registration.descriptorSource;
+  }
+
   /// The compiled descriptor of [documentId].
   CompiledDescriptor descriptorOf(String documentId) =>
       registrationOf(documentId).descriptor;
@@ -420,6 +438,63 @@ final class AisetService {
       secret: node?.secret ?? false,
       required: node?.required ?? false,
       constValue: node?.hasConst ?? false,
+    );
+  }
+
+  /// The authorized subtree snapshot for an editor or a remote tree
+  /// client: `AisetService.getTree` (`SPEC.md` amendment 14's mandatory
+  /// operation; the §4e design A1/A2, slice V1; acceptance UI-02 +
+  /// SEC-01).
+  ///
+  /// The caller-error order is the one every read surface keeps (as
+  /// [loadLkg] documents): an unregistered id is the `NOT_FOUND`
+  /// [registrationOf] throws FIRST, then the view's
+  /// permission — [AisetPermission.readSource] for the source
+  /// view, [AisetPermission.readEffective] for the effective view
+  /// (the baseline's `service.tree` gate, `service.py:729`) — is the
+  /// `FORBIDDEN` [_require] throws. An unknown or undeclared [path] is
+  /// the `NOT_FOUND` the same `get` surface already throws for
+  /// the same words (the `Path ... is not declared by the descriptor`
+  /// message, design A2's error family).
+  ///
+  /// The snapshot is the SAME state [load] reads and caches —
+  /// the service's cached state or one `_reload`, never a second
+  /// snapshot path — and [path] addresses the fragment to
+  /// return; the empty string is the whole document. The
+  /// per-fragment secret posture is DENIED-not-redacted, decided by
+  /// the ONE [_governingNode] resolution `_authorized` and [get] ask, with
+  /// the design A2's corrected strip of the secret's descriptor
+  /// metadata (see `get_tree.dart`); a missing `readSecret` is
+  /// the ONLY partial denial and never a caller-level
+  /// refusal.
+  ///
+  /// Read-only: nothing is committed, no state is adopted, and
+  /// the returned fragment carries the revision of the state it
+  /// was built from (design A6/TREE-01's "revision-consistent").
+  Future<AisetTreeNode> getTree(
+    String documentId, {
+    required Principal principal,
+    String path = '',
+    AisetTreeView view = AisetTreeView.source,
+  }) async {
+    final registration = registrationOf(documentId);
+    _require(principal, view == AisetTreeView.source
+        ? AisetPermission.readSource
+        : AisetPermission.readEffective);
+    final node = registration.descriptor.nodeAt(path);
+    if (node == null && path.isNotEmpty) {
+      throw AisetFailure(
+          AisetErrorCode.notFound, 'Path \'$path\' is not declared by the descriptor');
+    }
+    final state = _states[documentId] ?? await _reload(documentId);
+    return _buildTreeFragment(
+      descriptor: registration.descriptor,
+      snapshot: state,
+      authorized: _authorized(state, principal),
+      principal: principal,
+      path: path,
+      view: view,
+      governingNode: (pointer) => _governingNode(registration.descriptor, pointer),
     );
   }
 
@@ -799,6 +874,42 @@ final class AisetService {
     return committed.result;
   }
 
+  /// Validates a staged operation batch without writing it — the named
+  /// surface of the mandatory-operations list (`SPEC.md` amendment 14),
+  /// implemented as [applyOperations] with `dryRun: true` and nothing more.
+  ///
+  /// The delegation is the whole method, and it is deliberate: the
+  /// amendment fixes the NAME and the SEMANTICS, not a second validation
+  /// engine, so one pipeline decides validity and cannot
+  /// drift from the other. [principal] therefore needs
+  /// [AisetPermission.validate] and NOT [AisetPermission.write] — the dry-run
+  /// branch of [applyOperations] gates on `validate` — and the
+  /// answer is the same [AisetWriteResult] shape with [AisetWriteResult.stored]
+  /// false. Like a dry run it REPORTS an invalid batch instead of refusing it
+  /// (`SPEC.md` amendment 8, see the note in [applyOperations]): the
+  /// candidate is still produced so [AisetWriteResult.candidateText] shows
+  /// what the batch would write, while
+  /// [AisetWriteResult.issues] names every violation.
+  ///
+  /// Nothing is committed, no probe runs, no listener is notified and
+  /// the stored source stays byte-identical. As in a dry run, an operation
+  /// that is illegal for this principal (an edit under a `secret`
+  /// node without [AisetPermission.editSecret]) IS refused:
+  /// authorization stops the batch before the candidate is built.
+  Future<AisetWriteResult> validateOperations(
+    String documentId,
+    List<AisetOperation> operations, {
+    required RevisionPair expected,
+    required Principal principal,
+  }) =>
+      applyOperations(
+        documentId,
+        operations,
+        expected: expected,
+        principal: principal,
+        dryRun: true,
+      );
+
   /// Convenience for the single-pointer write the editor's
   /// field commit performs: one `set` operation through the same
   /// pipeline, with the same guarantees.
@@ -910,6 +1021,843 @@ final class AisetService {
       revision: state.sourceRevision,
       descriptorRevision: state.descriptorRevision,
       candidateText: source,
+    );
+  }
+
+  /// Imports the external [sourceText] as the new content of
+  /// [documentId] (`SPEC.md` amendment 12, `SPEC_.md` amendment 49 §49.5; IO-03, IO-04).
+  ///
+  /// The pipeline is the established one and adds nothing to it: the
+  /// incoming text is validated with [validateDocumentSource], the two stored
+  /// trees are combined by the amendment-49 Layer-1 [merge], the merged tree is
+  /// rendered to candidate JSON5, re-validated with the same check the
+  /// commit runs, and then committed through [_commit] under the one write
+  /// gate — so revision/CAS, the recheck, uncertain-commit handling, the
+  /// audit and the notify-gate ordering (DECISION(notify-gate)) are the
+  /// existing ones and not a second regime.
+  ///
+  /// The direction of the merge is [loadPreference], which is exactly what
+  /// amendment 49 §49.5 defines it to be: `loaded` (the default) puts the stored
+  /// document in the `base` role and layers the incoming file on it as the
+  /// `update`; `existing` inverts the two. [preference] and [arrayMode] are passed
+  /// to [merge] unchanged and decide the collisions;
+  /// `loadPreference` only says which input they are deciding about.
+  ///
+  /// IO-04: nothing is stored unless the merge result itself validates.
+  /// A failing incoming source, a merge whose result the descriptor rejects, and a
+  /// refused commit each answer with the [AisetImportResult.failure] of the stage that
+  /// stopped and leave the source byte-for-byte unchanged. An unknown [documentId]
+  /// is answered as a `NOT_FOUND` result, so the exception the read surfaces throw
+  /// never crosses this boundary.
+  ///
+  /// The candidate is the stored text a write would put down, projected for
+  /// [principal] by the one SEC-01 filter; a diff and result never carry a
+  /// configured value, only pointers.
+  ///
+  /// ## Layer 2: secret preservation (`preserveLocalSecrets`)
+  ///
+  /// With `preserveLocalSecrets: false` (the default) the merge runs
+  /// Layer 1 only, exactly as slice 4a shipped it; every existing acceptance,
+  /// fixture and default reproduces today's tree byte-for-byte (§49.5).
+  ///
+  /// With `preserveLocalSecrets: true` the amendment-49 Layer-2 pass
+  /// (`SPEC_.md` 49 §49.4) runs AFTER the Layer-1 merge and BEFORE the candidate is
+  /// rendered, re-validated and committed: an existing LOCAL secret is
+  /// never overwritten or deleted by the import — an
+  /// `update`-wins overwrite of a secret node is undone, a secret subtree is
+  /// preserved whole (no deep-merge into it) — while a secret present only in the
+  /// imported document (local has none there) IS imported and stored. A secret
+  /// inside an array element is re-asserted element-wise through
+  /// the §49.3 identity union, closing the amendment-45 hole the IO-07
+  /// (secret) and MRG-06 (array) cases name. See `_preserveLocalSecrets`.
+  ///
+  /// Permission contract. The import WRITE needs only
+  /// [AisetPermission.write] (dry run: [AisetPermission.validate]) and commits
+  /// through the same gate slice 4a shipped. On top of it, a real
+  /// commit that WRITES a secret needs
+  /// [AisetPermission.editSecret], exactly as a staged write does
+  /// (amendment 12's "secret boundaries are checked on import";
+  /// finding F-4C-01, closed here). What counts as a secret write is
+  /// decided on the MERGED candidate against the stored tree by
+  /// [_firstSecretWrite]: a value overwrite, a fresh secret the local
+  /// document does not have, or a changed secret subtree. An import that
+  /// merely OMITS a secret is not a write (amendment 45) and is
+  /// never refused; a `preserveLocalSecrets: true`
+  /// import whose secret overwrites the pass unded holds no secret
+  /// change either, so the gate does not fire on it — which is only
+  /// observable because the check runs AFTER Layer 2. A
+  /// refusal is the established `SECRET_ACCESS_DENIED` value,
+  /// pointer-only, and stores nothing; a `dryRun` preview is not a
+  /// commit and is not gated. But preservation has to READ the local
+  /// secret to keep it, so `preserveLocalSecrets: true` REQUIRES
+  /// [AisetPermission.readSecret]: a principal that cannot read a secret
+  /// cannot ask the service to read it on its behalf, and silently
+  /// preserving a value the caller may not even see would be a hidden behavior.
+  /// Requesting the pass without `readSecret` is refused with the established
+  /// `FORBIDDEN` value (pointer-only, never a secret byte), stored
+  /// untouched. Preservation is never silently downgraded to a plain merge.
+  ///
+  /// UI obligation (amendment 12 / §49.4 last bullet). The pass
+  /// changes WHAT gets stored, so the eventual import UI (slice 4g) MUST
+  /// display the active `(arrayMode, preserveLocalSecrets)` combination on the
+  /// confirmation the user accepts — a user must never be told a
+  /// merged import preserved secrets when the flag was off. No UI is
+  /// built here.
+  Future<AisetImportResult> importDocument(
+    String documentId,
+    String sourceText, {
+    required Principal principal,
+    MergePreference preference = MergePreference.base,
+    ArrayMergeMode arrayMode = ArrayMergeMode.replace,
+    LoadPreference loadPreference = LoadPreference.loaded,
+    bool preserveLocalSecrets = false,
+    bool dryRun = false,
+  }) async {
+    final AisetDocumentRegistration registration;
+    try {
+      registration = registrationOf(documentId);
+    } on AisetFailure catch (error) {
+      // An unregistered id is a caller error the read surfaces throw; the
+      // Import answer is the failure value instead.
+      return AisetImportResult(
+          document: documentId,
+          validation: null,
+          stored: false,
+          diff: AisetImportDiff.empty,
+          failure: error);
+    }
+    // -- authorize: validate for a preview, write for a commit -----
+    final permission = dryRun ? AisetPermission.validate : AisetPermission.write;
+    if (!principal.has(permission)) {
+      return _importRefused(registration,
+          AisetFailure(AisetErrorCode.forbidden, 'Principal lacks the $permission permission'));
+    }
+    if (preserveLocalSecrets && !principal.has(AisetPermission.readSecret)) {
+      // Layer 2 reads the local secret to preserve it; a principal that
+      // may not read a secret may not ask for that read (§49.4's
+      // permission model). The refusal is the established Import value:
+      // pointer-free, value-free, nothing stored.
+      return _importRefused(
+        registration,
+        AisetFailure(
+            AisetErrorCode.forbidden,
+            'Preserving local secrets requires the ${AisetPermission.readSecret} permission'),
+      );
+    }
+
+    // -- parse + validate the incoming source (the existing primitive) -------
+    // The validation stage is not a separate permission of the
+    // write path — `applyOperations` validates a batch a caller may
+    // commit without holding `validate` — so the reused
+    // primitive runs on a principal with that one permission
+    // added. Nothing else about [principal] changes.
+    final validator = principal.has(AisetPermission.validate)
+        ? principal
+        : principal.withPermissions({AisetPermission.validate});
+    final validation = await validateDocumentSource(documentId, sourceText, principal: validator);
+    if (!validation.valid) {
+      return _importRefused(
+        registration,
+        AisetFailure(
+          AisetErrorCode.validationError,
+          'The imported source does not validate against the descriptor',
+          issues: [
+            for (final issue in validation.issues)
+              if (issue.severity == AisetSeverity.error) issue,
+          ],
+        ),
+        validation: validation,
+      );
+    }
+
+    // -- candidate: merge the two stored trees ---------------------------
+    final state = _states[documentId] ?? await _reload(documentId);
+    final layers = registration.layersRevision;
+    final resolver = computeResolverRevision(registration.resolver);
+    final registry = registryRevisionOf(registration);
+    final Object? storedTree;
+    final Object? incomingTree;
+    try {
+      storedTree = Json5Document(state.sourceText, origin: documentId).storedValue();
+      incomingTree = Json5Document(sourceText, origin: documentId).storedValue();
+    } on Json5SourceException catch (error) {
+      return _importRefused(
+        registration,
+        AisetFailure(AisetErrorCode.parseError, error.message,
+            issues: [AisetIssue(rule: 'parse', path: '', message: error.message)]),
+        validation: validation,
+      );
+    }
+    final Object? base;
+    final Object? update;
+    if (loadPreference == LoadPreference.loaded) {
+      base = storedTree;
+      update = incomingTree;
+    } else {
+      base = incomingTree;
+      update = storedTree;
+    }
+    var merged = merge(base, update, preference: preference, arrayMode: arrayMode);
+    if (preserveLocalSecrets) {
+      // Layer 2 (`SPEC_.md` 49 §49.4): after Layer 1, re-assert the existing
+      // local secrets into the merged tree. `storedTree` is the pre-import
+      // local document (NOT the merge `base`, which `loadPreference:
+      // existing` makes the incoming one); a secret the local document HAS
+      // is kept whole, and a secret only the import brings in is preserved by
+      // the pass untouched.
+      merged = _preserveLocalSecrets(
+        local: storedTree,
+        merged: merged,
+        governingNode: (pointer) => _governingNode(registration.descriptor, pointer),
+      );
+    }
+    // -- secret-write gate (closing F-4C-01) ---------
+    // The candidate WRITES a secret only where the merged tree actually
+    // differs from the stored one at a secret-governed pointer: an
+    // overwrite, a fresh secret the local document does not have, or a
+    // changed secret subtree. An OBJECT secret the incoming copy merely
+    // omits is not a write (amendment 45: the merge never drops a
+    // key), while an ARRAY replacement that drops a local secret element
+    // is — both cases are decided by `_firstSecretWrite`.
+    // Refusing AFTER the Layer-2 pass is deliberate and load-bearing:
+    // a preserving import whose secret overwrites the pass undid
+    // holds no secret change at this point and is correctly NOT refused
+    // (§49.4); the one that really would store a different secret is.
+    if (!dryRun && !principal.has(AisetPermission.editSecret)) {
+      final secretWrite = _firstSecretWrite(
+        local: storedTree,
+        merged: merged,
+        governingNode: (pointer) => _governingNode(registration.descriptor, pointer),
+      );
+      if (secretWrite != null) {
+        // The established FORBIDDEN-class answer of the secret family
+        // (`authorization.dart`: SECRET_ACCESS_DENIED is about WHO asks,
+        // so it is the code of the whole call and carries no
+        // per-path issue). The detail names the outermost
+        // pointer and nothing else — never a value — and nothing is
+        // stored.
+        return _importRefused(
+          registration,
+          AisetFailure(
+            AisetErrorCode.secretAccessDenied,
+            'The merged candidate writes a secret subtree and the principal lacks the '
+                '${AisetPermission.editSecret} permission',
+            detail: 'Path \'$secretWrite\' is a secret subtree',
+          ),
+          validation: validation,
+        );
+      }
+    }
+    final candidateText = _encodeStoredTree(merged);
+    // IO-04: the MERGED tree, not the incoming one, is what has to
+    // satisfy the descriptor. This is the same check the commit runs
+    // immediately before the conditional write.
+    final mergeFailure = _revalidateText(registration, candidateText, registration.storage);
+    if (mergeFailure != null) {
+      return _importRefused(registration, mergeFailure, validation: validation);
+    }
+    final diff = _importDiffOf(current: storedTree, result: merged);
+    final reportedCandidate = _candidateForPrincipal(candidateText, registration, principal);
+    if (reportedCandidate == null) {
+      // The pipeline cannot report a candidate it has to withhold;
+      // `_commit` refuses the same shape rather than echo unredacted bytes.
+      return _importRefused(
+        registration,
+        AisetFailure(AisetErrorCode.validationError, 'The merged candidate is not projectable'),
+        validation: validation,
+      );
+    }
+    if (dryRun) {
+      // Steps a-d and the diff, and no more: no probe, no recheck, no commit,
+      // no apply, no audit, no notification.
+      return AisetImportResult(
+        document: documentId,
+        validation: validation,
+        candidateText: reportedCandidate,
+        diff: diff,
+        stored: false,
+      );
+    }
+
+    // -- commit through the one write path, under the one gate -----------------
+    // Same shape as `applyOperations`: everything up to here runs OUTSIDE the
+    // gate, the recheck and the conditional write run inside it, and the
+    // notification the commit PREPARES is delivered after the gate is released
+    // (finding R2-05).
+    final outcome = await _awaitWrite(() => _commit(
+          registration: registration,
+          state: state,
+          expected: RevisionPair(
+            source: state.sourceRevision,
+            descriptor: state.descriptorRevision,
+          ),
+          candidateText: candidateText,
+          // The candidate is a fresh whole-document write, so
+          // every top-level entry is a change path; an
+          // undeclared key among them contributes `restart` exactly as
+          // an equivalent batch would.
+          changedPaths: _importChangedPaths(merged),
+          issues: validation.issues,
+          principal: principal,
+          captured: (layers: layers, resolver: resolver, registry: registry),
+        ));
+    final delivery = outcome.delivery;
+    if (delivery != null) await _deliver(delivery);
+    final write = outcome.result;
+    return AisetImportResult(
+      document: documentId,
+      validation: validation,
+      candidateText: write.candidateText,
+      diff: diff,
+      stored: write.stored,
+      write: write,
+      failure: write.failure,
+    );
+  }
+
+  /// An Import refusal before the commit: nothing was merged,
+  /// nothing is stored, and nothing is delivered.
+  AisetImportResult _importRefused(
+    AisetDocumentRegistration registration,
+    AisetFailure failure, {
+    AisetValidationResult? validation,
+  }) {
+    _audit('rejected', {
+      'document': registration.documentId,
+      'code': failure.code,
+      if (failure.detail != null) 'detail': failure.detail,
+    });
+    return AisetImportResult(
+      document: registration.documentId,
+      validation: validation,
+      stored: false,
+      diff: AisetImportDiff.empty,
+      failure: failure,
+    );
+  }
+
+  /// Exports an external copy of the CURRENT stored source of
+  /// [documentId] (`SPEC.md` amendment 12, `SPEC_.md` amendment 45; SEC-03,
+  /// IO-07, IO-02).
+  ///
+  /// The call is a read-only transform: it never commits, never takes the
+  /// write gate, and changes neither the revision, nor the active settings, nor
+  /// the authoritative source. The candidate a caller may hold
+  /// ("exporting a candidate does not commit it") is out of this
+  /// primitive's reach: it exports the SAVED source, which is
+  /// exactly what amendment 45's omission guarantee is stated over.
+  ///
+  /// By default ([exportSecrets] false, the safe path) every node whose
+  /// descriptor resolves `secret: true` — the same inheritance
+  /// rule the SEC-01 surfaces answer with, [_governingNode] — and its
+  /// whole subtree are OMITTED from the copy. The omission is a CST DELETION:
+  /// each outermost secret is spliced out with `applyRemove`, so the comments
+  /// and formatting of the non-secret parts survive (amendment 12: comments
+  /// and formatting are emitted where the security policy allows). The key is
+  /// absent, never replaced by a placeholder, star string or null — that is
+  /// precisely what lets a later merged import leave the local
+  /// secret alone (under base-or-update merge an absent key is not a
+  /// write; pinned by the IO-07 test). [AisetExportResult.secretStripped]
+  /// labels the copy a secret-stripped copy. A stripped copy can be
+  /// incomplete for the descriptor — a `required` secret is now
+  /// absent — and the copy is deliberately NOT fixed up: validation remains
+  /// the authority on that, which is why the flag exists for the UI to
+  /// surface.
+  ///
+  /// With `exportSecrets: true` the stored text is returned verbatim. That is
+  /// the only branch that exposes secret bytes, so it requires BOTH
+  /// [AisetPermission.exportSecret] and [AisetPermission.readSecret]; a
+  /// refusal is the honest answer for either missing ([failure] set,
+  /// [AisetExportResult.sourceText] null). A request is NEVER silently
+  /// downgraded to the omission form: amendment 45 defines the
+  /// include path as a distinct permissioned operation. The normal
+  /// source-read permission [AisetPermission.readSource] is required by
+  /// every form; an unknown [documentId] is answered as a
+  /// `NOT_FOUND`-class value, so the exception the read surfaces throw
+  /// never crosses this boundary.
+  ///
+  /// When the document's ROOT itself is a secret and
+  /// [exportSecrets] is false, the whole document is the secret and
+  /// omission has nothing to strip down to: the call refuses with
+  /// `SECRET_ACCESS_DENIED` rather than answer with a copy of the secret
+  /// or an empty document. A stored source this engine cannot
+  /// re-parse, or a splice it cannot perform, is refused with the
+  /// source's own code and exports nothing; nothing is ever
+  /// partially exported.
+  ///
+  /// Acknowledged limitation, recorded here because amendment 45 requires it
+  /// to stay visible: merge replaces arrays wholesale, so a
+  /// secret inside an array is still overwritten by a later merged
+  /// import of even a perfectly stripped copy. Element-wise array
+  /// merge is `SPEC_.md` amendment 49 (slice 4c); this primitive neither
+  /// waits for it nor hides it.
+  Future<AisetExportResult> exportDocument(
+    String documentId, {
+    required Principal principal,
+    bool exportSecrets = false,
+  }) async {
+    // -- authorize: the caller-error checks run before the
+    // store is touched, as on every other surface; an unknown document is
+    // the `NOT_FOUND` value, exactly as Import answers it.
+    final AisetDocumentRegistration registration;
+    try {
+      registration = registrationOf(documentId);
+    } on AisetFailure catch (error) {
+      // An unregistered id is a caller error the read surfaces throw; the
+      // Export answer is the failure value instead.
+      return _exportRefused(documentId, error);
+    }
+    if (!principal.has(AisetPermission.readSource)) {
+      return _exportRefused(
+          documentId,
+          AisetFailure(AisetErrorCode.forbidden,
+              'Principal lacks the ${AisetPermission.readSource} permission'));
+    }
+    if (exportSecrets) {
+      for (final permission in [AisetPermission.exportSecret, AisetPermission.readSecret]) {
+        if (!principal.has(permission)) {
+          return _exportRefused(
+              documentId,
+              AisetFailure(AisetErrorCode.forbidden,
+                  'Exporting secrets requires the $permission permission'));
+        }
+      }
+    }
+
+    final state = _states[documentId] ?? await _reload(documentId);
+    // The cached state is the FULL internal snapshot (the SEC-01
+    // projection is applied only to the copies `_authorized` hands
+    // out), so these bytes are the authoritative source. Handing them
+    // out is what the gates above authorized: the verbatim form
+    // requires the secret read permission, the omission form never
+    // leaves a secret in the copy.
+    final source = state.sourceText;
+
+    // -- the verbatim form: full bytes, both secret permissions held.
+    if (exportSecrets) {
+      return AisetExportResult(document: documentId, sourceText: source, secretStripped: false);
+    }
+
+    // -- the omission form: cut every outermost secret subtree with one
+    // source-preserving splice per cut.
+    final outcome = _exportOmittedSource(
+      source: source,
+      origin: documentId,
+      governingNode: (pointer) => _governingNode(registration.descriptor, pointer),
+    );
+    final failure = outcome.failure;
+    if (failure != null) return _exportRefused(documentId, failure);
+    return AisetExportResult(
+      document: documentId,
+      sourceText: outcome.text,
+      secretStripped: outcome.secretStripped,
+    );
+  }
+
+  /// The explicit, read-only view of the adapter's last known good
+  /// (`SPEC.md` amendment 14's mandatory `loadLkg` operation; the
+  /// outcome model of amendment 11; closes the `settings_load_lkg`
+  /// half of T-64).
+  ///
+  /// This is the user-facing "show what the backup chain holds right now"
+  /// command, deliberately SEPARATE from the bootstrap's automatic
+  /// fallback: `bootstrap/run.dart` consults the same host-wired
+  /// [AisetLastKnownGoodLoader] seam by itself and never calls this
+  /// method ("load and `loadLkg` are separate calls", amendment 11).
+  ///
+  /// The order and the five answers:
+  ///
+  /// 1. an unregistered id is the `NOT_FOUND` [registrationOf] throws,
+  ///    checked BEFORE the permission — the caller-error precedence every
+  ///    read surface uses (as [exportDocument] does);
+  /// 2. a principal without [AisetPermission.loadLkg] is the
+  ///    `FORBIDDEN` [_require] throws. The permission was declared
+  ///    unenforced until this surface landed (T-64), and neither the
+  ///    capability nor the seam is consulted for a refused call;
+  /// 3. [AisetLoadLkgOutcome.unavailable] — the adapter declares no
+  ///    `load_lkg` capability, or the host wired no seam. A missing
+  ///    capability is reported missing and NEVER imitated by an empty
+  ///    success (amendment 11), so the seam is not called;
+  /// 4. [AisetLoadLkgOutcome.absent] — the adapter and seam are in place and
+  ///    the chain has no slots at all. The seam's `NOT_FOUND` is the honest
+  ///    signal, because it is the port's established confirmed-absence
+  ///    answer; the adapter's `NO_VALID_BACKUP` is NOT mapped here even
+  ///    though an io adapter raises it for an empty chain too,
+  ///    because the same code is what that walk reports when slots exist
+  ///    and none of them is valid, and calling that "absent" would
+  ///    erase the distinction amendment 11 asks for;
+  /// 5. [AisetLoadLkgOutcome.recovered] with the candidate validated
+  ///    against THIS document's descriptor by the pipeline's own
+  ///    [buildSnapshot] (`loadedFrom: 'lkg'`, the same single validator the
+  ///    bootstrap uses so no second rule set exists);
+  ///    [AisetLoadLkgOutcome.allBackupsInvalid] when the seam answers
+  ///    `NO_VALID_BACKUP` or a candidate fails validation — parse error or
+  ///    descriptor rejection — the bootstrap's own rule;
+  /// 6. [AisetLoadLkgOutcome.storageError] when the fallback could not be
+  ///    consulted: any other [AisetFailure] the seam throws, or a failure
+  ///    outside its contract. Such a failure is never classified as a
+  ///    recovery, and a forbidden / not-found / IO answer never
+  ///    becomes a snapshot.
+  ///
+  /// **Read-only.** Nothing is committed and the service's cached
+  /// state is not adopted: the recovered copy is REPORTED, and LKG-01's
+  /// "a fallback MUST NOT overwrite an invalid current source" holds because
+  /// this method has no write path at all. Promoting a recovered copy to the
+  /// authoritative source is the separate destructive `rollback` command.
+  ///
+  /// The recovered snapshot is the caller [principal]'s authorization
+  /// projection through the one [_authorized] filter every snapshot surface
+  /// uses, so the fallback bytes cannot hand a declared secret to a
+  /// principal that [load] redacts it from (finding R2-03's rule,
+  /// SEC-01 "on every surface").
+  Future<AisetLoadLkgResult> loadLkg(
+    String documentId, {
+    required Principal principal,
+  }) async {
+    final registration = registrationOf(documentId);
+    _require(principal, AisetPermission.loadLkg);
+
+    if (!registration.storage.capabilities.loadLkg) {
+      return const AisetLoadLkgResult.unavailable(
+        detail: 'the adapter declared no `load_lkg` capability',
+      );
+    }
+    final seam = registration.lastKnownGood;
+    if (seam == null) {
+      return const AisetLoadLkgResult.unavailable(
+        detail: 'the host wired no LKG loader for this document',
+      );
+    }
+
+    final AisetStoredDocument lkg;
+    try {
+      lkg = await seam();
+    } on AisetFailure catch (failure) {
+      if (failure.code == AisetErrorCode.notFound) {
+        return AisetLoadLkgResult.absent(detail: failure.message);
+      }
+      if (failure.code == AisetErrorCode.noValidBackup) {
+        return AisetLoadLkgResult.allBackupsInvalid(failure: failure);
+      }
+      // Any other stable code is the adapter's own storage answer: a
+      // fallback that could not be consulted, never a recovery.
+      return AisetLoadLkgResult.storageError(failure: failure);
+    } on Object catch (error) {
+      // The seam failed outside its contract. With no reachable backup the
+      // result is a storage error and never permission to treat the
+      // document as recovered (SPEC.md amendment 11).
+      return AisetLoadLkgResult.storageError(
+        failure: AisetFailure(
+          AisetErrorCode.storageError,
+          'The last-known-good load failed outside its contract '
+              '(${error.runtimeType}); the fallback was not consulted and '
+              'the current source stands (SPEC.md amendment 11)',
+        ),
+      );
+    }
+
+    final AisetSnapshot candidate;
+    try {
+      candidate = await buildSnapshot(
+        registration: registration,
+        sourceText: lkg.sourceText,
+        sourceRevision: lkg.revision,
+        activeTree: null,
+        activeRevision: lkg.revision,
+        loadedFrom: 'lkg',
+        limits: limits,
+        registryRevision: registryRevisionOf(registration));
+    } on Object catch (error) {
+      // The fallback bytes do not even parse: no valid backup, and the
+      // current source stands untouched.
+      return AisetLoadLkgResult.allBackupsInvalid(
+        failure: AisetFailure(
+          AisetErrorCode.noValidBackup,
+          'The last-known-good candidate is not valid source '
+              '(${error is Json5SourceException ? error.message : error.runtimeType}); '
+              'NO_VALID_BACKUP, never a half-recovered view '
+              '(SPEC.md amendment 11)',
+        ),
+      );
+    }
+    if (candidate.invalidOnDisk) {
+      return AisetLoadLkgResult.allBackupsInvalid(
+        failure: AisetFailure(
+          AisetErrorCode.noValidBackup,
+          'The last-known-good candidate is itself invalid for this '
+              'descriptor (${_lkgFirstIssue(candidate)}); the result is '
+              'NO_VALID_BACKUP, never a half-recovered view '
+              '(SPEC.md amendment 11)',
+        ));
+    }
+    // The candidate validated; report it and change nothing. The cached
+    // `_states` entry is NOT adopted (LKG-01).
+    return AisetLoadLkgResult.recovered(
+      snapshot: _authorized(candidate, principal),
+      lkgRevision: lkg.revision,
+    );
+  }
+
+  /// An Export refusal: nothing was read out, nothing is stored, and the
+  /// audit names the code and the document — never a value.
+  AisetExportResult _exportRefused(String documentId, AisetFailure failure) {
+    _audit('rejected', {
+      'document': documentId,
+      'code': failure.code,
+      if (failure.detail != null) 'detail': failure.detail,
+    });
+    return AisetExportResult(
+      document: documentId,
+      secretStripped: false,
+      failure: failure,
+    );
+  }
+
+  /// Diagnoses [documentId] and, only when [fix] asks for a repair, applies
+  /// the requested repair classes (`SPEC.md` amendment 9's doctor, the
+  /// mandatory surface of amendment 14; acceptance DOC-01; the §4e design B).
+  ///
+  /// **Report-only unless [fix] requests a repair, and every write is
+  /// delegated to [applyOperations]:** this method contains no
+  /// commit call and no write gate of its own, so the pipeline
+  /// keeps its two `_commit` call sites (design B3,
+  /// DECISION(notify-gate)). A read-only diagnosis
+  /// ([AisetDoctorFixRequest.none], the default) touches nothing at all: the
+  /// stored source stays byte-for-byte identical.
+  ///
+  /// The order, and what each step answers:
+  ///
+  /// 1. [fix] is resolved FIRST. A class name the doctor does not
+  ///    know throws `BAD_REQUEST` with the baseline's
+  ///    `Unknown fix class(es): …` message before the document is resolved or
+  ///    read, so an invalid request is a CALLER error and never a
+  ///    [AisetDoctorReport.skipped] entry (design B1).
+  /// 2. an unregistered id is the `NOT_FOUND` [registrationOf] throws, then
+  ///    [AisetPermission.readEffective] is the `FORBIDDEN` [_require]
+  ///    throws — the baseline's gate (`doctor.py:165`).
+  /// 3. [expected], when given, is the precondition every revision-bound call
+  ///    has: [_checkPair] answers `REVISION_REQUIRED` / `REVISION_CONFLICT`, and
+  ///    nothing is read or written first. The repair itself always
+  ///    presents the pair this call just read, as the baseline's
+  ///    `expected_revision=revision` does.
+  /// 4. the report. The issues are the ones the pipeline's own
+  ///    snapshot analysis produced — resolution issues and the
+  ///    constraint walk over the resolved tree — annotated with the
+  ///    repair class that could handle each (see `doctor.dart`). A
+  ///    source that does not parse is reported the way every
+  ///    other surface reports it: ONE `parse` issue at the root
+  ///    pointer, `valid: false`, nothing planned.
+  /// 5. the repair, when a class was requested and something is
+  ///    repairable. The gates are the pipeline's, in this order:
+  ///    * no `settings_write` → every requested repair is SKIPPED with
+  ///      `forbidden: <message>`, using [applyOperations]' own
+  ///      wording for the same missing permission, and nothing is attempted;
+  ///    * DOC-01's all-repaired-or-nothing gate —
+  ///      [_doctorStillInvalidReason] builds the candidate with the same
+  ///      [buildCandidate] the write runs and refuses the BATCH when the
+  ///      requested repairs would leave any blocking issue: every
+  ///      requested path is then skipped with
+  ///      `the document would still be invalid: <path> [<rule>]` and nothing is
+  ///      attempted. This composes with, and does not replace, the atomicity of
+  ///      step 6 (design B5);
+  ///    * the secret posture is NOT re-implemented here: it is
+  ///      `applyOperations`' per-operation authorization, so a repair that would
+  ///      touch a secret-governed position is refused by the write with the
+  ///      existing `Path '<pointer>' is a secret subtree` message and surfaces as
+  ///      a skip, exactly as the s4c-fix import precedent does (design B4).
+  ///      Unreadable-secret PATHS never get that far: the classifier gives them
+  ///      no class and therefore no `before`/`after`, which is why no report of
+  ///      this method can contain a secret value.
+  /// 6. the write, if all of that passed: the planned operations,
+  ///    ordered so the batch is applicable (every `set` in plan order, then
+  ///    every `drop` innermost-first and array-index-descending), handed to
+  ///    [applyOperations] as ONE batch under ONE conditional write
+  ///    (`SPEC.md` amendment 8). Whatever that call reports is what happened: a
+  ///    refusal is not retried, and its message becomes the skip
+  ///    reason of every requested repair. On a stored write the
+  ///    issues the batch repaired are marked
+  ///    [AisetDoctorIssue.resolved], and [AisetDoctorReport.valid]
+  ///    reports the document valid.
+  ///
+  /// Returns the report; it never answers a refusal as a
+  /// failed repair. A caller-error throw (steps 1 to 3) is the only
+  /// exception, and `NOT_FOUND`/`FORBIDDEN` keep the throwing shape the other
+  /// read surfaces have.
+  Future<AisetDoctorReport> doctor(
+    String documentId, {
+    required Principal principal,
+    AisetDoctorFixRequest fix = const AisetDoctorFixRequest.none(),
+    RevisionPair? expected,
+  }) async {
+    // -- the caller's argument, before anything is read -------------------
+    final classes = fix.resolved;
+    final registration = registrationOf(documentId);
+    _require(principal, AisetPermission.readEffective);
+
+    final AisetSnapshot state;
+    try {
+      state = _states[documentId] ?? await _reload(documentId);
+    } on Json5SourceException catch (error) {
+      // A source this engine cannot parse has no snapshot and no structure to
+      // repair. The report is the parser's own answer at the root pointer,
+      // exactly the shape every other surface gives a corrupt source
+      // (`rule: 'parse'` at `''`); the revision token comes straight from the
+      // adapter because no state could be built. NOTHING is written, so the
+      // `expected` precondition has nothing to protect here: a stale pair on
+      // an unparseable source is reported as the parse failure the
+      // operator asked about rather than as a conflict.
+      final revision = (await registration.storage.read()).revision;
+      return AisetDoctorReport(
+        document: documentId,
+        revision: revision,
+        descriptorRevision: registration.descriptor.revision,
+        valid: false,
+        issues: [
+          AisetDoctorIssue(
+            path: '',
+            rule: 'parse',
+            message: error.message,
+            severity: AisetSeverity.error,
+            fix: null,
+          ),
+        ],
+        fixes: const [],
+        skipped: const [],
+        applied: false,
+        newRevision: null,
+      );
+    }
+    if (expected != null) {
+      final failure = _checkPair(state, expected);
+      if (failure != null) throw failure;
+    }
+
+    final issues = _doctorAnnotate(
+      issues: state.issues,
+      registration: registration,
+      stored: state.storedTree,
+      document: state.document,
+    );
+    final planned = _doctorPlans(issues);
+    final report = AisetDoctorReport(
+      document: documentId,
+      revision: state.sourceRevision,
+      descriptorRevision: state.descriptorRevision,
+      valid: !state.invalidOnDisk,
+      issues: issues,
+      fixes: const [],
+      skipped: [
+        for (final plan in planned)
+          if (!classes.contains(plan.fixClass))
+            AisetDoctorSkip(
+              path: plan.operation.path,
+              reason: 'class not requested: ${plan.fixClass.label}',
+            ),
+      ],
+      applied: false,
+      newRevision: null,
+    );
+    final requested = [
+      for (final plan in planned)
+        if (classes.contains(plan.fixClass)) plan
+    ];
+    if (requested.isEmpty) return report;
+
+    // -- the write gates, in the baseline's order -----------------------------
+    // The write permission is asked of the ONE gate every other surface
+    // uses [_require], and its own words become the skip reason; the
+    // refusal is audited the way every other refusal of this service is.
+    AisetFailure? denied;
+    try {
+      _require(principal, AisetPermission.write);
+    } on AisetFailure catch (failure) {
+      denied = failure;
+    }
+    if (denied != null) {
+      return _doctorNotApplied(report,
+          skipped: [
+            for (final plan in requested)
+              AisetDoctorSkip(
+                  path: plan.operation.path, reason: 'forbidden: ${denied.message}')
+          ]);
+    }
+    final operations = _doctorOrderedOperations(requested);
+    final stillInvalid = _doctorStillInvalidReason(
+      sourceText: state.sourceText,
+      operations: operations,
+      registration: registration,
+      principal: principal,
+      limits: limits,
+    );
+    if (stillInvalid != null) {
+      return _doctorNotApplied(report,
+          skipped: [
+            for (final plan in requested)
+              AisetDoctorSkip(path: plan.operation.path, reason: stillInvalid)
+          ]);
+    }
+
+    // -- the one delegated write ------------------------------------------
+    final written = await applyOperations(
+      documentId,
+      operations,
+      expected: RevisionPair(
+        source: state.sourceRevision,
+        descriptor: state.descriptorRevision,
+      ),
+      principal: principal,
+    );
+    final failure = written.failure;
+    if (!written.stored) {
+      // The delegated write audited its own refusal; the doctor adds
+      // nothing to that record and reports the reason.
+      return _doctorNotApplied(
+        report,
+        skipped: [
+          for (final plan in requested)
+            AisetDoctorSkip(
+                path: plan.operation.path,
+                reason: failure?.message ?? 'the write did not store the candidate')
+        ]);
+    }
+    final repaired = {for (final operation in operations) operation.path};
+    return AisetDoctorReport(
+      document: documentId,
+      revision: report.revision,
+      descriptorRevision: report.descriptorRevision,
+      valid: true,
+      issues: [
+        for (final issue in report.issues)
+          if (repaired.contains(issue.repairTarget)) _doctorResolved(issue) else issue
+      ],
+      fixes: [for (final plan in requested) plan.toFix()],
+      skipped: report.skipped,
+      applied: true,
+      newRevision: written.revision,
+    );
+  }
+
+  /// The report of a diagnosis whose requested repairs were not applied. The
+  /// document is untouched, so [AisetDoctorReport.valid] keeps the validity
+  /// the diagnosis found.
+  ///
+  /// This adds NO audit event of its own. A write refusal is audited
+  /// `rejected` by [applyOperations] (or by [_refused] before it), an invalid
+  /// source by [_adoptRead]'s `invalid_document`, and a diagnosis that
+  /// intended nothing is not a pipeline event — the doctor
+  /// invents no second audit surface.
+  AisetDoctorReport _doctorNotApplied(AisetDoctorReport report,
+      {required List<AisetDoctorSkip> skipped}) {
+    return AisetDoctorReport(
+      document: report.document,
+      revision: report.revision,
+      descriptorRevision: report.descriptorRevision,
+      valid: report.valid,
+      issues: report.issues,
+      fixes: const [],
+      skipped: [...report.skipped, ...skipped],
+      applied: false,
+      newRevision: null,
     );
   }
 
@@ -1609,3 +2557,129 @@ AisetSnapshot authorizeSnapshotFor(
   Principal principal,
 ) =>
     service._authorized(snapshot, principal);
+
+
+/// The Import secret-write gate: the outermost pointer at which the merged
+/// candidate [merged] WRITES a secret relative to the pre-import stored tree
+/// [local], or `null` when it writes none.
+///
+/// A secret is written when the candidate does not hold the local secret
+/// content identically at a secret-governed position: a value overwrite, a
+/// fresh secret the local document does not have, or a changed secret
+/// subtree (`SPEC.md` amendment 12: an import respects the same secret
+/// boundaries as a staged write; `SPEC_.md` 49 §49.4's permission model).
+/// Amendment 45's other direction needs no case for an object: the Layer-1
+/// merge never drops a key, so a secret the incoming copy merely OMITS
+/// survives unchanged and is not a write — which is why the check runs after
+/// the Layer-2 pass and not before it.
+///
+/// Secrecy is answered ONLY by [governingNode] — the service's
+/// [_governingNode], the one resolution every other SEC-01 surface uses — and
+/// the nested question by the Layer-2 walk [_localHoldsSecret], so the gate
+/// cannot call a node secret that another surface calls open. Values are
+/// compared only where a decision is taken, never as a whole-tree deep diff.
+/// The answer is a pointer: no value leaves this function.
+String? _firstSecretWrite({
+  required Object? local,
+  required Object? merged,
+  required _SecretGovernance governingNode,
+}) {
+  String? walk(Object? localValue, bool localHas, Object? mergedValue, String pointer) {
+    if (governingNode(pointer)?.secret ?? false) {
+      // The outermost secret at or below this pointer, so its WHOLE
+      // subtree is the unit: an identical value is no write, and anything
+      // else — overwrite, fresh insertion, reshaped subtree — is one.
+      if (!localHas) return pointer;
+      return sameTreeValue(localValue, mergedValue) ? null : pointer;
+    }
+    if (isObjectValue(mergedValue)) {
+      final mergedMap = (mergedValue! as Map<Object?, Object?>).cast<Object?, Object?>();
+      final Map<Object?, Object?>? localMap =
+          localHas && isObjectValue(localValue) ? localValue! as Map<Object?, Object?> : null;
+      for (final entry in mergedMap.entries) {
+        final key = entry.key! as String;
+        final has = localMap != null && mapHas(localMap, key);
+        final hit = walk(
+          has ? localMap[key] : null,
+          has,
+          entry.value,
+          '$pointer/${escapeToken(key)}',
+        );
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+    if (isArrayValue(mergedValue)) {
+      final mergedList = mergedValue! as List<Object?>;
+      final List<Object?>? localList =
+          localHas && isArrayValue(localValue) ? localValue! as List<Object?> : null;
+      if (localList == null) {
+        // No local array here, so every element is the import's own: a
+        // secret among them is a fresh secret write, found by descending.
+        for (var index = 0; index < mergedList.length; index++) {
+          final hit = walk(null, false, mergedList[index], '$pointer/$index');
+          if (hit != null) return hit;
+        }
+        return null;
+      }
+      // An open array whose element positions the merge may reorder or
+      // replace: element INDEXES carry no stable meaning, so the secret
+      // content of the two arrays is settled as a multiset instead. A
+      // local secret element the candidate no longer holds identically
+      // was overwritten or dropped by the array replacement (the
+      // amendment-45 hole MRG-06 exists for), and a candidate secret
+      // element the local document does not hold is a fresh insertion;
+      // either is a write. Order alone is not one.
+      for (final (list, other) in [(localList, mergedList), (mergedList, localList)]) {
+        for (var index = 0; index < list.length; index++) {
+          final element = list[index];
+          final at = '$pointer/$index';
+          if (!_localHoldsSecret(at, element, governingNode)) continue;
+          if (other.any((candidate) => sameTreeValue(candidate, element))) continue;
+          return _outermostSecretWithin(at, element, governingNode) ?? at;
+        }
+      }
+      return null;
+    }
+    // A scalar candidate (or a shape collision) under an open ancestor whose
+    // local value held secret content below it: the collision replaced that
+    // subtree, which is a change to it.
+    if (localHas && _localHoldsSecret(pointer, localValue, governingNode)) {
+      return _outermostSecretWithin(pointer, localValue, governingNode);
+    }
+    return null;
+  }
+
+  return walk(local, true, merged, '');
+}
+
+/// The outermost pointer at or below [pointer] whose governing node is
+/// declared secret within the value [value], or `null` when it holds no
+/// secret value.
+///
+/// Only used to NAME the position an open array element or a shape collision
+/// changed; the caller has already decided a secret is written there.
+String? _outermostSecretWithin(String pointer, Object? value, _SecretGovernance governingNode) {
+  if (isMissing(value)) return null;
+  if (governingNode(pointer)?.secret ?? false) return pointer;
+  if (isObjectValue(value)) {
+    final map = (value! as Map<Object?, Object?>).cast<Object?, Object?>();
+    for (final entry in map.entries) {
+      final hit = _outermostSecretWithin(
+        '$pointer/${escapeToken(entry.key! as String)}',
+        entry.value,
+        governingNode,
+      );
+      if (hit != null) return hit;
+    }
+    return null;
+  }
+  if (isArrayValue(value)) {
+    final items = value! as List<Object?>;
+    for (var index = 0; index < items.length; index++) {
+      final hit = _outermostSecretWithin('$pointer/$index', items[index], governingNode);
+      if (hit != null) return hit;
+    }
+  }
+  return null;
+}

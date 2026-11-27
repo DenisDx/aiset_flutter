@@ -1,0 +1,158 @@
+{
+  "schema": "1",
+  "area": "pipeline_views",
+  "id": "tree_caps_ro_absent",
+  "description": "The capability map of an absent read_only declared child: the baseline tree and the current Dart map both report edit:false, so the baseline value is asserted (A50's capability-vs-write gap is not yet corrected in getTree).",
+  "classes": [
+    "tree",
+    "source",
+    "read-only",
+    "capability",
+    "tree"
+  ],
+  "input": "{ }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    ro: { type: \"string\", read_only: true } } } }\n",
+  "config": "{ }\n",
+  "query": {
+    "op": "tree",
+    "pointer": "",
+    "view": "source",
+    "pins": [
+      {
+        "path": "/ro",
+        "member": "edit"
+      }
+    ]
+  },
+  "layers": {
+    "overrides": {},
+    "environ": {},
+    "dotenv": {}
+  },
+  "principal": "demo",
+  "expected": {
+    "document": "cfg",
+    "invalidOnDisk": false,
+    "loadedFrom": "file",
+    "node": {
+      "access_denied": false,
+      "apply": "restart",
+      "capabilities": {
+        "add": false,
+        "add_child": true,
+        "edit": true,
+        "remove": false,
+        "remove_child": false,
+        "reorder": false
+      },
+      "children": [
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": false,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": false,
+          "field": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": true,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/ro",
+          "type": "string",
+          "value_text": null
+        }
+      ],
+      "exists": true,
+      "field": {
+        "apply": "restart",
+        "children": {
+          "ro": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": true,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          }
+        },
+        "nullable": false,
+        "read_only": false,
+        "required": false,
+        "secret": false,
+        "type": "object"
+      },
+      "items": [],
+      "kind": "object",
+      "origin": {
+        "kind": "file"
+      },
+      "path": "",
+      "type": "object",
+      "value_text": "{ }"
+    },
+    "nodeFound": true,
+    "ok": true,
+    "query": {
+      "op": "tree",
+      "pins": [
+        {
+          "member": "edit",
+          "path": "/ro"
+        }
+      ],
+      "pointer": "",
+      "view": "source"
+    },
+    "rows": [
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "childPaths": [
+          "/ro"
+        ],
+        "exists": true,
+        "kind": "object",
+        "path": "",
+        "type": "object"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "capabilities": {
+          "edit": false
+        },
+        "exists": false,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": true,
+          "required": false,
+          "secret": false,
+          "type": "string"
+        },
+        "kind": "leaf",
+        "path": "/ro",
+        "type": "string",
+        "viewText": null
+      }
+    ],
+    "treePath": "",
+    "unchanged": true,
+    "view": "source"
+  }
+}

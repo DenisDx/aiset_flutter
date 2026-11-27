@@ -1014,6 +1014,506 @@ List<CorpusCase> _viewCases() => [
     ];
 
 
+// -- 5b. the getTree subtree snapshots (slice 4e V3a, design A4) --------------
+
+/// The tree cases live in this area (`pipeline_views`)
+/// rather than a new top-level `tree` area: a tree snapshot IS "the view =
+/// the whole subtree for an editor", the same conceptual area as the
+/// stored/effective/get views above, and two of those cases already pin the
+/// secret rule on a sibling surface (design A4). They carry
+/// `query.op: "tree"`.
+///
+/// The driver stores the executed baseline subtree (`node`, every
+/// content-addressed token nulled — the design's determinism rule) beside the
+/// PROJECTED contract members (`rows`): per position `path`, `exists`,
+/// `accessDenied`, `kind`, `type`, `apply`, a value row's `viewText` and FLAT
+/// `field`, a container's ordered `childPaths`/`itemPaths`, and the capability
+/// members a case pins. `compat_corpus_test.dart` rebuilds the projection
+/// from `AisetService.getTree` and compares it member by member.
+///
+/// The projection is exactly the members the two surfaces MEASURABLY agree on.
+/// The documented `getTree` V1 boundaries (`get_tree.dart`) give a different
+/// shape to provenance/origin, `format`, `template`, `additional_child`,
+/// `default_applied` and a container's whole-subtree source slice, and Dart's
+/// per-row `field` is FLAT where the baseline's `field` embeds the recursive
+/// descriptor subtree; those are reported to the coordinator as findings, and
+/// asserting them equal would make the parity claim false. A tree payload
+/// shares NO top-level key with the read-views `get`/`effective` replay, so
+/// these cases cannot collide with it in `pipeline_corpus_test.dart`.
+///
+/// The divergences are the three filed §4e corrections (A47 the denied
+/// fragment's leaked `field` default/description; A48 the union and
+/// fully-stored closed object's promised `add_child`; A49 the fixed-declared
+/// array's promised `remove`). `A50` (the absent `read_only` position's
+/// `edit:false`) is filed but `getTree` does not yet probe `edit` for absent
+/// positions, so that case asserts the baseline value and records A50 as a
+/// known future fix rather than as a divergence block.
+
+/// A plain, non-secret object whose third declared child is absent.
+const String _plainTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    box: { type: "object", children: {
+      middle: { type: "string" },
+      zebra:  { type: "string" },
+      alpha:  { type: "int", default: 5, description: "the tail key" } } } } } }
+''';
+
+/// A secret object carrying a leaf with a secret `default` and `description` —
+/// the exact A47 leak shape.
+const String _secretTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    creds: { type: "object", secret: true, children: {
+      pw: { type: "string", default: "SUP3R-SECRET-DEFAULT",
+              description: "the real password" } } } } } }
+''';
+
+const String _secretTreeConfig = '{ creds: { pw: "Uuc-VaL-77" } }\n';
+
+/// Two int arrays, one populated and one empty.
+const String _arrayTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    list: { type: "array", children: { type: "int" } },
+    empt: { type: "array", children: { type: "int" } } } } }
+''';
+
+/// A dynamic-keyed object governed by a closed `key_enum`.
+const String _keyEnumTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    levels: { type: "object", key_enum: ["workers", "http", "webui"],
+              additional_children: { type: "int" } } } } }
+''';
+
+/// A dynamic-keyed object governed by a `key_pattern`.
+const String _keyPatternTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    sinks: { type: "object", key_pattern: "^[a-z]+\$",
+             additional_children: { type: "int" } } } } }
+''';
+
+/// A union whose stored value matches the object alternative.
+const String _unionTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    shape: { type: "union", children_options: [
+      { type: "object", children: { mode: { type: "string" } } },
+      { type: "int" } ] } } } }
+''';
+
+/// A closed object whose only declared child is stored.
+const String _closedTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    closed: { type: "object", children: { a: { type: "int" } } } } } }
+''';
+
+/// A document with a declared-absent child and a declared-required child that
+/// is absent (the `exists:false` tail is the point of the case).
+const String _absentTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    box: { type: "object", children: {
+      kept: { type: "string" },
+      tail: { type: "string" },
+      need: { type: "int", required: true } } } } } }
+''';
+
+/// The effective-view document: every declared key is stored, so the file-order
+/// child sequence agrees between the surfaces (the baseline walks the stored
+/// CST, Dart walks the resolved map).
+const String _effectiveTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    host: { type: "string" },
+    port: { type: "int", default: 80 },
+    flag: { type: "bool" },
+    nothing: { type: "string", nullable: true } } } }
+''';
+
+/// An array that is a fixed declared child of an object (the A49 row).
+/// No trailing commas: the Dart descriptor parser is stricter about
+/// them than the baseline's own reader, and one fixture must compile
+/// on both sides.
+const String _holderArrayTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    holder: { type: "object", children: {
+      list: { type: "array", children: { type: "int" } } } } } } }
+''';
+
+/// An object with one absent `read_only` declared child (the A50 row).
+const String _readOnlyAbsentTreeDescriptor = '''
+{ descriptor_version: "1.0", project: "p", config_version: "1",
+  root: { type: "object", children: {
+    ro: { type: "string", read_only: true } } } }
+''';
+
+/// One tree pin: the capability member the case asserts at [path]. A `field`
+/// pin is implicit (a leaf or denied row always carries its flat field), so
+/// only capability members need listing.
+Map<String, Object?> _treePin(String path, String member) => {'path': path, 'member': member};
+
+CorpusCase _tree(
+  String id,
+  String description,
+  List<String> classes, {
+  required String descriptor,
+  required String config,
+  String pointer = '',
+  String view = 'source',
+  String principal = 'demo',
+  List<Map<String, Object?>> pins = const [],
+  Map<String, Object?>? divergence,
+}) =>
+    CorpusCase(
+      id: id,
+      description: description,
+      classes: [...classes, 'tree'],
+      kind: 'pipeline_view',
+      input: config,
+      payload: {
+        'area': 'pipeline_views',
+        'descriptor': descriptor,
+        'config': config,
+        'query': {
+          'op': 'tree',
+          'pointer': pointer,
+          'view': view,
+          if (pins.isNotEmpty) 'pins': pins,
+        },
+        'layers': emptyLayers,
+        'principal': principal,
+      },
+      divergence: divergence,
+    );
+
+/// The flat leaf metadata both surfaces emit for the tree
+/// fixtures (the descriptor declares no default/enum/const
+/// on these keys, so the projection is these six keys).
+Map<String, Object?> _leafField(String type) => {
+      'type': type,
+      'required': false,
+      'nullable': false,
+      'secret': false,
+      'read_only': false,
+      'apply': 'restart',
+    };
+
+List<CorpusCase> _treeCases() => [
+      _tree(
+        'tree_plain_subtree',
+        'A plain, non-secret object subtree read by a permitted principal: the '
+            'stored children in FILE order then the declared-absent child, each '
+            'leaf row with its source text and flat field.',
+        const ['tree', 'source', 'accept'],
+        descriptor: _plainTreeDescriptor,
+        config: '{ box: { middle: "2", zebra: "1" } }\n',
+        pointer: '/box',
+      ),
+      _tree(
+        'tree_secret_allowed_subtree',
+        'The secret-bearing document read by a principal WITH readSecret: the '
+            'fragment is not denied, so the leaf row keeps its full descriptor '
+            'field including the declared default.',
+        const ['tree', 'source', 'secret', 'accept'],
+        descriptor: _secretTreeDescriptor,
+        config: _secretTreeConfig,
+        pointer: '/creds',
+      ),
+      _tree(
+        'tree_secret_reader_subtree',
+        'The same /creds subtree read WITHOUT readSecret: the baseline nulls '
+            'the denied rows\' value_text but still ships the secret\'s '
+            'declared default and description inside the field map (the A47 leak); '
+            'the corrected Dart fragment strips a denied row\'s field to the '
+            'structural keys {type, secret, apply}.',
+        const ['tree', 'source', 'secret', 'rejection'],
+        descriptor: _secretTreeDescriptor,
+        config: _secretTreeConfig,
+        pointer: '/creds',
+        principal: 'no_secret_read',
+        divergence: _corrected(
+          id: 'TREE-SECRET-FIELD-LEAK',
+          report: 'A47',
+          note: 'The executed baseline marks the secret fragment '
+              '`access_denied: true` yet keeps the governed node\'s '
+              '`default: "SUP3R-SECRET-DEFAULT"` and `description` inside the '
+              'denied row\'s `field` (the stored `node` evidence shows both rows). '
+              'SEC-01 and the baseline\'s own `tree.py:147-148` DENIAL intent '
+              'require a denied fragment to carry no value content; the corrected '
+              'Dart `getTree` field for a denied row is exactly '
+              '`{type, secret, apply}`.',
+          corrected: {
+            'rows': [
+              {
+                'path': '/creds',
+                'exists': true,
+                'accessDenied': true,
+                'kind': 'object',
+                'type': 'object',
+                'apply': 'restart',
+                'field': {'type': 'object', 'secret': true, 'apply': 'restart'},
+                'childPaths': ['/creds/pw'],
+              },
+              {
+                'path': '/creds/pw',
+                'exists': true,
+                'accessDenied': true,
+                'kind': 'leaf',
+                'type': 'string',
+                'apply': 'restart',
+                'viewText': null,
+                'field': {'type': 'string', 'secret': true, 'apply': 'restart'},
+              },
+            ],
+          },
+        ),
+      ),
+      _tree(
+        'tree_array_subtree',
+        'An array document: each array container lists its items in FILE order '
+            '(`items`, never `children`), an item row is `array_item`, and the '
+            'empty array carries no item paths.',
+        const ['tree', 'source', 'array', 'accept'],
+        descriptor: _arrayTreeDescriptor,
+        config: '{ list: [3, 1], empt: [] }\n',
+      ),
+      _tree(
+        'tree_dyn_enum_subtree',
+        'A dynamic-keyed object governed by key_enum: the stored keys are reported '
+            'as their own rows in file order, and the enum\'s declared-absent keys '
+            'never become rows (the executed /logging/levels shape).',
+        const ['tree', 'source', 'dynamic-key', 'key-enum', 'accept'],
+        descriptor: _keyEnumTreeDescriptor,
+        config: '{ levels: { http: 2, workers: 1 } }\n',
+        pointer: '/levels',
+      ),
+      _tree(
+        'tree_dyn_pattern_subtree',
+        'A dynamic-keyed object governed by key_pattern: the one stored dynamic key '
+            'is reported as its own row with its source text.',
+        const ['tree', 'source', 'dynamic-key', 'key-pattern', 'accept'],
+        descriptor: _keyPatternTreeDescriptor,
+        config: '{ sinks: { stderr: 7 } }\n',
+        pointer: '/sinks',
+      ),
+      _tree(
+        'tree_union_subtree',
+        'A union whose stored value matches the object alternative: the row keeps '
+            'the union TYPE and lists the matched alternative\'s declared child. '
+            '(Dart\'s documented V1 boundary renders a union as a container row, '
+            'kind `object`; reported as a finding, not asserted on the baseline\'s '
+            'own `leaf` label.)',
+        const ['tree', 'source', 'union', 'accept'],
+        descriptor: _unionTreeDescriptor,
+        config: '{ shape: { mode: "x" } }\n',
+        pointer: '/shape',
+      ),
+      _tree(
+        'tree_absent_child_subtree',
+        'A document with a declared-absent child: the stored key comes first and '
+            'the absent children (tail, then the required `need`) follow in '
+            'DECLARATION order with `exists:false` and no view text.',
+        const ['tree', 'source', 'six-states', 'accept'],
+        descriptor: _absentTreeDescriptor,
+        config: '{ box: { kept: "k" } }\n',
+        pointer: '/box',
+      ),
+      _tree(
+        'tree_effective_view_subtree',
+        'The effective view of a healthy document: every leaf reports its resolved '
+            'value rendered as text (a number\'s literal, a bool\'s true/false, an '
+            'explicit stored null as the text `null`), with every declared key '
+            'stored so the child order agrees.',
+        const ['tree', 'effective', 'accept'],
+        descriptor: _effectiveTreeDescriptor,
+        config: '{ host: "h", port: 80, flag: false, nothing: null }\n',
+        view: 'effective',
+      ),
+      _tree(
+        'tree_caps_union_add_child',
+        'The capability map of a union container whose write path refuses a new '
+            'key: the baseline promises add_child:true while applyOperations '
+            'rejects "Cannot add to union"; the corrected Dart map is derived from '
+            'the write path and answers add_child:false.',
+        const ['tree', 'source', 'union', 'capability'],
+        descriptor: _unionTreeDescriptor,
+        config: '{ shape: { mode: "x" } }\n',
+        pointer: '/shape',
+        pins: [_treePin('/shape', 'add_child')],
+        divergence: _corrected(
+          id: 'TREE-CAPS-PROMISE-MISMATCH-UNION',
+          report: 'A48',
+          note: 'The executed baseline tree reports add_child:true for a union '
+              'container (its `_capabilities` consults an alternative that has '
+              'children), yet its own `apply_operations` refuses an add under a '
+              'union with "Cannot add to union at \'/shape/other\'": two surfaces '
+              'of one library contradict (report A48). The corrected Dart '
+              '`getTree` capability is derived by probing the write path and '
+              'answers add_child:false.',
+          corrected: {
+            'rows': [
+              {
+                'path': '/shape',
+                'exists': true,
+                'accessDenied': false,
+                'kind': 'object',
+                'type': 'union',
+                'apply': 'restart',
+                'capabilities': {'add_child': false},
+                'childPaths': ['/shape/mode'],
+              },
+              {
+                'path': '/shape/mode',
+                'exists': true,
+                'accessDenied': false,
+                'kind': 'leaf',
+                'type': 'string',
+                'apply': 'restart',
+                'viewText': '"x"',
+                'field': _leafField('string'),
+              },
+            ],
+          },
+        ),
+      ),
+      _tree(
+        'tree_caps_closed_add_child',
+        'The capability map of a fully-stored closed object: the baseline promises '
+            'add_child:true while applyOperations refuses "Key \'b\' is not '
+            'permitted"; the corrected Dart map answers add_child:false.',
+        const ['tree', 'source', 'closed-object', 'capability'],
+        descriptor: _closedTreeDescriptor,
+        config: '{ closed: { a: 1 } }\n',
+        pointer: '/closed',
+        pins: [_treePin('/closed', 'add_child')],
+        divergence: _corrected(
+          id: 'TREE-CAPS-PROMISE-MISMATCH-CLOSED',
+          report: 'A48',
+          note: 'The executed baseline tree reports add_child:true for a '
+              'closed object whose declared children are all stored, yet its own '
+              '`apply_operations` refuses a new key with "Key \'b\' is not permitted '
+              'at \'/closed\'" (report A48). The corrected Dart `getTree` '
+              'capability is derived from the write path and answers '
+              'add_child:false.',
+          corrected: {
+            'rows': [
+              {
+                'path': '/closed',
+                'exists': true,
+                'accessDenied': false,
+                'kind': 'object',
+                'type': 'object',
+                'apply': 'restart',
+                'capabilities': {'add_child': false},
+                'childPaths': ['/closed/a'],
+              },
+              {
+                'path': '/closed/a',
+                'exists': true,
+                'accessDenied': false,
+                'kind': 'leaf',
+                'type': 'int',
+                'apply': 'restart',
+                'viewText': '1',
+                'field': _leafField('int'),
+              },
+            ],
+          },
+        ),
+      ),
+      _tree(
+        'tree_caps_array_remove',
+        'The capability map of an array that is a fixed declared child of an '
+            'object: the baseline reports remove:true on the container while '
+            'applyOperations refuses "Path \'/holder/list\' is a fixed declared '
+            'child"; the corrected Dart map answers remove:false.',
+        const ['tree', 'source', 'array', 'capability'],
+        descriptor: _holderArrayTreeDescriptor,
+        config: '{ holder: { list: [3, 1] } }\n',
+        pointer: '/holder',
+        pins: [_treePin('/holder/list', 'remove')],
+        divergence: _corrected(
+          id: 'TREE-CAPS-ARRAY-REMOVE-PROMISE',
+          report: 'A49',
+          note: 'The executed baseline tree computes an array container\'s `remove` '
+              'with the array-ITEM rule, so it answers remove:true for '
+              '`/holder/list` — yet that node is a fixed declared child of a closed '
+              'object, and the baseline\'s own `apply_operations` refuses its removal '
+              'with "Path \'/holder/list\' is a fixed declared child" (report A49). '
+              'The corrected Dart `getTree` answers the write path and reports '
+              'remove:false.',
+          corrected: {
+            'rows': [
+              {
+                'path': '/holder',
+                'exists': true,
+                'accessDenied': false,
+                'kind': 'object',
+                'type': 'object',
+                'apply': 'restart',
+                'childPaths': ['/holder/list'],
+              },
+              {
+                'path': '/holder/list',
+                'exists': true,
+                'accessDenied': false,
+                'kind': 'array',
+                'type': 'array',
+                'apply': 'restart',
+                'capabilities': {'remove': false},
+                'itemPaths': ['/holder/list/0', '/holder/list/1'],
+              },
+              {
+                'path': '/holder/list/0',
+                'exists': true,
+                'accessDenied': false,
+                'kind': 'array_item',
+                'type': 'int',
+                'apply': 'restart',
+                'viewText': '3',
+                'field': _leafField('int'),
+              },
+              {
+                'path': '/holder/list/1',
+                'exists': true,
+                'accessDenied': false,
+                'kind': 'array_item',
+                'type': 'int',
+                'apply': 'restart',
+                'viewText': '1',
+                'field': _leafField('int'),
+              },
+            ],
+          },
+        ),
+      ),
+      // A50 (report A50 in `local_aiset_python_notes.md`): the baseline
+      // reports edit:false for an ABSENT read_only declared child while its own
+      // write path would accept initializing that slot. Dart's getTree
+      // does NOT yet probe `edit` for absent positions, so it mirrors the
+      // baseline value and this case asserts the BASELINE answer for tier-1
+      // parity. When `edit` is routed through the write-path probe the row
+      // becomes a `report: "A50"` divergence; recorded as a known future
+      // fix, never as a silent divergence.
+      _tree(
+        'tree_caps_ro_absent',
+        'The capability map of an absent read_only declared child: the baseline '
+            'tree and the current Dart map both report edit:false, so the baseline '
+            'value is asserted (A50\'s capability-vs-write gap is not yet corrected '
+            'in getTree).',
+        const ['tree', 'source', 'read-only', 'capability'],
+        descriptor: _readOnlyAbsentTreeDescriptor,
+        config: '{ }\n',
+        pins: [_treePin('/ro', 'edit')],
+      ),
+    ];
+
+
 // -- 6. callbacks, subscriptions and their bounds -------------------------------
 
 CorpusCase _callback(
@@ -1108,5 +1608,6 @@ List<CorpusCase> pipelineCases() => [
       ..._secretPathCases(),
       ..._casCases(),
       ..._viewCases(),
+      ..._treeCases(),
       ..._callbackCases(),
     ];

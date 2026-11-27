@@ -1,0 +1,334 @@
+{
+  "schema": "1",
+  "area": "pipeline_views",
+  "id": "tree_caps_array_remove",
+  "description": "The capability map of an array that is a fixed declared child of an object: the baseline reports remove:true on the container while applyOperations refuses \"Path '/holder/list' is a fixed declared child\"; the corrected Dart map answers remove:false.",
+  "classes": [
+    "tree",
+    "source",
+    "array",
+    "capability",
+    "tree"
+  ],
+  "input": "{ holder: { list: [3, 1] } }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    holder: { type: \"object\", children: {\n      list: { type: \"array\", children: { type: \"int\" } } } } } } }\n",
+  "config": "{ holder: { list: [3, 1] } }\n",
+  "query": {
+    "op": "tree",
+    "pointer": "/holder",
+    "view": "source",
+    "pins": [
+      {
+        "path": "/holder/list",
+        "member": "remove"
+      }
+    ]
+  },
+  "layers": {
+    "overrides": {},
+    "environ": {},
+    "dotenv": {}
+  },
+  "principal": "demo",
+  "divergence": {
+    "id": "TREE-CAPS-ARRAY-REMOVE-PROMISE",
+    "report": "A49",
+    "note": "The executed baseline tree computes an array container's `remove` with the array-ITEM rule, so it answers remove:true for `/holder/list` — yet that node is a fixed declared child of a closed object, and the baseline's own `apply_operations` refuses its removal with \"Path '/holder/list' is a fixed declared child\" (report A49). The corrected Dart `getTree` answers the write path and reports remove:false."
+  },
+  "expected": {
+    "rows": [
+      {
+        "path": "/holder",
+        "exists": true,
+        "accessDenied": false,
+        "kind": "object",
+        "type": "object",
+        "apply": "restart",
+        "childPaths": [
+          "/holder/list"
+        ]
+      },
+      {
+        "path": "/holder/list",
+        "exists": true,
+        "accessDenied": false,
+        "kind": "array",
+        "type": "array",
+        "apply": "restart",
+        "capabilities": {
+          "remove": false
+        },
+        "itemPaths": [
+          "/holder/list/0",
+          "/holder/list/1"
+        ]
+      },
+      {
+        "path": "/holder/list/0",
+        "exists": true,
+        "accessDenied": false,
+        "kind": "array_item",
+        "type": "int",
+        "apply": "restart",
+        "viewText": "3",
+        "field": {
+          "type": "int",
+          "required": false,
+          "nullable": false,
+          "secret": false,
+          "read_only": false,
+          "apply": "restart"
+        }
+      },
+      {
+        "path": "/holder/list/1",
+        "exists": true,
+        "accessDenied": false,
+        "kind": "array_item",
+        "type": "int",
+        "apply": "restart",
+        "viewText": "1",
+        "field": {
+          "type": "int",
+          "required": false,
+          "nullable": false,
+          "secret": false,
+          "read_only": false,
+          "apply": "restart"
+        }
+      }
+    ],
+    "expectation": "corrected"
+  },
+  "baselineEvidence": {
+    "document": "cfg",
+    "invalidOnDisk": false,
+    "loadedFrom": "file",
+    "node": {
+      "access_denied": false,
+      "apply": "restart",
+      "capabilities": {
+        "add": false,
+        "add_child": true,
+        "edit": true,
+        "remove": false,
+        "remove_child": false,
+        "reorder": false
+      },
+      "children": [
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": true,
+            "add_child": false,
+            "edit": true,
+            "remove": true,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "children": {
+              "apply": "restart",
+              "nullable": false,
+              "read_only": false,
+              "required": false,
+              "secret": false,
+              "type": "int"
+            },
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "array"
+          },
+          "items": [
+            {
+              "access_denied": false,
+              "apply": "restart",
+              "capabilities": {
+                "add": false,
+                "add_child": false,
+                "edit": true,
+                "remove": true,
+                "remove_child": false,
+                "reorder": true
+              },
+              "children": [],
+              "exists": true,
+              "field": {
+                "apply": "restart",
+                "nullable": false,
+                "read_only": false,
+                "required": false,
+                "secret": false,
+                "type": "int"
+              },
+              "items": [],
+              "kind": "array_item",
+              "origin": {
+                "kind": "file"
+              },
+              "path": "/holder/list/0",
+              "type": "int",
+              "value_text": "3"
+            },
+            {
+              "access_denied": false,
+              "apply": "restart",
+              "capabilities": {
+                "add": false,
+                "add_child": false,
+                "edit": true,
+                "remove": true,
+                "remove_child": false,
+                "reorder": true
+              },
+              "children": [],
+              "exists": true,
+              "field": {
+                "apply": "restart",
+                "nullable": false,
+                "read_only": false,
+                "required": false,
+                "secret": false,
+                "type": "int"
+              },
+              "items": [],
+              "kind": "array_item",
+              "origin": {
+                "kind": "file"
+              },
+              "path": "/holder/list/1",
+              "type": "int",
+              "value_text": "1"
+            }
+          ],
+          "kind": "array",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/holder/list",
+          "type": "array",
+          "value_text": "[3, 1]"
+        }
+      ],
+      "exists": true,
+      "field": {
+        "apply": "restart",
+        "children": {
+          "list": {
+            "apply": "restart",
+            "children": {
+              "apply": "restart",
+              "nullable": false,
+              "read_only": false,
+              "required": false,
+              "secret": false,
+              "type": "int"
+            },
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "array"
+          }
+        },
+        "nullable": false,
+        "read_only": false,
+        "required": false,
+        "secret": false,
+        "type": "object"
+      },
+      "items": [],
+      "kind": "object",
+      "origin": {
+        "kind": "file"
+      },
+      "path": "/holder",
+      "type": "object",
+      "value_text": "{ list: [3, 1] }"
+    },
+    "nodeFound": true,
+    "ok": true,
+    "query": {
+      "op": "tree",
+      "pins": [
+        {
+          "member": "remove",
+          "path": "/holder/list"
+        }
+      ],
+      "pointer": "/holder",
+      "view": "source"
+    },
+    "rows": [
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "childPaths": [
+          "/holder/list"
+        ],
+        "exists": true,
+        "kind": "object",
+        "path": "/holder",
+        "type": "object"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "capabilities": {
+          "remove": true
+        },
+        "exists": true,
+        "itemPaths": [
+          "/holder/list/0",
+          "/holder/list/1"
+        ],
+        "kind": "array",
+        "path": "/holder/list",
+        "type": "array"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "int"
+        },
+        "kind": "array_item",
+        "path": "/holder/list/0",
+        "type": "int",
+        "viewText": "3"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "int"
+        },
+        "kind": "array_item",
+        "path": "/holder/list/1",
+        "type": "int",
+        "viewText": "1"
+      }
+    ],
+    "treePath": "/holder",
+    "unchanged": true,
+    "view": "source"
+  }
+}

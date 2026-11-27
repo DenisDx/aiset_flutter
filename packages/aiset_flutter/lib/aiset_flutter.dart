@@ -56,6 +56,14 @@
 ///    embedded OR bare, and [AisetSettingsApp] — the
 ///    opt-in standalone shell (the ONE MaterialApp in the
 ///    package, for examples and simple apps).
+///  * The stage-4 host seams are public contract types:
+///    [AisetExportSink]/[AisetExportRequest]/[AisetSinkOutcome]
+///    (§D2, wired through `AisetEditor.exportSink`) and
+///    [AisetImportSourceReader]/[AisetImportSourceResult]
+///    (§D1, wired through `AisetEditor.importReader`). A host
+///    implements the reader/sink and passes it
+///    to the editor; the panel widgets themselves stay internal —
+///    the editor mounts them (§D0: no seam, no command).
 ///
 /// ### Localization (stage-3 slice 3e-i)
 ///
@@ -119,3 +127,14 @@ export 'src/shells/aiset_settings_page.dart';
 export 'src/theme/aiset_style_tokens.dart';
 export 'src/theme/aiset_theme.dart';
 export 'src/widgets/aiset_editor.dart';
+// The stage-4 host seams (4e-ui §D1/§D2). The
+// EDITOR is already exported and its `exportSink`/`importReader`
+// parameters NAME these types, so a host that wires a real
+// reader or sink must be able to say them without importing
+// an implementation path (SPEC.md 24a: examples are "glue over the
+// public API"). Only the seam CONTRACT types are published,
+// not the panel widgets — the editor owns when those mount.
+export 'src/widgets/export_panel.dart'
+    show AisetExportSink, AisetExportRequest, AisetSinkOutcome;
+export 'src/widgets/import_panel.dart'
+    show AisetImportSourceReader, AisetImportSourceResult;

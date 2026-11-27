@@ -62,7 +62,7 @@
 /// not a silent one).
 library;
 
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 import 'dart:convert' show jsonDecode, jsonEncode;
 
 import 'package:aiset_core/aiset_core.dart';
@@ -73,6 +73,9 @@ import '../../l10n/app_localizations.dart';
 import '../controller/controller.dart';
 import '../theme/aiset_theme.dart';
 import 'aiset_host_basics.dart';
+import 'export_panel.dart';
+import 'import_panel.dart';
+import 'lkg_panel.dart';
 import 'theme_resolve.dart';
 
 part 'bindings.dart';
@@ -80,6 +83,7 @@ part 'editor_rows.dart';
 part 'editor_toolbar.dart';
 part 'editor_status.dart';
 part 'editor_search.dart';
+part 'editor_panel.dart';
 
 /// The default editor: the mandatory-usable tree of the document
 /// with the minimal editable scalar path.
@@ -160,6 +164,8 @@ class AisetEditor extends StatefulWidget {
     super.key,
     required this.controller,
     this.rowDecorator,
+    this.exportSink,
+    this.importReader,
   });
 
   /// The headless controller this presentation reads and commands
@@ -171,6 +177,29 @@ class AisetEditor extends StatefulWidget {
   /// 17's sense) without copying the row implementation. Null renders
   /// the default content unchanged.
   final Widget Function(BuildContext context, String path, Widget defaultContent)? rowDecorator;
+
+  /// The host-injected export destination seam (slice
+  /// UI-3, `proposal_stage4_service_operations.md` §D0/§D2, `SPEC.md`
+  /// amendment 12). When non-null the `operations-export` overflow entry
+  /// becomes enabled and the Export panel can write through
+  /// it. When null (the default for every host that has not
+  /// wired the seam yet) the entry renders disabled with the
+  /// `hintExportDisabled` ARB hint, per §D0's rule: a missing seam
+  /// means a disabled command, never a fake. The library never
+  /// opens a file or a browser download by itself; only this seam
+  /// callback does.
+  final AisetExportSink? exportSink;
+
+  /// The host-injected import source seam (slice UI-4a,
+  /// `proposal_stage4_service_operations.md` §D0/§D1, `SPEC.md`
+  /// amendment 12). When non-null the `operations-import` overflow entry
+  /// becomes enabled and the Import panel can read its source through
+  /// it. When null (the default for every host that has not wired the
+  /// seam yet) the entry renders disabled with the `hintImportDisabled`
+  /// ARB hint, per §D0's rule: a missing seam means a disabled
+  /// command, never a fake. The library never opens a file or a browser
+  /// picker by itself; only this seam callback does.
+  final AisetImportSourceReader? importReader;
 
   @override
   State<AisetEditor> createState() => _AisetEditorState();
@@ -196,6 +225,141 @@ class _AisetEditorState extends State<AisetEditor> {
 
   /// Whether the diagnostics panel is expanded (slice 3d).
   bool _diagnosticsExpanded = true;
+
+  /// Whether the read-only raw source panel is expanded (slice 4d,
+  /// `SPEC.md` amendment 14). The source/descriptor texts are held
+  /// ONLY while the panel is open: closing drops both buffers, so no
+  /// secret-bearing source bytes linger in widget state after the user
+  /// hides the view.
+  bool _sourceExpanded = false;
+
+  /// Whether a source/descriptor load is in flight (slice 4d).
+  bool _sourceLoading = false;
+
+  /// The loaded raw source text (slice 4d), or `null` for "no view":
+  /// withheld by SEC-01, ungated by `readSource`, or a read
+  /// failure. NEVER a partial or re-encoded copy.
+  String? _sourceText;
+
+  /// The loaded descriptor source text (slice 4d), or `null` when the
+  /// principal lacks `descriptorRaw` or the read failed.
+  String? _descriptorText;
+
+  /// Whether the descriptor sub-section body is expanded (slice 4d).
+  bool _descriptorExpanded = true;
+
+  /// The generation counter of the source fetches (slice 4d): closing
+  /// the panel, re-opening it, and a controller swap bump it, so an
+  /// in-flight fetch from a superseded request can never write
+  /// its buffers into a newer view.
+  int _sourceRequestId = 0;
+
+  /// Whether the `toolbar-operations` overflow list is expanded (slice
+  /// UI-1, `SPEC.md` amendment 14, §D0). The state lives HERE — not
+  /// in the toolbar widget — so the same lifecycle hooks that
+  /// reset the rest of the view (a reload, a controller swap, and a
+  /// tap on the tree body) close it. All four of its commands are
+  /// present-but-disabled in UI-1: with no host seam and no panel
+  /// body wired, §D0's rule is a disabled command, never a fake.
+  bool _operationsExpanded = false;
+
+  /// Whether the inline Export panel is expanded (slice UI-3,
+  /// `SPEC.md` amendment 12, §D2). The exported copy and every
+  /// outcome live ONLY in the panel's own `State`; removing
+  /// the widget on close disposes them, so no document-derived copy
+  /// outlives the panel (§D0's close rule, met structurally here).
+  /// A non-null [AisetEditor.exportSink] is what makes the
+  /// `operations-export` entry able to open it; with no seam the entry
+  /// stays disabled.
+  bool _exportExpanded = false;
+
+  /// Whether the inline Import panel is expanded (slice UI-4a,
+  /// `SPEC.md` amendment 12, §D1). The picked source, the dry-run
+  /// preview and the commit answer live ONLY in the panel's own
+  /// `State`; removing the widget on close disposes them, so no
+  /// document-derived copy outlives the panel (§D0's close rule, met
+  /// structurally here). A non-null [AisetEditor.importReader] is what makes
+  /// the `operations-import` entry able to open it; with no seam the
+  /// entry stays disabled.
+  bool _importExpanded = false;
+
+  /// Whether the inline Last-known-good panel is expanded (slice UI-5,
+  /// `SPEC.md` amendments 11/14, §D4). The query result and its authorized
+  /// copy live ONLY in the panel's own `State`; removing the widget on close
+  /// disposes them, so no recovered copy outlives the panel (§D0's close
+  /// rule, met structurally here). Unlike Import/Export this command has NO
+  /// host seam — §D4 makes it always available and run on demand — so
+  /// nothing gates the entry.
+  bool _lkgExpanded = false;
+
+  /// The recovered copy handed to the Import review by the LKG panel's
+  /// "Use the recovered copy as Import source" command (§D4). It is held HERE,
+  /// in the editor, because it must survive the LKG panel's own close (the
+  /// hand-off opens the Import panel) and it must not outlive
+  /// THAT panel: [_closeImport] and both lifecycle resets drop
+  /// it with `_importExpanded` (§D0's buffer rule).
+  ///
+  /// While it is non-null it is the import SOURCE and it WINS over the host's
+  /// [AisetEditor.importReader] seam — the point of §D4's escape hatch is that
+  /// a host without a picker can still feed a recovered copy through the full
+  /// §D1 review. It is held for as long as the panel it feeds is open
+  /// (`ImportPanel` reads its source synchronously during build, so the
+  /// reader cannot clear it there), and [_closeImport] plus both
+  /// lifecycle resets drop it — never outliving the panel, per §D0.
+  AisetImportSourceResult? _lkgImportSource;
+
+  /// Whether the inline Doctor panel is expanded (slice UI-2a,
+  /// `SPEC.md` amendment 14, §D3). Like the 4d raw view, the
+  /// diagnosis report is document-derived and is held ONLY
+  /// while the panel is open: closing drops both buffers (§D0's
+  /// generation-guard rule).
+  bool _doctorExpanded = false;
+
+  /// Whether a report-only diagnosis is in flight (slice UI-2a).
+  bool _doctorLoading = false;
+
+  /// The loaded report-only diagnosis (slice UI-2a), or `null`
+  /// while it has not arrived. Never a re-interpretation of it: the
+  /// panel renders the core's own pointers, rules, messages and
+  /// reasons verbatim.
+  AisetDoctorReport? _doctorReport;
+
+  /// Why the diagnosis could not run (slice UI-2a): the
+  /// `AisetFailure` the service THREW for this call — an unregistered
+  /// document, or `FORBIDDEN` for a principal without
+  /// `settings_read_effective` (§D3: a thrown refusal is rendered, never
+  /// allowed to escape the widget). `null` when the report arrived.
+  AisetFailure? _doctorFailure;
+
+  /// The generation counter of the doctor fetches (slice UI-2a), the
+  /// exact `_sourceRequestId` pattern: closing the panel, re-opening
+  /// it, a controller swap and a revision change all bump
+  /// it, so an in-flight diagnosis of a superseded state can never
+  /// write its report into a newer view.
+  int _doctorRequestId = 0;
+
+  /// The repair classes the user selected (slice UI-2b, §D3's "fix
+  /// selection"). Immutable and ALL OFF by default: no class is applied
+  /// without a user command (amendment 13), and the report-only diagnosis
+  /// never sends a `fix` argument at all.
+  Set<AisetDoctorFixClass> _doctorSelected = const <AisetDoctorFixClass>{};
+
+  /// Whether a repair apply is in flight (slice UI-2b). Mirrors the
+  /// toolbar's `_busy` posture: the flag guards a double tap and is
+  /// what disables every repair control while the batch runs.
+  bool _doctorApplying = false;
+
+  /// The revision token a successful apply produced (slice UI-2b),
+  /// or `null`. It survives the §D0 revision-change buffer drop on
+  /// purpose: the reload it triggers re-diagnoses the document, and the
+  /// user still needs to see WHAT happened.
+  String? _doctorOutcomeOk;
+
+  /// The stable code of a refused APPLY (slice UI-2b) — e.g. the
+  /// `REVISION_CONFLICT` the service THROWS when the store moved since the
+  /// diagnosis. Deliberately separate from [_doctorFailure], which is
+  /// UI-2a's refusal of the DIAGNOSIS itself.
+  String? _doctorOutcomeErr;
 
   /// The query buffer of the search field (slice 3d). Owned by the
   /// STATE — not the panel widget — so a controller
@@ -278,6 +442,38 @@ class _AisetEditorState extends State<AisetEditor> {
       _revealed.clear();
       _revealMessage = null;
       _lastApply = null;
+      // Slice UI-1: the overflow is per-document presentation state;
+      // a swap closes it with everything else.
+      _operationsExpanded = false;
+      // Slice 4d: the raw view is per-document state;
+      // a swap supersedes any in-flight fetch and drops the buffers.
+      _sourceRequestId++;
+      _sourceExpanded = false;
+      _sourceLoading = false;
+      _sourceText = null;
+      _descriptorText = null;
+      // Slice UI-2a: same rule for the diagnosis report.
+      _doctorRequestId++;
+      _doctorExpanded = false;
+      _doctorLoading = false;
+      _doctorReport = null;
+      _doctorFailure = null;
+      // Slice UI-2b: the repair half is per-document state too.
+      _doctorSelected = const <AisetDoctorFixClass>{};
+      _doctorApplying = false;
+      _doctorOutcomeOk = null;
+      _doctorOutcomeErr = null;
+      // Slice UI-3: the Export panel is per-document view state; a
+      // swap closes it (its own `State.dispose()` drops the copy).
+      _exportExpanded = false;
+      // Slice UI-4a: the Import panel is per-document view state too; a
+      // swap closes it (its own `State.dispose()` drops source + preview).
+      _importExpanded = false;
+      // Slice UI-5: the LKG panel is per-document view state too, and the
+      // recovered copy handed to the Import review is document-derived — both
+      // go with the swap (§D0's close rule).
+      _lkgExpanded = false;
+      _lkgImportSource = null;
       _setSearchQuery('');
       if (widget.controller.snapshot == null) {
         _loadInitial();
@@ -316,6 +512,37 @@ class _AisetEditorState extends State<AisetEditor> {
       _snapshotRevisionSeen = revision;
       _revealMessage = null;
       _highlightPath = null;
+      // Slice 4d: the raw view shows what was JUST
+      // loaded — an adopted revision change drops the
+      // old buffers (and any in-flight fetch of the old
+      // state) and re-reads while the panel is open. The re-read
+      // also covers the "hidden note shown, source became
+      // visible" direction, so no `if (buffer != null)`
+      // guard decides whether the view refreshes.
+      if (_sourceExpanded || _sourceLoading) {
+        _sourceRequestId++;
+        _sourceText = null;
+        _descriptorText = null;
+        _sourceLoading = _sourceExpanded;
+        if (_sourceExpanded) {
+          final generation = _sourceRequestId;
+          unawaited(_loadSourceView(generation));
+        }
+      }
+      // Slice UI-2a: the same §D0 rule for the diagnosis — a
+      // report describes the revision it was made at, so an
+      // adopted revision change drops it and re-diagnoses behind
+      // the guard while the panel is open.
+      if (_doctorExpanded || _doctorLoading) {
+        _doctorRequestId++;
+        _doctorReport = null;
+        _doctorFailure = null;
+        _doctorLoading = _doctorExpanded;
+        if (_doctorExpanded) {
+          final generation = _doctorRequestId;
+          unawaited(_fetchDoctor(generation));
+        }
+      }
     }
     setState(() {});
   }
@@ -376,13 +603,104 @@ class _AisetEditorState extends State<AisetEditor> {
     final ownership = _invalidOwnership(snapshot);
     final bannerShowsInvalid = ownership == _InvalidOwnership.banner;
 
-    final rows = <Widget>[
-      _DraftToolbar(
-        controller: controller,
-        onApply: _apply,
-        onValidate: _validate,
-        onReload: _reload,
-      ),
+    // Slice UI-1: the toolbar is built apart from the body
+    // rows because it sits OUTSIDE the overflow's tap-outside
+    // region (the `Listener` below wraps only the body), so a tap
+    // on `More` toggles instead of closing and immediately
+    // re-opening.
+    final toolbar = _DraftToolbar(
+      controller: controller,
+      onApply: _apply,
+      onValidate: _validate,
+      onReload: _reload,
+      onSourceToggle: _toggleSource,
+      operationsExpanded: _operationsExpanded,
+      onOperationsToggle: _toggleOperations,
+      onDoctor: _openDoctor,
+      // §D0: with no host sink seam the entry stays a disabled
+      // command, never a fake one.
+      onExport: widget.exportSink == null ? null : _openExport,
+      // §D0: with no host reader seam the import entry stays a disabled
+      // command, never a fake one.
+      onImport: widget.importReader == null ? null : _openImport,
+      // §D4: the LKG command has NO host seam at all — it is a live read-only
+      // query of the backup chain, so it is wired UNCONDITIONALLY exactly like
+      // the Doctor entry. Per-principal gating is not chrome here:
+      // `loadLkg` THROWS `FORBIDDEN` for a principal without
+      // `settings_load_lkg` and the panel renders the refusal (§D0).
+      onLkg: _openLkg,
+    );
+    final bodyRows = <Widget>[
+      if (_sourceExpanded)
+        _SourcePanel(
+          loading: _sourceLoading,
+          sourceText: _sourceText,
+          descriptorText: _descriptorText,
+          descriptorExpanded: _descriptorExpanded,
+          onToggleDescriptor: () =>
+              setState(() => _descriptorExpanded = !_descriptorExpanded),
+        ),
+      // Slice UI-2a: the Doctor report is a body-slot panel
+      // stacked between the toolbar and the tree, exactly the
+      // §D0 placement, and it is the one panel the shared
+      // `AisetEditorPanel` scaffold renders (the 4d Source
+      // panel deliberately keeps its own shape, §D5).
+      if (_doctorExpanded)
+        _DoctorPanel(
+          loading: _doctorLoading,
+          report: _doctorReport,
+          failure: _doctorFailure,
+          onClose: _closeDoctor,
+          onReveal: _reveal,
+          // Slice UI-2b: the repair half of §D3.
+          selected: _doctorSelected,
+          applying: _doctorApplying,
+          outcomeOk: _doctorOutcomeOk,
+          outcomeErr: _doctorOutcomeErr,
+          canWrite: controller.canWrite,
+          onToggleClass: _toggleDoctorClass,
+          onSafeRepair: _doctorSafeRepair,
+          onApply: _doctorApply,
+          onReloadReread: _doctorReloadReread,
+          onReread: _doctorReread,
+        ),
+      // Slice UI-3: the Export panel is a body-slot panel on the
+      // shared scaffold (§D0), stacked between the toolbar and the
+      // tree exactly like Doctor. The sink is the
+      // `AisetEditor.exportSink` seam; it is non-null whenever
+      // this panel can be open (`_openExport` is reachable only
+      // through the enabled entry).
+      if (_exportExpanded && widget.exportSink != null)
+        ExportPanel(
+          controller: controller,
+          sink: widget.exportSink!,
+          onClose: _closeExport,
+        ),
+      // Slice UI-4a: the Import panel is a body-slot panel on the shared
+      // scaffold (§D0), stacked between the toolbar and the tree exactly
+      // like Export. Its source is the recovered LKG copy while
+      // [_lkgImportSource] is held (the §D4 hand-off, which WINS over the
+      // host seam), and the `AisetEditor.importReader` seam otherwise;
+      // the mount condition is what keeps the seam read below
+      // non-null.
+      if (_importExpanded && (widget.importReader != null || _lkgImportSource != null))
+        ImportPanel(
+          controller: controller,
+          reader: _lkgImportSource == null
+              ? widget.importReader!
+              : _lkgImportReader(_lkgImportSource!),
+          onClose: _closeImport,
+        ),
+      // Slice UI-5: the Last-known-good panel is a body-slot panel on the
+      // shared scaffold (§D0), stacked exactly like Import. It needs NO host
+      // seam (§D4: a live read-only query, always available), so nothing
+      // conditions its mount beyond the expansion flag.
+      if (_lkgExpanded)
+        LkgPanel(
+          controller: controller,
+          onClose: _closeLkg,
+          onUseAsImport: _lkgUseAsImportSource,
+        ),
       _StatusLine(text: _statusMessage, isError: _statusIsError),
       _StatusChips(
         controller: controller,
@@ -490,7 +808,28 @@ class _AisetEditorState extends State<AisetEditor> {
             child: Column(
               key: const ValueKey<String>('aiset-editor-tree'),
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: rows,
+              children: [
+                toolbar,
+                // Slice UI-1: the tree BODY is the
+                // `toolbar-operations` tap-outside region. A
+                // translucent pointer-down capture fires for
+                // every down inside it — including one that a row's
+                // own gesture wins — and changes no hit test of its own
+                // (the toolbar and the open list are OUTSIDE
+                // this subtree, so tapping `More` toggles instead
+                // of close-then-reopen). The Column keeps its key and
+                // its stretched width: nothing about the pinned
+                // tree geometry moves.
+                Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: _onBodyPointerDown,
+                  child: Column(
+                    key: const ValueKey<String>('aiset-editor-body'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: bodyRows,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -745,7 +1084,37 @@ class _AisetEditorState extends State<AisetEditor> {
 
   Future<void> _reload() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    // Slice UI-1: a reload resets the overflow — the
+    // Reload tap itself lands on the TOOLBAR (outside the
+    // body's tap-outside region), so this is where
+    // §D0's "a reload closes it" is implemented.
+    // Slice UI-2a: the Doctor report describes the revision being
+    // reloaded, so it closes with the same rule.
+    setState(() {
+      _busy = true;
+      _operationsExpanded = false;
+      _doctorRequestId++;
+      _doctorExpanded = false;
+      _doctorLoading = false;
+      _doctorReport = null;
+      _doctorFailure = null;
+      // Slice UI-2b: the repair selection and outcome go with them.
+      _doctorSelected = const <AisetDoctorFixClass>{};
+      _doctorApplying = false;
+      _doctorOutcomeOk = null;
+      _doctorOutcomeErr = null;
+      // Slice UI-3: the Export panel closes with the same rule (its
+      // own `State.dispose()` drops the copy + outcome).
+      _exportExpanded = false;
+      // Slice UI-4a: the Import panel closes with the same rule (its own
+      // `State.dispose()` drops source + preview + commit answer).
+      _importExpanded = false;
+      // Slice UI-5: the LKG panel closes with the same rule (its own
+      // `State.dispose()` drops the query result), and a handed recovered
+      // copy closes with the Import panel it fed (§D0).
+      _lkgExpanded = false;
+      _lkgImportSource = null;
+    });
     try {
       final result = await widget.controller.reload();
       final chrome = chromeOf(context);
@@ -766,9 +1135,401 @@ class _AisetEditorState extends State<AisetEditor> {
   /// the user's work); the conflict state and the banner clear.
   Future<void> _adoptConflict() => _reload();
 
+  // -- the operations overflow (slice UI-1, `SPEC.md`
+  //    amendment 14, §D0) ---------------------------------------------
+
+  /// Toggles the `toolbar-operations` inline command list.
+  /// Opening is pure presentation — every entry is disabled
+  /// until its seam is wired — so there is no fetch
+  /// and no busy guard here, only the one open/closed bit
+  /// this control owns.
+  void _toggleOperations() {
+    setState(() => _operationsExpanded = !_operationsExpanded);
+  }
+
+  /// Closes the overflow on a pointer-down inside the editor
+  /// body slot: §D0's tap-outside rule, implemented with a
+  /// `Listener(behavior: translucent)` over the body columns only
+  /// (`build`). The toolbar sits OUTSIDE that subtree, so the
+  /// `More` tap toggles and never races this handler;
+  /// a tap anywhere on the tree, a panel, or the status
+  /// line reaches it.
+  void _onBodyPointerDown(PointerDownEvent event) {
+    if (!_operationsExpanded) return;
+    setState(() => _operationsExpanded = false);
+  }
+
   void _setStatus(String text, {required bool isError}) {
     _statusMessage = text;
     _statusIsError = isError;
+  }
+
+  // -- the Doctor panel (slice UI-2a, `SPEC.md` amendment 14, §D3) --------------
+
+  /// Toggles the read-only Doctor diagnosis panel. Opening starts the
+  /// REPORT-ONLY diagnosis ([_fetchDoctor] with the core's default
+  /// [AisetDoctorFixRequest.none]: zero writes, the source stays
+  /// byte-identical); closing drops the report and the refusal
+  /// buffers exactly like the 4d raw view (the §D0 close rule — a
+  /// document-derived report never outlives its panel).
+  void _openDoctor() {
+    if (_doctorExpanded) {
+      _closeDoctor();
+      return;
+    }
+    final generation = ++_doctorRequestId;
+    setState(() {
+      _doctorExpanded = true;
+      _doctorLoading = true;
+      _doctorReport = null;
+      _doctorFailure = null;
+      // Slice UI-2b: a fresh OPEN starts the repair half clean.
+      _doctorSelected = const <AisetDoctorFixClass>{};
+      _doctorApplying = false;
+      _doctorOutcomeOk = null;
+      _doctorOutcomeErr = null;
+    });
+    unawaited(_fetchDoctor(generation));
+  }
+
+  /// Closes the Doctor panel and supersedes any in-flight
+  /// diagnosis: the generation bump is what makes [_fetchDoctor]'s
+  /// guard drop a reply that raced the close.
+  void _closeDoctor() {
+    _doctorRequestId++;
+    setState(() {
+      _doctorExpanded = false;
+      _doctorLoading = false;
+      _doctorReport = null;
+      _doctorFailure = null;
+      // Slice UI-2b: the repair selection and outcome lines are
+      // per-document view state too — they close with the panel.
+      _doctorSelected = const <AisetDoctorFixClass>{};
+      _doctorApplying = false;
+      _doctorOutcomeOk = null;
+      _doctorOutcomeErr = null;
+    });
+  }
+
+  /// Opens/closes the inline Export panel (slice UI-3, §D2). The
+  /// panel owns its own async state (`ExportPanel`'s
+  /// `State`); removing it from the tree on close disposes it, so
+  /// the §D0 close/drop rule is met structurally. Opening
+  /// is reachable only when the owner passed an `exportSink`.
+  void _openExport() {
+    setState(() => _exportExpanded = !_exportExpanded);
+  }
+
+  /// Closes the Export panel.
+  void _closeExport() {
+    setState(() => _exportExpanded = false);
+  }
+
+  /// Opens/closes the inline Import panel (slice UI-4a, §D1). The
+  /// panel owns its own async state (`ImportPanel`'s `State`);
+  /// removing it from the tree on close disposes it, so the §D0
+  /// close/drop rule is met structurally. With no host reader seam the entry
+  /// is disabled and `_openImport` is unreachable, EXCEPT for the §D4
+  /// LKG hand-off, which opens this panel through
+  /// [_lkgUseAsImportSource] instead. The toggle-CLOSE route goes
+  /// through [_closeImport] so the handed recovered copy is dropped by
+  /// every way of closing the panel (§D0).
+  void _openImport() {
+    if (_importExpanded) {
+      _closeImport();
+      return;
+    }
+    setState(() => _importExpanded = true);
+  }
+
+  /// Closes the Import panel (the scaffold's Close affordance and the
+  /// panel's own IO-06 cancel both route here). The recovered copy handed over
+  /// by the §D4 LKG affordance goes with it: document-derived text never
+  /// outlives the panel (§D0), and the next open is back on the host seam.
+  void _closeImport() {
+    setState(() {
+      _importExpanded = false;
+      _lkgImportSource = null;
+    });
+  }
+
+  /// Opens/closes the inline Last-known-good panel (slice UI-5, §D4). The
+  /// panel owns its own async state (`LkgPanel`'s `State`); removing it from
+  /// the tree on close disposes it, so the §D0 close/drop rule is met
+  /// structurally. Opening needs NO host seam: §D4 makes the command
+  /// always available and run on demand, and a principal without
+  /// `settings_load_lkg` gets the `FORBIDDEN` throw the panel renders.
+  void _openLkg() {
+    setState(() => _lkgExpanded = !_lkgExpanded);
+  }
+
+  /// Closes the LKG panel (the scaffold's Close affordance and the §D4
+  /// hand-off both route here).
+  void _closeLkg() {
+    setState(() => _lkgExpanded = false);
+  }
+
+  /// §D4's ONE acted affordance: the recovered copy becomes the Import
+  /// review's SOURCE and the LKG panel closes. This is deliberately NOT a
+  /// restore — the text goes through the whole §D1 flow (the merge flags, the
+  /// dry-run review, the diff, the explicit commit, the core's CAS), exactly
+  /// like a host-picked file, so a recovered copy cannot bypass amendment 12's
+  /// confirmation ladder by being dressed as a button.
+  ///
+  /// It is ONE `setState`: closing LKG and opening Import is a single
+  /// transition, so no frame shows neither panel. The buffer itself is NOT
+  /// dropped here — see [_lkgImportReader] for why, and
+  /// [_closeImport] for where it goes.
+  void _lkgUseAsImportSource(AisetImportSourceResult source) {
+    setState(() {
+      _lkgExpanded = false;
+      _lkgImportSource = source;
+      _importExpanded = true;
+    });
+  }
+
+  /// The synthetic one-shot [AisetImportSourceReader] that serves the
+  /// handed-over recovered copy to the Import panel in place of the host's
+  /// seam (§D4: the OVERRIDE wins over the host seam while it is active).
+  ///
+  /// It reads nothing and opens nothing: the copy is already in hand from the
+  /// LKG read, and the library owns no I/O. The buffer stays
+  /// held for as long as the panel it fed is open, because
+  /// `ImportPanel`'s `initState` invokes the reader DURING the build of
+  /// the frame (an un-awaited call, not an async gap), so clearing it
+  /// from inside the reader would be a `setState` in build — and would also
+  /// unmount the panel for a host that wired no `importReader` seam, which is
+  /// exactly the host §D4's escape hatch exists for. [_closeImport]
+  /// and both lifecycle resets drop it instead, which is the §D0 rule
+  /// ("none may outlive the panel") met at the panel boundary.
+  AisetImportSourceReader _lkgImportReader(AisetImportSourceResult source) =>
+      () async => source;
+
+  /// Runs the report-only diagnosis THROUGH THE SERVICE (HUI-09: this
+  /// widget calls and renders the answer; it re-checks nothing
+  /// and grants nothing). The default report-only [AisetDoctorFixRequest]
+  /// is deliberate — the repair half of §D3 is slice UI-2b.
+  ///
+  /// [AisetService.doctor] THROWS its caller errors (`NOT_FOUND`, and
+  /// `FORBIDDEN` for a principal without `settings_read_effective`,
+  /// `service.dart`'s `_require`), unlike `importDocument`/
+  /// `exportDocument` which answer with a result `failure`. §D0's rule
+  /// for a throwing surface is: catch it and render its stable
+  /// code in the panel, never let it escape into the tree.
+  ///
+  /// Every fetch carries the [_doctorRequestId] [generation], so a
+  /// superseded reply (a close/re-open, a controller swap) can never
+  /// paint a report of a state other than the one the panel shows.
+  Future<void> _fetchDoctor(int generation) async {
+    final controller = widget.controller;
+    final AisetDoctorReport report;
+    try {
+      report = await controller.service.doctor(
+        controller.documentId,
+        principal: controller.principal,
+      );
+    } on AisetFailure catch (failure) {
+      if (!mounted || generation != _doctorRequestId) return;
+      setState(() {
+        _doctorFailure = failure;
+        _doctorLoading = false;
+      });
+      return;
+    }
+    if (!mounted || generation != _doctorRequestId) return;
+    setState(() {
+      _doctorReport = report;
+      _doctorLoading = false;
+    });
+  }
+
+  /// Toggles one repair class of the selection (slice UI-2b). The
+  /// selection is the panel's only write-path INPUT; applying still needs
+  /// the explicit Apply command. Any outcome line shown is about the
+  /// PREVIOUS selection, so it goes.
+  void _toggleDoctorClass(AisetDoctorFixClass clazz, bool on) {
+    setState(() {
+      _doctorSelected = on
+          ? <AisetDoctorFixClass>{..._doctorSelected, clazz}
+          : _doctorSelected.difference(<AisetDoctorFixClass>{clazz});
+      _doctorOutcomeOk = null;
+      _doctorOutcomeErr = null;
+    });
+  }
+
+  /// The "Safe repair" preset: §D3 maps the baseline's `fix: true`
+  /// (`AisetDoctorFixRequest.safe()`, i.e. `clamp` alone) onto one tap.
+  /// It only changes the SELECTION; the batch still needs Apply.
+  void _doctorSafeRepair() {
+    setState(() {
+      _doctorSelected = const <AisetDoctorFixClass>{AisetDoctorFixClass.clamp};
+      _doctorOutcomeOk = null;
+      _doctorOutcomeErr = null;
+    });
+  }
+
+  /// The panel's ONLY write path (§D3): the selected classes go to
+  /// `AisetService.doctor` with the revision pair the REPORT NAMED, and
+  /// the core delegates the batch to `applyOperations` itself. This
+  /// widget never builds operations, never calls `applyOperations`,
+  /// and re-checks nothing — `canWrite` is advisory chrome only.
+  ///
+  /// Like [_fetchDoctor], the reply is written only while its [generation]
+  /// is still current (the close/swap/reload guards).
+  Future<void> _doctorApply() async {
+    if (_doctorApplying) return;
+    final generation = _doctorRequestId;
+    final controller = widget.controller;
+    // The Apply control renders only with a report in hand, so a missing
+    // report or revision token is a programming error, not a user state.
+    final report = _doctorReport;
+    if (report == null) return;
+    final source = report.revision;
+    final descriptor = report.descriptorRevision;
+    setState(() => _doctorApplying = true);
+    final AisetDoctorReport result;
+    try {
+      result = await controller.service.doctor(
+        controller.documentId,
+        principal: controller.principal,
+        fix: AisetDoctorFixRequest.classes(_doctorSelected),
+        expected: RevisionPair(source: source, descriptor: descriptor),
+      );
+    } on AisetFailure catch (failure) {
+      // A caller-error throw of the revision-bound call: `REVISION_CONFLICT`
+      // (the store moved since the diagnosis) or `FORBIDDEN`.
+      // Nothing was written; §D0 renders the stable code.
+      if (!mounted || generation != _doctorRequestId) return;
+      setState(() {
+        _doctorOutcomeErr = failure.code;
+        _doctorApplying = false;
+      });
+      return;
+    }
+    if (!mounted || generation != _doctorRequestId) return;
+    if (result.applied) {
+      // One batch, all-or-nothing: the success line carries the new
+      // revision token, the selection is spent, and the tree, chips and
+      // open panels re-read the committed state through the reload. The
+      // reload's revision-change branch drops `_doctorReport` and
+      // re-diagnoses; `_doctorOutcomeOk` SURVIVES that drop by design.
+      setState(() {
+        _doctorOutcomeOk = result.newRevision;
+        _doctorSelected = const <AisetDoctorFixClass>{};
+        _doctorOutcomeErr = null;
+        _doctorApplying = false;
+      });
+      unawaited(controller.reload());
+      return;
+    }
+    // DOC-01 / refused-batch answer: a COMPLETE report with `applied:
+    // false`, whose skip rows name why nothing was written.
+    // Nothing changed on disk, so the report is refreshed IN PLACE
+    // and no reload is fired (§D3).
+    setState(() {
+      _doctorReport = result;
+      _doctorOutcomeOk = null;
+      _doctorOutcomeErr = null;
+      _doctorApplying = false;
+    });
+  }
+
+  /// Re-runs the report-only diagnosis on demand (a stale report, or a
+  /// diagnosis that was refused earlier).
+  void _doctorReread() {
+    final generation = ++_doctorRequestId;
+    setState(() {
+      _doctorLoading = true;
+      _doctorReport = null;
+      _doctorFailure = null;
+      _doctorOutcomeOk = null;
+      _doctorOutcomeErr = null;
+    });
+    unawaited(_fetchDoctor(generation));
+  }
+
+  /// The REVISION_CONFLICT recovery of §D3: reread the document through
+  /// the controller so the panel re-diagnoses the revision the store
+  /// actually holds. The revision-change branch of
+  /// [_onControllerChanged] may already supersede this generation
+  /// (it bumps the counter and re-fetches); the guard below
+  /// makes that a no-op, and the same-revision case falls through to
+  /// the explicit re-fetch.
+  Future<void> _doctorReloadReread() async {
+    final generation = ++_doctorRequestId;
+    setState(() {
+      _doctorLoading = true;
+      _doctorReport = null;
+      _doctorFailure = null;
+      _doctorOutcomeOk = null;
+      _doctorOutcomeErr = null;
+    });
+    await widget.controller.reload();
+    if (!mounted || generation != _doctorRequestId) return;
+    await _fetchDoctor(generation);
+  }
+
+  // -- the raw source view (slice 4d, `SPEC.md` amendment 14) ----------------
+
+  /// Toggles the read-only source panel. Opening FETCHES both texts
+  /// through the controller ([_loadSourceView]); closing DROPS both
+  /// buffers so no source bytes linger in widget state after the
+  /// view is hidden.
+  Future<void> _toggleSource() async {
+    final generation = ++_sourceRequestId;
+    if (_sourceExpanded) {
+      setState(() {
+        _sourceExpanded = false;
+        _sourceLoading = false;
+        _sourceText = null;
+        _descriptorText = null;
+      });
+      return;
+    }
+    setState(() {
+      _sourceExpanded = true;
+      _sourceLoading = true;
+      _sourceText = null;
+      _descriptorText = null;
+    });
+    await _loadSourceView(generation);
+  }
+
+  /// Fetches the raw source and descriptor texts for an OPEN
+  /// panel through the controller — the service's authorized
+  /// projection is the only source of what renders (HUI-09: no
+  /// widget-side read, no second redaction, no bypass).
+  ///
+  /// Every fetch carries the [_sourceRequestId] [generation]: a
+  /// superseded reply (a close/re-open, a controller swap, a
+  /// revision refresh racing an older reply) is dropped, so the panel
+  /// can never show the source of a document other than the CURRENT
+  /// snapshot.
+  ///
+  /// A fetch failure (a document that vanished) is reported on the
+  /// toolbar status line with its stable code — the same pattern as
+  /// every other command here — and the panel then honestly says the
+  /// source is not available.
+  Future<void> _loadSourceView(int generation) async {
+    final controller = widget.controller;
+    final String? source;
+    final String? descriptor;
+    try {
+      source = await controller.loadSource();
+      descriptor = await controller.loadDescriptorSource();
+    } on AisetFailure catch (failure) {
+      if (!mounted || generation != _sourceRequestId) return;
+      setState(() => _sourceLoading = false);
+      _setStatus('${chromeOf(context).statusRefused} (${failure.code})',
+          isError: true);
+      return;
+    }
+    if (!mounted || generation != _sourceRequestId) return;
+    setState(() {
+      _sourceText = source;
+      _descriptorText = descriptor;
+      _sourceLoading = false;
+    });
   }
 
   // -- structural affordance gating ------------------------------------------
@@ -1081,6 +1842,223 @@ class _StatusPlaceholder extends StatelessWidget {
   }
 }
 
+/// The read-only raw source panel of slice 4d (`SPEC.md` amendment 14,
+/// T-64): the lossless stored source text and, for a principal that
+/// holds `settings_descriptor_raw`, the raw descriptor source text.
+///
+/// Contract:
+///
+///  * READ-ONLY presentation. There is no editor, no save, no write
+///    path anywhere in this panel: it shows exactly what
+///    [AisetEditorController.loadSource] and
+///    [AisetEditorController.loadDescriptorSource] answered for the
+///    CURRENT snapshot — the CST source text with its comments and
+///    formatting, never a re-encode.
+///  * NO second redaction. The bytes are the service's own authorized
+///    `AisetSnapshot.sourceText`; a source the SEC-01
+///    projection withholds answers `null` and renders the honest
+///    [AppLocalizations.statusSourceHidden] line instead — the panel
+///    never re-projects, placeholders or partially shows the text.
+///  * `descriptorRaw`. The Descriptor sub-section renders ONLY when
+///    [AisetEditorController.loadDescriptorSource] answered with text;
+///    for a principal without the permission the section is ABSENT.
+///
+/// Layout: each body is a fixed-height scrollable viewport
+/// so a long source neither resizes the tree nor pushes the toolbar
+/// off-stage on narrow and wide surfaces alike (the fluid reflow of
+/// amendment 16 is untouched: every panel line is inside the editor's own
+/// vertical scroll).
+class _SourcePanel extends StatelessWidget {
+  const _SourcePanel({
+    required this.loading,
+    required this.sourceText,
+    required this.descriptorText,
+    required this.descriptorExpanded,
+    required this.onToggleDescriptor,
+  });
+
+  /// Whether a fetch is in flight for the CURRENT expansion.
+  final bool loading;
+
+  /// The loaded source text; `null` is the "no view" answer
+  /// (withheld by SEC-01, ungated by `readSource`, or a failed read).
+  final String? sourceText;
+
+  /// The loaded descriptor source text; `null` renders NO descriptor
+  /// section at all.
+  final String? descriptorText;
+
+  final bool descriptorExpanded;
+  final VoidCallback onToggleDescriptor;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    final paint = AisetPaint.of(context);
+    // The descriptor section waits for the fetch to
+    // settle, exactly like the source body.
+    final descriptor = loading ? null : descriptorText;
+    return Column(
+      key: const ValueKey<String>('source-panel'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: paint.spacing.edge),
+          child: Text(
+            chrome.titleSourceSection,
+            key: const ValueKey<String>('source-title'),
+            // S4f: a panel header is PRIMARY text of its panel.
+            style: paint.typography.sectionHeader
+                .merge(TextStyle(color: paint.primaryText)),
+          ),
+        ),
+        if (loading)
+          Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: paint.spacing.gutter,
+                vertical: paint.spacing.micro),
+            child: Text(
+              chrome.statusLoading,
+              key: const ValueKey<String>('source-loading'),
+              style: paint.typography.caption
+                  .merge(TextStyle(color: paint.secondaryText)),
+            ),
+          )
+        else if (sourceText case final String text)
+          _RawTextBody(keyName: 'source-body', text: text)
+        else
+          Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: paint.spacing.gutter,
+                vertical: paint.spacing.micro),
+            child: Text(
+              chrome.statusSourceHidden,
+              key: const ValueKey<String>('source-hidden'),
+              // S4f: the honest "not available" line is a secondary
+              // note; the PATH-level disclosure rule
+              // (T2C-SECR-02) says a reason may be shown where a
+              // value may not.
+              style: paint.typography.caption
+                  .merge(TextStyle(color: paint.secondaryText)),
+            ),
+          ),
+        if (descriptor case final String text) ...[
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: paint.spacing.edge),
+            child: _TapArea(
+              keyName: 'descriptor-toggle',
+              hint: chrome.hintDescriptorToggle,
+              onTap: onToggleDescriptor,
+              child: Text(
+                '${descriptorExpanded ? chrome.glyphExpanded : chrome.glyphCollapsed} '
+                '${chrome.titleDescriptorSection}',
+                key: const ValueKey<String>('descriptor-title'),
+                style: paint.typography.sectionHeader
+                    .merge(TextStyle(color: paint.primaryText)),
+              ),
+            ),
+          ),
+          if (descriptorExpanded)
+            _RawTextBody(keyName: 'descriptor-body', text: text),
+        ],
+      ],
+    );
+  }
+}
+
+/// One read-only raw-text body (slice 4d): the exact bytes the
+/// controller answered, in a bounded scrollable viewport.
+///
+/// The read-only machinery is the widgets-layer `EditableText`
+/// with `readOnly: true` — the same primitive the search field already
+/// ships — so the text is selectable while typing can
+/// change nothing: a readOnly `EditableText` rejects every text
+/// mutation (only the selection updates) and paints no caret
+/// (`showCursor` defaults to `!readOnly`). Material's
+/// `SelectableText` is deliberately NOT used: the default UI owns
+/// no Material leaf controls (`SPEC.md` amendment 17, see the library
+/// doc).
+///
+/// The buffer mirrors [text] verbatim, so a revision change the editor
+/// adopts replaces the view — it always shows what was just loaded,
+/// never a stale splice.
+class _RawTextBody extends StatefulWidget {
+  const _RawTextBody({required this.keyName, this.text = ''});
+
+  /// The widget-key token of the body (`source-body`,
+  /// `descriptor-body`).
+  final String keyName;
+
+  /// The exact bytes to present.
+  final String text;
+
+  /// The maximum painted height of one body; the content scrolls
+  /// inside it.
+  static const double maxHeight = 240;
+
+  @override
+  State<_RawTextBody> createState() => _RawTextBodyState();
+}
+
+class _RawTextBodyState extends State<_RawTextBody> {
+  late final TextEditingController _buffer;
+  late final FocusNode _focus;
+
+  @override
+  void initState() {
+    super.initState();
+    _buffer = TextEditingController(text: widget.text);
+    _focus = FocusNode(debugLabel: 'aiset-${widget.keyName}');
+  }
+
+  @override
+  void didUpdateWidget(_RawTextBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) {
+      _buffer.value = TextEditingValue(text: widget.text);
+    }
+  }
+
+  @override
+  void dispose() {
+    _buffer.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final paint = AisetPaint.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+          horizontal: paint.spacing.gutter, vertical: paint.spacing.micro),
+      child: DecoratedBox(
+        decoration: BoxDecoration(border: Border.all(color: paint.border)),
+        // The multiline EditableText owns the scroll of its own
+        // content (the internal viewport the text field uses); a
+        // SECOND nested scrollable here would fight it.
+        child: SizedBox(
+          height: _RawTextBody.maxHeight,
+          child: Padding(
+            padding: EdgeInsets.all(paint.spacing.fieldPadding),
+            child: EditableText(
+              key: ValueKey<String>(widget.keyName),
+              controller: _buffer,
+              focusNode: _focus,
+              readOnly: true,
+              maxLines: null,
+              style: paint.typography.caption
+                  .merge(TextStyle(color: paint.primaryText)),
+              cursorColor: paint.primaryText,
+              backgroundCursorColor: paint.border,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The document-level invalid-on-disk banner. The reason text is the
 /// SNAPSHOT's own `invalidReason` — rule names and pointers, never a
 /// configured value (`SPEC.md` amendments 2 and 26).
@@ -1104,6 +2082,658 @@ class _DocumentBanner extends StatelessWidget {
         // (`error`), the shape stays the extension's.
         style: paint.typography.caption
             .merge(TextStyle(color: paint.error)),
+      ),
+    );
+  }
+}
+
+/// The inline Doctor panel of slice UI-2a (`SPEC.md` amendment 14,
+/// acceptance DOC-01, `proposal_stage4_service_operations.md` §D3): the
+/// read-only diagnosis report of the CURRENT document.
+///
+/// Contract:
+///
+///  * **Report-only, display-only.** It renders the answer of
+///    the core's default [AisetDoctorFixRequest.none] call, which
+///    writes nothing. The fix-class checkboxes, the confirmation list
+///    and the repair command of §D3 are slice UI-2b and are
+///    ABSENT here — there is no affordance in this panel that could
+///    reach the store.
+///  * **The core's data verbatim.** Pointers, rule names, messages,
+///    severity, the fix class label and every skip reason are the
+///    report's own strings, in the report's own order (the
+///    validator's walk order — the panel never re-sorts). Only the
+///    section headers, the status line, the busy line, the
+///    report-only chip and the reveal hint are ARB chrome
+///    (amendment 40).
+///  * **A thrown refusal is rendered, not rethrown** (§D0):
+///    [AisetService.doctor] throws `NOT_FOUND`/`FORBIDDEN`, so the owner
+///    catches the [AisetFailure] and hands it here; the panel shows its
+///    stable code plus the core's own message. Neither carries a
+///    configured value (amendment 26), so this stays leak-safe.
+///  * **Values-free reporting** (§D0): the panel shows revision
+///    TOKENS, pointers, rules and codes. It never paints
+///    [AisetDoctorIssue.before]/[after] — those are the clamp/coerce
+///    endpoints and the repair confirmation that shows
+///    them belongs to UI-2b, together with amendment 44's mask.
+///
+/// Layout: it is the shared [AisetEditorPanel] scaffold,
+/// so it inherits the bounded self-scrolling viewport, the
+/// `panelClose` affordance and the theme paint; this widget supplies
+/// only the report body.
+class _DoctorPanel extends StatelessWidget {
+  const _DoctorPanel({
+    required this.loading,
+    required this.report,
+    required this.failure,
+    required this.onClose,
+    required this.onReveal,
+    required this.selected,
+    required this.applying,
+    required this.outcomeOk,
+    required this.outcomeErr,
+    required this.canWrite,
+    required this.onToggleClass,
+    required this.onSafeRepair,
+    required this.onApply,
+    required this.onReloadReread,
+    required this.onReread,
+  });
+
+  /// Whether the report-only diagnosis is in flight.
+  final bool loading;
+
+  /// The loaded diagnosis, or `null` while it has not arrived or was
+  /// refused.
+  final AisetDoctorReport? report;
+
+  /// The refusal of this diagnosis, or `null` when it ran.
+  final AisetFailure? failure;
+
+  /// The scaffold's close affordance; the owner drops the buffers
+  /// (§D0's close rule).
+  final VoidCallback onClose;
+
+  /// Reveals an issue's or a skip's pointer in the tree, reusing the
+  /// editor's existing 3d reveal mechanism (§D3: "reuse the mechanism,
+  /// not the panel's data source").
+  final void Function(String path) onReveal;
+
+  // -- the repair half (slice UI-2b) -------------------------------------
+
+  /// The selected repair classes (§D3's fix selection).
+  final Set<AisetDoctorFixClass> selected;
+
+  /// Whether a repair batch is in flight; every repair control
+  /// is inert while it is set.
+  final bool applying;
+
+  /// The new revision token of a successful apply, or `null`.
+  final String? outcomeOk;
+
+  /// The stable code of a refused apply, or `null`.
+  final String? outcomeErr;
+
+  /// The advisory write permission of the actor (§D3: the service is
+  /// the real gate; this only enables the command).
+  final bool canWrite;
+
+  /// Toggles one repair class of the selection.
+  final void Function(AisetDoctorFixClass clazz, bool on) onToggleClass;
+
+  /// The "Safe repair" (clamp-only) preset.
+  final VoidCallback onSafeRepair;
+
+  /// The Apply command: the panel's only write path.
+  final VoidCallback onApply;
+
+  /// The REVISION_CONFLICT recovery: reload and re-diagnose.
+  final VoidCallback onReloadReread;
+
+  /// Re-runs the report-only diagnosis.
+  final VoidCallback onReread;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    final paint = AisetPaint.of(context);
+    return AisetEditorPanel(
+      titleText: chrome.doctorTitle,
+      visible: true,
+      onClose: onClose,
+      body: Column(
+        key: const ValueKey<String>('doctor-panel'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (loading)
+            _DoctorLine(
+              text: chrome.doctorBusy, keyName: 'doctor-loading')
+          else if (failure case final AisetFailure refused)
+            // `code` is the stable amendment-26 name and `message`
+            // is the pipeline's own values-free reason: core data,
+            // so it needs no chrome resource of its own.
+            _DoctorLine(
+              text: '${refused.code} — ${refused.message}',
+              keyName: 'doctor-failure',
+              color: paint.error,
+            )
+          else if (report case final AisetDoctorReport loaded) ...[
+            _DoctorStatus(report: loaded),
+            if (loaded.issues.isNotEmpty)
+              _DoctorSection(
+                keyName: 'doctor-panel-issues',
+                headerText: chrome.doctorIssuesHeader,
+                rows: [
+                  for (final issue in loaded.issues.indexed)
+                    _DoctorIssueRow(
+                      key: ValueKey<String>('doctor-issue:${issue.$1}'),
+                      index: issue.$1,
+                      issue: issue.$2,
+                      onReveal: onReveal,
+                    ),
+                ],
+              ),
+            if (loaded.skipped.isNotEmpty)
+              _DoctorSection(
+                keyName: 'doctor-panel-skips',
+                headerText: chrome.doctorSkipsHeader,
+                rows: [
+                  for (final skip in loaded.skipped.indexed)
+                    _DoctorSkipRow(
+                      key: ValueKey<String>('doctor-skip:${skip.$1}'),
+                      index: skip.$1,
+                      skip: skip.$2,
+                      onReveal: onReveal,
+                    ),
+                ],
+              ),
+            // Slice UI-2b: the fix selection and application, the
+            // panel's only write path (§D3). It renders with a
+            // report in hand and NOT while a batch is in
+            // flight, so the selection the user confirmed is
+            // the one the command sends.
+            if (!applying)
+              _DoctorSection(
+                keyName: 'doctor-panel-repair',
+                headerText: chrome.doctorConfirmIntro,
+                rows: [
+                  for (final clazz in AisetDoctorFixClass.values)
+                    _DoctorClassRow(
+                      clazz: clazz,
+                      classLabel: _doctorClassLabel(chrome, clazz),
+                      selected: selected.contains(clazz),
+                      enabled: !applying,
+                      onToggle: onToggleClass,
+                    ),
+                  _DoctorLine(
+                      text: chrome.doctorClassNote,
+                      keyName: 'doctor-class-note'),
+                  if (selected.isNotEmpty) ...[
+                    // The concrete repairs this selection plans,
+                    // shown BEFORE the user confirms (§D3), and the DOC-01
+                    // honest note under them.
+                    _DoctorPlannedRepairs(report: loaded, selected: selected),
+                    _DoctorLine(
+                        text: chrome.doctorConfirmDoc01,
+                        keyName: 'doctor-doc01-note'),
+                  ],
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: paint.spacing.gutter,
+                        vertical: paint.spacing.micro),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _FlatButton(
+                          label: chrome.doctorSafeRepair,
+                          keyName: 'doctor-safe-repair',
+                          hint: chrome.doctorSafeRepair,
+                          onTap: applying ? null : onSafeRepair,
+                        ),
+                        SizedBox(width: paint.spacing.chipGap),
+                        _FlatButton(
+                          label: chrome.doctorApplyRepairs,
+                          keyName: 'doctor-apply',
+                          hint: canWrite
+                              ? chrome.doctorApplyRepairs
+                              : chrome.doctorPermissionHint,
+                          onTap:
+                              (canWrite && selected.isNotEmpty && !applying)
+                                  ? onApply
+                                  : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!canWrite)
+                    // The hint is a visible line, not only a
+                    // hover/long-press label: the panel must read
+                    // correctly to a screen reader and on a narrow viewport
+                    // (amendment 40).
+                    _DoctorLine(
+                        text: chrome.doctorPermissionHint,
+                        keyName: 'doctor-permission-hint'),
+                ],
+              ),
+            // Slice UI-2b: the one outcome of the last repair run
+            // (§D3: the batch is atomic, so there is never a partial line).
+            if (outcomeOk case final String token)
+              _DoctorLine(
+                text: '${chrome.doctorAppliedOk} — $token',
+                keyName: 'doctor-outcome',
+              )
+            else if (outcomeErr case final String code)
+              // The stable code is the core's own name;
+              // the chrome line says what it means for the document.
+              _DoctorLine(
+                text: '$code — ${chrome.doctorNotApplied}',
+                keyName: 'doctor-outcome',
+                color: paint.error,
+              )
+            else if (_doctorRanZeroWrite(loaded))
+              // The DOC-01 / refused run: the report rendered
+              // above came FROM an apply that wrote nothing. Its skip
+              // rows carry the core's verbatim reason; this line keeps
+              // the zero-write fact impossible to miss (§D3: never a
+              // partial success).
+              _DoctorLine(
+                  text: chrome.doctorNotApplied, keyName: 'doctor-outcome')
+            else if (!loaded.valid)
+              // A stale report or a refused diagnosis the user may want to
+              // re-run; the panel's revision-change guard does the rest.
+              Padding(
+                padding: EdgeInsets.symmetric(
+                    horizontal: paint.spacing.gutter),
+                child: _FlatButton(
+                  label: chrome.doctorReread,
+                  keyName: 'doctor-reread',
+                  hint: chrome.doctorReread,
+                  onTap: applying ? null : onReread,
+                ),
+              ),
+            if (outcomeErr == AisetErrorCode.revisionConflict)
+              // §D3: a conflict is recovered by re-reading the state the
+              // store holds, not by retrying the stale pair.
+              Padding(
+                padding: EdgeInsets.symmetric(
+                    horizontal: paint.spacing.gutter,
+                    vertical: paint.spacing.micro),
+                child: _FlatButton(
+                  label: chrome.doctorReloadReread,
+                  keyName: 'doctor-reload-reread',
+                  hint: chrome.doctorReloadReread,
+                  onTap: applying ? null : onReloadReread,
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The chrome name of one repair class (the ARB gloss that
+/// carries the core's own label verbatim).
+String _doctorClassLabel(AppLocalizations chrome, AisetDoctorFixClass clazz) =>
+    switch (clazz) {
+      AisetDoctorFixClass.clamp => chrome.doctorClassClamp,
+      AisetDoctorFixClass.coerce => chrome.doctorClassCoerce,
+      AisetDoctorFixClass.dropUnknown => chrome.doctorClassDropUnknown,
+    };
+
+/// Whether this report came from a repair run that wrote nothing: the
+/// DOC-01 gate or a refused batch. The report-only diagnosis
+/// produces neither reason, so this never fires on a fresh report
+/// (§B's wording is the cross-surface contract this keys on).
+bool _doctorRanZeroWrite(AisetDoctorReport report) {
+  if (report.applied) return false;
+  for (final skip in report.skipped) {
+    if (skip.reason.startsWith('the document would still be invalid:') ||
+        skip.reason.startsWith('forbidden: ')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// One repair-class checkbox row of the Doctor panel (slice UI-2b):
+/// the Selected/Not selected chip and the class name as the tap
+/// target (§D3: selection is BY CLASS, the row is the
+/// class's control).
+class _DoctorClassRow extends StatelessWidget {
+  const _DoctorClassRow({
+    required this.clazz,
+    required this.classLabel,
+    required this.selected,
+    required this.enabled,
+    required this.onToggle,
+  });
+
+  final AisetDoctorFixClass clazz;
+  final String classLabel;
+  final bool selected;
+  final bool enabled;
+  final void Function(AisetDoctorFixClass clazz, bool on) onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    final paint = AisetPaint.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+          horizontal: paint.spacing.gutter, vertical: paint.spacing.micro),
+      child: Row(
+        children: [
+          _ChipBox(
+            label: selected ? chrome.doctorClassSelected : chrome.doctorClassUnselected,
+            foreground: selected ? paint.accent : paint.secondaryText,
+            keyName: 'doctor-class-state-${clazz.label}',
+          ),
+          SizedBox(width: paint.spacing.chipGap),
+          Flexible(
+            child: _FlatButton(
+              label: classLabel,
+              keyName: 'doctor-class-${clazz.label}',
+              onTap: enabled ? () => onToggle(clazz, !selected) : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The planned-repair confirmation list (§D3): the issues the current
+/// class selection plans, rendered from the report's own annotation. The
+/// list is a CONFIRMATION VIEW, not a per-item wire protocol — the core's
+/// `fix` argument selects CLASSES, so un-checking one clamp row
+/// un-checks the whole class and `doctorClassNote` says so.
+class _DoctorPlannedRepairs extends StatelessWidget {
+  const _DoctorPlannedRepairs({
+    required this.report,
+    required this.selected,
+  });
+
+  final AisetDoctorReport report;
+  final Set<AisetDoctorFixClass> selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    final paint = AisetPaint.of(context);
+    return Column(
+      key: const ValueKey<String>('doctor-planned-repairs'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final entry in report.issues.indexed)
+          if (_planned(entry.$2))
+            Padding(
+              padding: EdgeInsets.symmetric(
+                  horizontal: paint.spacing.gutter,
+                  vertical: paint.spacing.micro),
+              child: Wrap(
+                spacing: paint.spacing.chipGap,
+                runSpacing: paint.spacing.formGap,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _ChipBox(
+                    label: _doctorClassLabel(chrome, entry.$2.fix!),
+                    foreground: paint.secondaryText,
+                    keyName: 'doctor-planned-class:${entry.$1}',
+                  ),
+                  // The pointer and the before/after pair are CORE report
+                  // data (amendment 40 restricts CHROME, not the values the
+                  // core itself named for this repair). `hasValues` is the
+                  // core's own rule for whether a row may name values, and a
+                  // `drop_unknown` repair has none to show.
+                  Text(
+                    _planText(chrome, entry.$2),
+                    key: ValueKey<String>('doctor-planned:${entry.$1}'),
+                    style: paint.typography.caption
+                        .merge(TextStyle(color: paint.secondaryText)),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
+  /// Whether this issue's repair is in the selection.
+  bool _planned(AisetDoctorIssue issue) {
+    final fix = issue.fix;
+    return fix != null && selected.contains(fix);
+  }
+
+  String _planText(AppLocalizations chrome, AisetDoctorIssue issue) {
+    final path = issue.repairTarget.isEmpty ? chrome.labelRoot : issue.repairTarget;
+    if (!issue.hasValues) return path;
+    return '$path: ${issue.before} → ${issue.after}';
+  }
+}
+
+/// The Doctor status section: the validity line and, for an invalid
+/// document, the revision pair the diagnosis was made at
+/// (§D3 — tokens only, and the loaded-from/invalid-on-disk
+/// provenance stays owned by the editor's existing status chips).
+class _DoctorStatus extends StatelessWidget {
+  const _DoctorStatus({required this.report});
+
+  final AisetDoctorReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    return Column(
+      key: const ValueKey<String>('doctor-panel-status'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _DoctorSectionHeader(headerText: chrome.doctorStatus),
+        _DoctorLine(
+          text: report.valid ? chrome.doctorValid : chrome.doctorInvalid,
+          keyName: 'doctor-status-validity',
+        ),
+        if (!report.valid)
+          // Both halves are revision tokens (a hash, values-free):
+          // naming them is what lets a caller tell "the
+          // document is invalid" from "this report is stale".
+          _DoctorLine(
+            text: '${report.revision} / ${report.descriptorRevision}',
+            keyName: 'doctor-status-revisions',
+          ),
+      ],
+    );
+  }
+}
+
+/// One titled section of the Doctor report body.
+class _DoctorSection extends StatelessWidget {
+  const _DoctorSection({
+    required this.keyName,
+    required this.headerText,
+    required this.rows,
+  });
+
+  final String keyName;
+  final String headerText;
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      key: ValueKey<String>(keyName),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _DoctorSectionHeader(headerText: headerText),
+        ...rows,
+      ],
+    );
+  }
+}
+
+/// A Doctor report section header: a panel line is PRIMARY text of its
+/// panel (S4f / amendment 48.1 — it names its shape and role).
+class _DoctorSectionHeader extends StatelessWidget {
+  const _DoctorSectionHeader({required this.headerText});
+
+  final String headerText;
+
+  @override
+  Widget build(BuildContext context) {
+    final paint = AisetPaint.of(context);
+    return Padding(
+      padding: EdgeInsets.only(top: paint.spacing.micro),
+      child: Text(
+        headerText,
+        style: paint.typography.sectionHeader
+            .merge(TextStyle(color: paint.primaryText)),
+      ),
+    );
+  }
+}
+
+/// One plain line of the Doctor report body.
+class _DoctorLine extends StatelessWidget {
+  const _DoctorLine({
+    required this.text,
+    required this.keyName,
+    this.color,
+  });
+
+  final String text;
+  final String keyName;
+
+  /// The paint role; `null` is the ordinary secondary note.
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final paint = AisetPaint.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+          horizontal: paint.spacing.gutter, vertical: paint.spacing.micro),
+      child: Text(
+        text,
+        key: ValueKey<String>(keyName),
+        style: paint.typography.caption.merge(TextStyle(
+            color: color ?? paint.secondaryText)),
+      ),
+    );
+  }
+}
+
+/// One Doctor issue row: the severity chip, the pointer, the
+/// rule and the core's message, the repair-class annotation, and the
+/// path-reveal affordance (§D3, reusing the
+/// `hintIssueReveal` vocabulary of the diagnostics panel).
+class _DoctorIssueRow extends StatelessWidget {
+  const _DoctorIssueRow({
+    super.key,
+    required this.index,
+    required this.issue,
+    required this.onReveal,
+  });
+
+  final int index;
+  final AisetDoctorIssue issue;
+  final void Function(String path) onReveal;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    final paint = AisetPaint.of(context);
+    final isError = issue.severity == AisetSeverity.error;
+    return Padding(
+      padding: EdgeInsets.symmetric(
+          horizontal: paint.spacing.gutter, vertical: paint.spacing.micro),
+      child: Wrap(
+        spacing: paint.spacing.chipGap,
+        runSpacing: paint.spacing.formGap,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          _ChipBox(
+            label: isError ? chrome.severityError : chrome.severityWarning,
+            foreground: isError ? paint.error : paint.secondaryText,
+            keyName: 'doctor-issue-severity:$index',
+          ),
+          // The `rule` and `message` are the validator's own
+          // stable name and its values-free reason (amendment 26).
+          Text(
+            '${issue.path.isEmpty ? chrome.labelRoot : issue.path} '
+            '${issue.rule}: ${issue.message}',
+            key: ValueKey<String>('doctor-issue-text:$index'),
+            style: paint.typography.caption
+                .merge(TextStyle(color: paint.secondaryText)),
+          ),
+          // The repair class is the core's own wire label
+          // (`clamp`/`coerce`/`drop_unknown`); no class is the honest
+          // report-only chip (amendment 13: never fixed with an
+          // invented value).
+          _ChipBox(
+            label: issue.fix?.label ?? chrome.doctorFixNone,
+            foreground: paint.secondaryText,
+            keyName: 'doctor-issue-fix:$index',
+          ),
+          _TapArea(
+            keyName: 'doctor-issue-reveal:$index',
+            hint: chrome.hintIssueReveal,
+            onTap: () => onReveal(issue.path),
+            child: _ChipBox(
+              label: chrome.actionReveal.toUpperCase(),
+              foreground: paint.accent,
+              keyName: 'doctor-issue-reveal-label:$index',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One Doctor skip row: the pointer and the core's verbatim reason
+/// (§D3: the wording is the cross-surface contract, so it is shown as the
+/// core produced it; classifying it into chips is UI-2b's job).
+class _DoctorSkipRow extends StatelessWidget {
+  const _DoctorSkipRow({
+    super.key,
+    required this.index,
+    required this.skip,
+    required this.onReveal,
+  });
+
+  final int index;
+  final AisetDoctorSkip skip;
+  final void Function(String path) onReveal;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    final paint = AisetPaint.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+          horizontal: paint.spacing.gutter, vertical: paint.spacing.micro),
+      child: Wrap(
+        spacing: paint.spacing.chipGap,
+        runSpacing: paint.spacing.formGap,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            '${skip.path.isEmpty ? chrome.labelRoot : skip.path} — ${skip.reason}',
+            key: ValueKey<String>('doctor-skip-text:$index'),
+            style: paint.typography.caption
+                .merge(TextStyle(color: paint.secondaryText)),
+          ),
+          _TapArea(
+            keyName: 'doctor-skip-reveal:$index',
+            hint: chrome.hintIssueReveal,
+            onTap: () => onReveal(skip.path),
+            child: _ChipBox(
+              label: chrome.actionReveal.toUpperCase(),
+              foreground: paint.accent,
+              keyName: 'doctor-skip-reveal-label:$index',
+            ),
+          ),
+        ],
       ),
     );
   }

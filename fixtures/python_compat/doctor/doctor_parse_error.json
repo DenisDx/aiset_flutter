@@ -1,0 +1,43 @@
+{
+  "schema": "1",
+  "area": "doctor",
+  "id": "doctor_parse_error",
+  "description": "Design B6.8 (probe D9): an unparseable document answers one rule=\"parse\" issue at the root path \"\", valid=false, with no repairs and the file byte-identical.",
+  "classes": [
+    "parse",
+    "rejection",
+    "doctor"
+  ],
+  "input": "{ this is not json5 ",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    port:    { type: \"int\", minimum: 1, maximum: 65535 },\n    host:    { type: \"string\" },\n    enabled: { type: \"bool\" },\n    level:   { type: \"union\", children_options: [ { type: \"int\" }, { type: \"string\" } ] },\n    workers: { type: \"int\" },\n  } } }\n",
+  "config": "{ this is not json5 ",
+  "fix": [
+    "clamp",
+    "coerce",
+    "drop_unknown"
+  ],
+  "principal": "demo",
+  "expected": {
+    "applied": false,
+    "descriptor_revision": null,
+    "document": "cfg",
+    "fileAfter": "{ this is not json5 ",
+    "fileUnchanged": true,
+    "fixes": [],
+    "issues": [
+      {
+        "fix": null,
+        "hasMessage": true,
+        "path": "",
+        "rule": "parse",
+        "severity": "error"
+      }
+    ],
+    "new_revision": null,
+    "ok": true,
+    "result": "reported",
+    "revision": null,
+    "skipped": [],
+    "valid": false
+  }
+}

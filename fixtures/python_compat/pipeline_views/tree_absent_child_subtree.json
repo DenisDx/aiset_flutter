@@ -1,0 +1,255 @@
+{
+  "schema": "1",
+  "area": "pipeline_views",
+  "id": "tree_absent_child_subtree",
+  "description": "A document with a declared-absent child: the stored key comes first and the absent children (tail, then the required `need`) follow in DECLARATION order with `exists:false` and no view text.",
+  "classes": [
+    "tree",
+    "source",
+    "six-states",
+    "accept",
+    "tree"
+  ],
+  "input": "{ box: { kept: \"k\" } }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    box: { type: \"object\", children: {\n      kept: { type: \"string\" },\n      tail: { type: \"string\" },\n      need: { type: \"int\", required: true } } } } } }\n",
+  "config": "{ box: { kept: \"k\" } }\n",
+  "query": {
+    "op": "tree",
+    "pointer": "/box",
+    "view": "source"
+  },
+  "layers": {
+    "overrides": {},
+    "environ": {},
+    "dotenv": {}
+  },
+  "principal": "demo",
+  "expected": {
+    "document": "cfg",
+    "invalidOnDisk": true,
+    "loadedFrom": "file",
+    "node": {
+      "access_denied": false,
+      "apply": "restart",
+      "capabilities": {
+        "add": false,
+        "add_child": true,
+        "edit": true,
+        "remove": false,
+        "remove_child": false,
+        "reorder": false
+      },
+      "children": [
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/box/kept",
+          "type": "string",
+          "value_text": "\"k\""
+        },
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": false,
+          "field": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/box/tail",
+          "type": "string",
+          "value_text": null
+        },
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": false,
+          "field": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": true,
+            "secret": false,
+            "type": "int"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/box/need",
+          "type": "int",
+          "value_text": null
+        }
+      ],
+      "exists": true,
+      "field": {
+        "apply": "restart",
+        "children": {
+          "kept": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          },
+          "need": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": true,
+            "secret": false,
+            "type": "int"
+          },
+          "tail": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          }
+        },
+        "nullable": false,
+        "read_only": false,
+        "required": false,
+        "secret": false,
+        "type": "object"
+      },
+      "items": [],
+      "kind": "object",
+      "origin": {
+        "kind": "file"
+      },
+      "path": "/box",
+      "type": "object",
+      "value_text": "{ kept: \"k\" }"
+    },
+    "nodeFound": true,
+    "ok": true,
+    "query": {
+      "op": "tree",
+      "pointer": "/box",
+      "view": "source"
+    },
+    "rows": [
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "childPaths": [
+          "/box/kept",
+          "/box/tail",
+          "/box/need"
+        ],
+        "exists": true,
+        "kind": "object",
+        "path": "/box",
+        "type": "object"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "string"
+        },
+        "kind": "leaf",
+        "path": "/box/kept",
+        "type": "string",
+        "viewText": "\"k\""
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": false,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "string"
+        },
+        "kind": "leaf",
+        "path": "/box/tail",
+        "type": "string",
+        "viewText": null
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": false,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": true,
+          "secret": false,
+          "type": "int"
+        },
+        "kind": "leaf",
+        "path": "/box/need",
+        "type": "int",
+        "viewText": null
+      }
+    ],
+    "treePath": "/box",
+    "unchanged": true,
+    "view": "source"
+  }
+}

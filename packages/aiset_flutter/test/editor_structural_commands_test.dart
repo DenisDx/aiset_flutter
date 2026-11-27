@@ -191,12 +191,14 @@ void main() {
   /// Opens the inline add form of a container row and commits
   /// [keyText]/[value] through it (the array form asks no key).
   ///
-  /// Each field is TAPPED before it is typed into. The add mini-form
-  /// gives its Key and Value [EditableText]s the SAME
-  /// [FocusNode] (see finding S3C-FOCUS-01), so a bare
-  /// `enterText` on one field can deliver the text to the other:
-  /// tapping the target field first is both what a user does
-  /// and what makes the input land where the finder points.
+  /// Each field is TAPPED before it is typed into — what a user does, and
+  /// the shape the 3c suite pins. Historical note: an earlier
+  /// revision gave the Key and Value [EditableText]s the SAME
+  /// [FocusNode] (finding S3C-FOCUS-01 / T-77), which made bare
+  /// `enterText` cross-deliver text between the two fields. That
+  /// was fixed (each field now owns a distinct FocusNode,
+  /// pinned by `editor_structural_form_a11y_test.dart`); the tap
+  /// remains, but it is now belt-and-braces rather than load-bearing.
   Future<void> submitAddForm(
     WidgetTester tester,
     String path, {

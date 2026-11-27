@@ -1,0 +1,162 @@
+{
+  "schema": "1",
+  "area": "pipeline_views",
+  "id": "tree_union_subtree",
+  "description": "A union whose stored value matches the object alternative: the row keeps the union TYPE and lists the matched alternative's declared child. (Dart's documented V1 boundary renders a union as a container row, kind `object`; reported as a finding, not asserted on the baseline's own `leaf` label.)",
+  "classes": [
+    "tree",
+    "source",
+    "union",
+    "accept",
+    "tree"
+  ],
+  "input": "{ shape: { mode: \"x\" } }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    shape: { type: \"union\", children_options: [\n      { type: \"object\", children: { mode: { type: \"string\" } } },\n      { type: \"int\" } ] } } } }\n",
+  "config": "{ shape: { mode: \"x\" } }\n",
+  "query": {
+    "op": "tree",
+    "pointer": "/shape",
+    "view": "source"
+  },
+  "layers": {
+    "overrides": {},
+    "environ": {},
+    "dotenv": {}
+  },
+  "principal": "demo",
+  "expected": {
+    "document": "cfg",
+    "invalidOnDisk": false,
+    "loadedFrom": "file",
+    "node": {
+      "access_denied": false,
+      "apply": "restart",
+      "capabilities": {
+        "add": false,
+        "add_child": true,
+        "edit": true,
+        "remove": false,
+        "remove_child": false,
+        "reorder": false
+      },
+      "children": [
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/shape/mode",
+          "type": "string",
+          "value_text": "\"x\""
+        }
+      ],
+      "exists": true,
+      "field": {
+        "apply": "restart",
+        "children_options": [
+          {
+            "apply": "restart",
+            "children": {
+              "mode": {
+                "apply": "restart",
+                "nullable": false,
+                "read_only": false,
+                "required": false,
+                "secret": false,
+                "type": "string"
+              }
+            },
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "object"
+          },
+          {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "int"
+          }
+        ],
+        "nullable": false,
+        "read_only": false,
+        "required": false,
+        "secret": false,
+        "type": "union"
+      },
+      "items": [],
+      "kind": "object",
+      "matched_option": 0,
+      "origin": {
+        "kind": "file"
+      },
+      "path": "/shape",
+      "type": "union",
+      "value_text": "{ mode: \"x\" }"
+    },
+    "nodeFound": true,
+    "ok": true,
+    "query": {
+      "op": "tree",
+      "pointer": "/shape",
+      "view": "source"
+    },
+    "rows": [
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "childPaths": [
+          "/shape/mode"
+        ],
+        "exists": true,
+        "kind": "object",
+        "path": "/shape",
+        "type": "union"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "string"
+        },
+        "kind": "leaf",
+        "path": "/shape/mode",
+        "type": "string",
+        "viewText": "\"x\""
+      }
+    ],
+    "treePath": "/shape",
+    "unchanged": true,
+    "view": "source"
+  }
+}

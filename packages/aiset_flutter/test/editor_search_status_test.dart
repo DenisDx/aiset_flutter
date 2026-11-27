@@ -690,22 +690,21 @@ void main() {
     });
   });
 
-  // -- 10. the KNOWN LIB BUG (deliberately red, reported) ---------------------
+  // -- 10. S3D-LASTAPPLY-01 regression barrier (green; pins the fix) -----
 
-  testWidgets('KNOWN LIB BUG S3D-LASTAPPLY-01: a refused Apply must keep its issues '
-      'in the diagnostics panel with the apply origin — today _apply() never '
-      'stores the outcome into _lastApply, so the list goes empty exactly when the '
-      'reason matters', (tester) async {
-    // The lib documents this behavior in two places:
+  testWidgets('S3D-LASTAPPLY-01 (regression barrier): a refused Apply keeps its issues '
+      'in the diagnostics panel with the apply origin', (tester) async {
+    // History: this case was filed as a real lib bug (S3D-LASTAPPLY-01)
+    // when `_apply()` computed `outcome` but never stored it into `_lastApply`, so after a
+    // Refused (VALIDATION_ERROR) apply the diagnostics panel went empty exactly when the reason
+    // mattered. The fix (wired in `_apply` storing the non-`applied` outcome into
+    // `_lastApply`) landed before HEAD 3984310; this test is the barrier that keeps it green.
+    // The contract the lib documents in two places:
     //  * `aiset_editor.dart` _lastApply's own doc: "the issues of the LAST
     //    refused/failed Apply … without keeping this result the diagnostics panel
     //    would go empty exactly when the reason matters";
     //  * `editor_status.dart` _diagnosticsOf: the third list renders the apply origin,
     //    "what keeps an apply refusal visible".
-    // The capture is simply NOT wired: `_apply()` computes `outcome` and drops it, and
-    // `applyPending` clears `lastValidation` on a refusal. Evidence (this test's
-    // failure + a debug run): after the Refused (VALIDATION_ERROR) status line the
-    // diagnostics panel is gone and no 'apply:' entry ever renders.
     final store = AisetMemoryStorage(initialText: kSixLeafDocument);
     final controller = await pumpEditor(tester, store: store);
     await controller.stageOperation(const AisetOperation(

@@ -1,0 +1,218 @@
+{
+  "schema": "1",
+  "area": "pipeline_views",
+  "id": "tree_caps_union_add_child",
+  "description": "The capability map of a union container whose write path refuses a new key: the baseline promises add_child:true while applyOperations rejects \"Cannot add to union\"; the corrected Dart map is derived from the write path and answers add_child:false.",
+  "classes": [
+    "tree",
+    "source",
+    "union",
+    "capability",
+    "tree"
+  ],
+  "input": "{ shape: { mode: \"x\" } }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    shape: { type: \"union\", children_options: [\n      { type: \"object\", children: { mode: { type: \"string\" } } },\n      { type: \"int\" } ] } } } }\n",
+  "config": "{ shape: { mode: \"x\" } }\n",
+  "query": {
+    "op": "tree",
+    "pointer": "/shape",
+    "view": "source",
+    "pins": [
+      {
+        "path": "/shape",
+        "member": "add_child"
+      }
+    ]
+  },
+  "layers": {
+    "overrides": {},
+    "environ": {},
+    "dotenv": {}
+  },
+  "principal": "demo",
+  "divergence": {
+    "id": "TREE-CAPS-PROMISE-MISMATCH-UNION",
+    "report": "A48",
+    "note": "The executed baseline tree reports add_child:true for a union container (its `_capabilities` consults an alternative that has children), yet its own `apply_operations` refuses an add under a union with \"Cannot add to union at '/shape/other'\": two surfaces of one library contradict (report A48). The corrected Dart `getTree` capability is derived by probing the write path and answers add_child:false."
+  },
+  "expected": {
+    "rows": [
+      {
+        "path": "/shape",
+        "exists": true,
+        "accessDenied": false,
+        "kind": "object",
+        "type": "union",
+        "apply": "restart",
+        "capabilities": {
+          "add_child": false
+        },
+        "childPaths": [
+          "/shape/mode"
+        ]
+      },
+      {
+        "path": "/shape/mode",
+        "exists": true,
+        "accessDenied": false,
+        "kind": "leaf",
+        "type": "string",
+        "apply": "restart",
+        "viewText": "\"x\"",
+        "field": {
+          "type": "string",
+          "required": false,
+          "nullable": false,
+          "secret": false,
+          "read_only": false,
+          "apply": "restart"
+        }
+      }
+    ],
+    "expectation": "corrected"
+  },
+  "baselineEvidence": {
+    "document": "cfg",
+    "invalidOnDisk": false,
+    "loadedFrom": "file",
+    "node": {
+      "access_denied": false,
+      "apply": "restart",
+      "capabilities": {
+        "add": false,
+        "add_child": true,
+        "edit": true,
+        "remove": false,
+        "remove_child": false,
+        "reorder": false
+      },
+      "children": [
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/shape/mode",
+          "type": "string",
+          "value_text": "\"x\""
+        }
+      ],
+      "exists": true,
+      "field": {
+        "apply": "restart",
+        "children_options": [
+          {
+            "apply": "restart",
+            "children": {
+              "mode": {
+                "apply": "restart",
+                "nullable": false,
+                "read_only": false,
+                "required": false,
+                "secret": false,
+                "type": "string"
+              }
+            },
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "object"
+          },
+          {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "int"
+          }
+        ],
+        "nullable": false,
+        "read_only": false,
+        "required": false,
+        "secret": false,
+        "type": "union"
+      },
+      "items": [],
+      "kind": "object",
+      "matched_option": 0,
+      "origin": {
+        "kind": "file"
+      },
+      "path": "/shape",
+      "type": "union",
+      "value_text": "{ mode: \"x\" }"
+    },
+    "nodeFound": true,
+    "ok": true,
+    "query": {
+      "op": "tree",
+      "pins": [
+        {
+          "member": "add_child",
+          "path": "/shape"
+        }
+      ],
+      "pointer": "/shape",
+      "view": "source"
+    },
+    "rows": [
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "capabilities": {
+          "add_child": true
+        },
+        "childPaths": [
+          "/shape/mode"
+        ],
+        "exists": true,
+        "kind": "object",
+        "path": "/shape",
+        "type": "union"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "string"
+        },
+        "kind": "leaf",
+        "path": "/shape/mode",
+        "type": "string",
+        "viewText": "\"x\""
+      }
+    ],
+    "treePath": "/shape",
+    "unchanged": true,
+    "view": "source"
+  }
+}

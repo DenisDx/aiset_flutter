@@ -21,8 +21,9 @@ part of 'aiset_editor.dart';
 
 // -- the toolbar ------------------------------------------------------------
 
-/// The header bar: Validate / Apply / Revert / Reload, the dirty
-/// indicator and the class of the last apply result.
+/// The header bar: Validate / Apply / Revert / Reload, the
+/// `toolbar-operations` document-operations overflow (slice UI-1),
+/// the dirty indicator and the class of the last apply result.
 ///
 /// TODO(l10n-hints): stage-5 acceptance for amendments
 /// 40/44 — every control this file
@@ -54,6 +55,13 @@ class _DraftToolbar extends StatelessWidget {
     required this.onApply,
     required this.onValidate,
     required this.onReload,
+    required this.onSourceToggle,
+    required this.operationsExpanded,
+    required this.onOperationsToggle,
+    this.onDoctor,
+    this.onExport,
+    this.onImport,
+    this.onLkg,
   });
 
   final AisetEditorController controller;
@@ -66,6 +74,61 @@ class _DraftToolbar extends StatelessWidget {
   final VoidCallback onValidate;
   final VoidCallback onReload;
 
+  /// Opens/closes the read-only raw source panel (slice 4d,
+  /// `SPEC.md` amendment 14). Kept in the run exactly where 4d
+  /// placed it — only the toolbar's LAST-child rule moved to
+  /// [onOperationsToggle] (slice UI-1), and the Wrap still lays out this
+  /// button at the same position because a `Wrap` places earlier
+  /// children without regard to later ones.
+  ///
+  /// Always enabled: the view grants nothing the
+  /// principal's permissions do not already give (the
+  /// controller answers `null` for a source the
+  /// projection withholds, and the panel renders the honest
+  /// "not available" note instead of a value).
+  final VoidCallback onSourceToggle;
+
+  /// Whether the `toolbar-operations` overflow is expanded
+  /// (slice UI-1, `proposal_stage4_service_operations.md` §D0). The
+  /// state lives in the editor `State` (not here) so a
+  /// reload, a controller swap and a tree-body tap can all
+  /// reset it — the existing lifecycle pattern.
+  final bool operationsExpanded;
+
+  /// Toggles the `toolbar-operations` overflow (the four
+  /// document operations: Import/Export/Doctor/Last known good).
+  /// Listed LAST so the existing command run — Validate/Apply/
+  /// Revert/Reload/Source — and its pinned narrow-surface
+  /// wrap keep their placement (this supersedes the 4d
+  /// "Source is last" rule; the Source button's own behavior is
+  /// unchanged).
+  final VoidCallback onOperationsToggle;
+
+  /// Opens/closes the read-only Doctor diagnosis panel (slice UI-2a,
+  /// `SPEC.md` amendment 14, §D3). NULLABLE so a host or a
+  /// test that constructs the toolbar without the Doctor seam still
+  /// compiles; `null` keeps the entry DISABLED — §D0's rule that an
+  /// unwired command is a disabled command, never a fake one.
+  final VoidCallback? onDoctor;
+
+  /// Opens/closes the Export panel (slice UI-3, §D2). NULLABLE for
+  /// the same §D0 reason as [onDoctor]: with no host sink
+  /// seam the owner passes `null` and the entry stays disabled.
+  final VoidCallback? onExport;
+
+  /// Opens/closes the Import panel (slice UI-4a, §D1). NULLABLE for the
+  /// same §D0 reason as [onExport]: with no host reader seam the owner
+  /// passes `null` and the entry stays disabled with the
+  /// `hintImportDisabled` hint, so the UI-1 pins keep holding.
+  final VoidCallback? onImport;
+
+  /// Opens/closes the Last-known-good panel (slice UI-5, §D4). NULLABLE for
+  /// the same §D0 reason as [onDoctor]: `AisetEditor` passes it
+  /// UNCONDITIONALLY because the command needs no host seam (a live read-only
+  /// query), and `null` here only serves a host or test that constructs
+  /// the toolbar without the command at all.
+  final VoidCallback? onLkg;
+
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
@@ -74,47 +137,257 @@ class _DraftToolbar extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.symmetric(
           horizontal: paint.spacing.edge, vertical: paint.spacing.rowGap),
-      child: Wrap(
-        spacing: paint.spacing.controlGap,
-        runSpacing: paint.spacing.rowGap,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Column(
+        // The toolbar is a body-slot child of
+        // the editor's own scroll; it takes exactly the
+        // height of the command run plus the open overflow list.
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _FlatButton(
-            label: chrome.actionValidate,
-            keyName: 'toolbar-validate',
-            hint: chrome.hintValidate,
-            onTap: controller.canValidate ? onValidate : null,
+          Wrap(
+            spacing: paint.spacing.controlGap,
+            runSpacing: paint.spacing.rowGap,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _FlatButton(
+                label: chrome.actionValidate,
+                keyName: 'toolbar-validate',
+                hint: chrome.hintValidate,
+                onTap: controller.canValidate ? onValidate : null,
+              ),
+              _FlatButton(
+                label: chrome.actionApply,
+                keyName: 'toolbar-apply',
+                hint: chrome.hintApply,
+                onTap: dirty && controller.canWrite ? onApply : null,
+              ),
+              _FlatButton(
+                label: chrome.actionRevert,
+                keyName: 'toolbar-revert',
+                hint: chrome.hintRevert,
+                onTap: dirty ? controller.revert : null,
+              ),
+              _FlatButton(
+                label: chrome.actionReload,
+                keyName: 'toolbar-reload',
+                hint: chrome.hintReload,
+                onTap: onReload,
+              ),
+              _FlatButton(
+                label: chrome.actionShowSource,
+                keyName: 'toolbar-source',
+                hint: chrome.hintSourceToggle,
+                onTap: onSourceToggle,
+              ),
+              _FlatButton(
+                label: chrome.actionOperations,
+                keyName: 'toolbar-operations',
+                hint: chrome.hintOperations,
+                onTap: onOperationsToggle,
+              ),
+              if (dirty)
+                _ChipBox(
+                  label: chrome.toolbarDirty,
+                  foreground: paint.error,
+                  keyName: 'toolbar-dirty',
+                  hint: chrome.hintToolbarDirty,
+                ),
+            ],
           ),
-          _FlatButton(
-            label: chrome.actionApply,
-            keyName: 'toolbar-apply',
-            hint: chrome.hintApply,
-            onTap: dirty && controller.canWrite ? onApply : null,
-          ),
-          _FlatButton(
-            label: chrome.actionRevert,
-            keyName: 'toolbar-revert',
-            hint: chrome.hintRevert,
-            onTap: dirty ? controller.revert : null,
-          ),
-          _FlatButton(
-            label: chrome.actionReload,
-            keyName: 'toolbar-reload',
-            hint: chrome.hintReload,
-            onTap: onReload,
-          ),
-          if (dirty)
-            _ChipBox(
-              label: chrome.toolbarDirty,
-              foreground: paint.error,
-              keyName: 'toolbar-dirty',
-              hint: chrome.hintToolbarDirty,
+          // The overflow list: the four document
+          // operations, inline under the command run they
+          // belong to (§D0's no-route fallback shape — the
+          // same keys, the same semantics, no overlay).
+          // It renders ONLY while expanded,
+          // and it is deliberately NOT a `Wrap` child: an open
+          // list must not re-place the pinned command run.
+          if (operationsExpanded)
+            _OperationsMenu(
+              onDoctor: onDoctor,
+              onExport: onExport,
+              onImport: onImport,
+              onLkg: onLkg,
+              onOperationsToggle: onOperationsToggle,
             ),
         ],
       ),
     );
   }
 }
+
+/// The inline `toolbar-operations` command list (slices
+/// UI-1/UI-2a/UI-2b/UI-3/UI-4a/UI-5): the four document operations of
+/// `SPEC.md` amendment 14 — Import JSON5, Export JSON5, Doctor, Last known
+/// good.
+///
+/// Doctor (UI-2a) and LKG (UI-5) are SEAMLESS universal commands: their core
+/// surface is a call the editor already has
+/// (`doctor`/`loadLkg`), so `AisetEditor` wires their callbacks
+/// unconditionally and the entry is enabled for every principal. Per-principal
+/// gating belongs to the CALL, not to the chrome: the service
+/// THROWS `FORBIDDEN` and the panel renders it (§D0, HUI-09).
+///
+/// Import and Export are the opposite kind: they need a
+/// host-injected seam (a reader, a sink) that the library must not
+/// fake. With no seam the owner passes `null` and the entry stays
+/// PRESENT-BUT-DISABLED with the hint naming the missing seam (§D0 "no seam
+/// means a disabled command, never a fake") — never hidden, so amendment 12's
+/// "mandatory in all three modes" keeps holding.
+///
+/// A disabled `_FlatButton` carries NO callback at all, so tapping an
+/// entry can do nothing — it never throws, never logs, and never simulates a
+/// picker. Its semantics hint is the `hint*Disabled` resource naming exactly
+/// what is missing, which is the honest affordance §D0 asks for.
+///
+/// Per-principal enablement (`canWrite`/`canValidate`, `principal.has(...)`,
+/// the `getTree` map) is ADVISORY chrome where a slice uses it at all;
+/// the service re-checks every call verbatim regardless (HUI-09).
+class _OperationsMenu extends StatelessWidget {
+  const _OperationsMenu({
+    required this.onOperationsToggle,
+    this.onDoctor,
+    this.onExport,
+    this.onImport,
+    this.onLkg,
+  });
+
+  /// Opens/closes the Doctor panel; `null` renders the entry
+  /// disabled (see the class doc).
+  final VoidCallback? onDoctor;
+
+  /// Opens/closes the Export panel (slice UI-3, §D2); `null` renders
+  /// the entry disabled with the `hintExportDisabled` ARB hint (§D0).
+  final VoidCallback? onExport;
+
+  /// Opens/closes the Import panel (slice UI-4a, §D1); `null` renders the
+  /// entry disabled with the `hintImportDisabled` ARB hint (§D0:
+  /// a missing host reader seam is a disabled command, never a fake).
+  final VoidCallback? onImport;
+
+  /// Opens/closes the Last-known-good panel (slice UI-5, §D4); `null` renders
+  /// the entry disabled. `AisetEditor` passes it unconditionally —
+  /// the command has no host seam, so unlike Import/Export its
+  /// enablement never depends on one (§D4: always available,
+  /// run on demand).
+  final VoidCallback? onLkg;
+
+  /// Closes the list itself — an enabled entry selects a command, so
+  /// the list must not stay open under the panel it just
+  /// opened (§D0).
+  final VoidCallback onOperationsToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    final paint = AisetPaint.of(context);
+    // One entry per command, in the pinned §B order.
+    // `hint`/`onTap` travel together: an entry with a callback
+    // shows its real hint, an unwired one shows the
+    // ARB line naming what is missing.
+    final entries = <_OperationEntry>[
+      (
+        label: chrome.actionImport,
+        keyName: 'operations-import',
+        // Slice UI-4a: the entry goes live when the host wires a reader
+        // seam (`AisetEditor.importReader`); with no seam the owner
+        // passes `null` and the entry stays disabled with the
+        // `hintImportDisabled` ARB hint (§D0).
+        hint: onImport == null ? chrome.hintImportDisabled : chrome.hintImport,
+        // §D0: an enabled entry closes the list and opens
+        // its panel, in that order.
+        onTap: onImport == null
+            ? null
+            : () {
+                onOperationsToggle();
+                onImport!();
+              },
+      ),
+      (
+        label: chrome.actionExport,
+        keyName: 'operations-export',
+        hint: onExport == null ? chrome.hintExportDisabled : chrome.hintExport,
+        // §D0: an enabled entry closes the list and opens
+        // its panel, in that order.
+        onTap: onExport == null
+            ? null
+            : () {
+                onOperationsToggle();
+                onExport!();
+              },
+      ),
+      (
+        label: chrome.actionDoctor,
+        keyName: 'operations-doctor',
+        hint: onDoctor == null ? chrome.hintDoctorDisabled : chrome.hintDoctor,
+        // §D0: an enabled entry closes the list and opens
+        // its panel, in that order — the list must not
+        // stay open under the report it just requested.
+        onTap: onDoctor == null
+            ? null
+            : () {
+                onOperationsToggle();
+                onDoctor!();
+              },
+      ),
+      (
+        label: chrome.actionLkg,
+        keyName: 'operations-lkg',
+        // Slice UI-5: the entry goes LIVE. LKG has NO host seam (§D4: "always
+        // available, run on demand" — a live read-only query), so unlike
+        // Import/Export its enablement is not "a seam is non-null";
+        // `AisetEditor` wires `onLkg` unconditionally and only a host that
+        // omits the command entirely gets the disabled entry. A principal
+        // without `settings_load_lkg` STILL gets the enabled entry: `loadLkg`
+        // THROWS `FORBIDDEN` and the panel renders it (§D0,
+        // exactly the Doctor entry's posture).
+        hint: onLkg == null ? chrome.hintLkgDisabled : chrome.hintLkg,
+        // §D0: an enabled entry closes the list and opens
+        // its panel, in that order.
+        onTap: onLkg == null
+            ? null
+            : () {
+                onOperationsToggle();
+                onLkg!();
+              },
+      ),
+    ];
+    return Padding(
+      padding: EdgeInsets.only(top: paint.spacing.rowGap),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(color: paint.border),
+          borderRadius: BorderRadius.circular(paint.radii.button),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+              horizontal: paint.spacing.inset,
+              vertical: paint.spacing.micro),
+          child: Column(
+            key: const ValueKey<String>('operations-menu'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final entry in entries)
+                _FlatButton(
+                  label: entry.label,
+                  keyName: entry.keyName,
+                  hint: entry.hint,
+                  onTap: entry.onTap,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One `toolbar-operations` row of the inline list: the
+/// label, its stable key, the semantics hint, and the command
+/// (`null` = disabled, §D0). Grouping them keeps
+/// "an enabled entry has its real hint" one
+/// decision instead of two that can drift.
+typedef _OperationEntry =
+    ({String keyName, String label, String hint, VoidCallback? onTap});
 
 /// The status line under the toolbar: the class of the last
 /// Validate / Apply / Reload answer, with the stable

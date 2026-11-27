@@ -147,12 +147,18 @@ Blocked until the user answers `ROADMAP.md` §4, except the tasks marked **unblo
 - [ ] **T-50** Extend the durability seam to `.back` rotation and the
       conflicted-copy write in `aiset_storage_io` (F-4 from the slice report;
       TODO(durability) markers sit at native_file_storage.dart:965/:1018).
-- [ ] **T-51** Decide the atomic-write temp-name symlink hazard (F-5-adjacent):
-      `dart:io FileMode.write` follows a planted symlink at the predictable temp
-      name; the seam now REFUSES the commit (O_NOFOLLOW at sync step)
-      but prevention needs O_NOFOLLOW at create time — impossible in
-      pure dart:io. Options: native plugin, accept-and-document (current
-      posture), or unpredictable temp names (weak but zero-dep). User decision.
+- [x] **T-51 DECIDED 2026-11-19** (user: «Принять и задокументировать» = accept and document).
+      Resolution: **accept-and-document posture kept**. The seam
+      REFUSES the commit at O_NOFOLLOW at sync step (existing safety
+      net); the residual risk window is small (the attacker must already have write
+      access to the temp-file path) and is now documented in
+      `README.md` security notes + `commands.md` (see T-51doc task below).
+      Native plugin and unpredictable temp names are explicitly NOT implemented at this
+      stage: the cost (a new dependency for a security edge case, or a regression in
+      cleanup robustness) is higher than the marginal benefit over the
+      refusal net. **Re-open condition**: if a real deployment is reported where
+      the existing O_NOFOLLOW-at-sync is insufficient and the temp-name attack is
+      feasible, re-examine with the plugin path.
 
 ## Test-infrastructure defect (found by coordinator 2026-11-13)
 
@@ -215,9 +221,7 @@ Blocked until the user answers `ROADMAP.md` §4, except the tasks marked **unblo
       absent with invalid AT SNAPSHOT LEVEL (outcome labels are correct; stage-3 editor branches
       on invalidOnDisk). Build placeholder validity-gate-off, `loadedFrom:'empty'`,
       `invalidOnDisk:false`; add snapshot-level assertions to existing startedEmpty tests.
-- [ ] **T-64 (R2-07, LOW)** `settings_load_lkg` / `settings_descriptor_raw` are declared but
-      unenforced — bind them when those surfaces are built (stage 4 doctor/LKG UI; amendment 14 raw
-      descriptor view). Add a line to the future-slice briefs.
+- [x] **T-64 CLOSED 2026-11-20 (R2-07; descriptorRaw via s4d `descriptorSourceOf`; loadLkg via s4e `AisetService.loadLkg`)** `settings_descriptor_raw` is bound by `AisetService.descriptorSourceOf(id,{principal})` (SRC-01/SRC-02 accepted); `settings_load_lkg` is bound by `AisetService.loadLkg(id,{principal})` (LKG-01 accepted, 17 tests, SEC-01 projection).
 - [x] **T-65 (docs nit)** `_authorized` doc names `authorizeSnapshot` (real name:
       `authorizeSnapshotFor`) and now also covers startedEmpty; `AisetBootstrapResult.session`/
       library step-3 wording predates the startedEmpty projection. One-line doc fixes.
@@ -252,6 +256,80 @@ Blocked until the user answers `ROADMAP.md` §4, except the tasks marked **unblo
       sweep passed but no automated 2-width assertion exists); (b) T-77 FocusNode split a11y
       polish; (c) full uitester *accessibility* deep-pass. See
       `proposal_stage3_editor_vertical_slice.md` 2026-11-19 entry.
+
+## Stage 4 — kickoff (structural operations, raw source editor, doctor, LKG,
+subscriptions, Save As and Import, **array merge + secret-preserving import**)
+Exit condition per `ROADMAP.md` §2: OPS-01, SRC-01, SRC-02,
+DOC-01, LKG-01, IO-01..IO-06, REV-01, APP-01, **MRG-02..MRG-07**.
+Normative text for the new work: `SPEC_.md` amendment 49 (two layers: syntactic
+`arrayMode` + separate opt-in `preserveLocalSecrets`). Detailed plan:
+`proposal_array_merge.md`.
+- [~] **T-100 IN PROGRESS 2026-11-20** Open `proposal_stage4_*` umbrella for stage 4 (OPS, SRC,
+      DOC, LKG, IO, REV, APP, MRG). Slices 4a (import), 4b (export_secrets),
+      4c+4c-fix (preserveLocalSecrets + editSecret gate), 4d (raw source view +
+      descriptorSourceOf), 4e-core-lkg (loadLkg), 4e-core-validate (validateOperations) landed
+      and verified. Pending: 4e-core-views (getTree only),
+      4e-core-doctor, 4e-core-rollback (needs coordinator approval to add
+      a 3rd _commit site), 4e-ui, 4f-4h.
+- [ ] **T-101** Bind `settings_load_lkg` / `settings_descriptor_raw` when
+      their surfaces land (was T-64; remains tied to stage-4 surfaces).
+- [x] **T-102 / T-102a/b/c** Implement amendment 49 Layer 1 (array mode `replace`/`both`/`object`)
+      in `packages/aiset_core/lib/src/merge/`. See `proposal_array_merge.md` §A1-A6.
+      Defaults preserve today's behavior byte-for-byte (MRG-02, MRG-07).
+- [x] **T-103 DONE 2026-11-19 (s4c + s4c-fix; core 1978)** Implement amendment 49 Layer 2 (`preserveLocalSecrets`) on the merged
+      import path (NOT the generic merge). See `proposal_array_merge.md` §B1-B3.
+      Permission-gated, default OFF (MRG-06). **BLOCKED 2026-11-19 (verified):** there is no
+      import/Save-As **merge operation** in the codebase — amendment 12 (Save As, Export,
+      Import) is still unimplemented; `validateDocumentSource` is preview-only and
+      `_layeredMerge` is a different path (plugin layer stacking). Layer 2 is defined as a pass
+      *on a merged import*, so it has nothing to attach to until the Stage-4 Import pipeline lands.
+      Do NOT fabricate a synthetic import path in `aiset_core` just to ship Layer 2 early.
+      **Sequenced into Stage 4 (new):**
+      - [x] **T-120 DONE 2026-11-19 (s4a)** Implement the Import / Save-As pipeline (amendment 12; IO-01..IO-07):
+            load an external source, validate (parse/version/descriptor/semantic — the
+            `validateDocumentSource` primitive already exists), diff + confirm, and merge
+            into the current stored tree through the amendment-49 Layer-1 `merge` with a
+            `loadPreference`. Whole-document replacement stays a distinct, already-warned
+            operation (amendment 12).
+      - [x] **T-121 DONE 2026-11-19 (s4b)** Implement export `export_secrets` omission (amendment 45; SEC-03/IO-07):
+            default off omits secret nodes + subtrees so a merge-import cannot overwrite a
+            local secret; label "secret-stripped copy". The array-in-array limitation (amendment 45)
+            is now CLOSED by amendment 49 `preserveLocalSecrets` once T-103 runs on top of T-120.
+      Then T-103 (Layer 2 `preserveLocalSecrets`) bolts onto T-120's import merge.
+- [ ] **T-104 STILL OPEN** Extend the corpus generator + fixtures with the array-mode matrix
+      and the secret-preserving-import cases. See `proposal_array_merge.md` §C1-C2.
+      NOTE: s4e-V3 landed the getTree+doctor corpus (new area `doctor/`,
+      `pipeline_views` grew 12→25, generator sha updated to `fbc0d4d9…`).
+      T-104 is specifically the array-merge mode matrix (Layer 1
+      corpus for `both`/`object`/`object` divergence vs baseline), not the tree/doctor
+      areas. Separate slice, still open.
+- [ ] **T-105** Deliver handoff **F4** (array-mode grammar + identity rule +
+      secret-preservation pass) to the Python team in
+      `local_aiset_python_notes.md`. See `proposal_array_merge.md` §C4. Tier-1: this closes
+      the cross-impl mutual-compatibility gap the moment Python lands.
+- [ ] **T-106** Surface the four knobs (`preference`, `arrayMode`, `loadPreference`,
+      `preserveLocalSecrets`) on the import/export dialog in
+      `aiset_flutter` (stage 3 UI extended), and ensure the
+      UI warning text names the active combination.
+      See `proposal_array_merge.md` §D1-D2. Defaults hidden until the relevant permission applies.
+- [ ] **T-107** Update `docs/grammars.md` with an "Array merge" section (grammar,
+      identity rule, wire names). Create `spec_array_merge.md` scoped spec
+      per `AGENTS.md`. See `proposal_array_merge.md` §D3-D5.
+- [ ] **T-108** T-51 doc follow-up: add a paragraph to `README.md`
+      "Security notes" and to `commands.md` recording the
+      atomic-write temp-name hazard and the documented accept-and-
+      document posture + re-open condition. (Pure-doc session; small.)
+
+## Stage 3 residuals (post-close, non-blocking)
+- [ ] **T-110** A11Y-LEAF-ICON-DUP-LABEL (low, nit): leaf "add"/"reveal" icon
+      button's accessible name is the visible token ("add\nadd") instead of
+      the wrapper's descriptive label. Decide in the next a11y polish whether
+      to hoist the descriptive name onto the actionable node.
+- [ ] **T-111** Stale comments left after T-77/u3-a11y-fix:
+      `editor_structural_commands_test.dart:194-199` describes the pre-fix
+      shared-FocusNode workaround as live; `editor_search_status_test.dart:693` carries a
+      "KNOWN LIB BUG S3D-LASTAPPLY-01" comment but the bug IS FIXED (test green).
+      Both are comment-only edits; bundle with the next time those files are touched.
 
 ## Reporting hygiene
 

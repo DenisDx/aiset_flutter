@@ -12,8 +12,29 @@
 ///   Objects merge recursively; a scalar, a list, a null or a type mismatch keeps
 ///   the base value. A key only the update has is added; a key only the
 ///   base has is kept. For `aiui` the main config is the base and a plugin's
-///   defaults are the update, so user settings win.
+///   defaults are the update, so user settings win. An array↔array collision is
+///   the one place where [ArrayMergeMode] can take the decision out
+///   of the preference's hands.
 /// * [MergePreference.update]: the update replaces the base on a conflict.
+///
+/// Two arrays under the same key are a third decision, the `arrayMode` of
+/// `SPEC_.md` amendment 49 §49.2:
+///
+/// * [ArrayMergeMode.replace] (the default): the whole array is the
+///   preferred side's, exactly as before. Nothing is combined by element.
+/// * [ArrayMergeMode.both]: the union by the §49.3 identity rule — an
+///   element is kept when either input has it, an element both have
+///   appears once, and the surviving copy is the preferred side's.
+/// * [ArrayMergeMode.object]: a non-object element comes from the update alone
+///   and an object element unions as in [ArrayMergeMode.both], which is the
+///   shape a real configuration has: lists are homogeneous, so the
+///   task is to combine object lists and replace scalar lists.
+///
+/// Identity for those two modes is the canonical-key rule of §49.3, not
+/// `==` and not the baseline helpers: `1`, `1.0`, `true` and `"1"` are one
+/// value, `null` and a placeholder are identical only to themselves, an array
+/// element is identical by membership rather than position, and an object
+/// element by a recursive key-by-key comparison.
 ///
 /// Neither mode merges two arrays by item identity, and neither mode is a
 /// delete: a key absent from the update survives.

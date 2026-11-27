@@ -73,7 +73,7 @@ void main() {
 
   // -- 1. the migration is text-identical ----------------------------------
 
-  test('all 126 chrome resources equal the goldens the widget tests '
+  test('all 132 chrome resources equal the goldens the widget tests '
       'assert', () {
     final chrome = lookupAppLocalizations(const Locale('en'));
     final mismatches = <String>[
@@ -222,6 +222,19 @@ void main() {
           AisetEditorStrings.noteLoadedFromInvalid) 'noteLoadedFromInvalid',
       if (chrome.noteLoadedFromAdapter !=
           AisetEditorStrings.noteLoadedFromAdapter) 'noteLoadedFromAdapter',
+      // Slice 4d: the raw source view (`SPEC.md` amendment 14).
+      if (chrome.actionShowSource != AisetEditorStrings.actionShowSource)
+        'actionShowSource',
+      if (chrome.hintSourceToggle != AisetEditorStrings.hintSourceToggle)
+        'hintSourceToggle',
+      if (chrome.titleSourceSection != AisetEditorStrings.titleSourceSection)
+        'titleSourceSection',
+      if (chrome.titleDescriptorSection !=
+          AisetEditorStrings.titleDescriptorSection) 'titleDescriptorSection',
+      if (chrome.hintDescriptorToggle !=
+          AisetEditorStrings.hintDescriptorToggle) 'hintDescriptorToggle',
+      if (chrome.statusSourceHidden != AisetEditorStrings.statusSourceHidden)
+        'statusSourceHidden',
     ];
     // ONE entry per diverged key: every failing key name
     // prints, not just the first value pair.

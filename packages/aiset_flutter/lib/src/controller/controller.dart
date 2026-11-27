@@ -165,6 +165,21 @@ class AisetEditorController extends ChangeNotifier {
   final AisetBootstrapSession? _session;
 
   AisetSnapshot? _snapshot;
+
+  // The cached getTree capability map (UI-1b, `proposal_stage4_service_operations.md`
+  // §D6 ESCALATE-1 / §A3 step (b)): the SINGLE capability source the `can*`
+  // queries below answer from, so the controller keeps no second
+  // copy of the write path's rules (the F-V2B drift class). `_treeCacheGeneration`
+  // bumps whenever [_snapshot] mutates, so a refresh started against an
+  // older snapshot can never overwrite the newer map; a NULL cache is
+  // the legitimate degraded state (a principal with neither tree read, or a
+  // controller that has not loaded yet) and the `can*` methods then
+  // answer from the COMPILED DESCRIPTOR — the pre-UI-1b logic, kept as the
+  // documented fallback. Entirely private state: the public API is the
+  // same `bool can*(String path)` contract of amendment 16.
+  AisetTreeNode? _treeCache;
+  int _treeCacheGeneration = 0;
+
   final List<AisetOperation> _staged = [];
   AisetConflictState? _conflict;
   AisetPendingValidation? _lastValidation;
@@ -501,6 +516,11 @@ class AisetEditorController extends ChangeNotifier {
     if (write.stored) {
       try {
         _snapshot = await service.load(documentId, principal: principal);
+        // The snapshot moved: the capability map is refreshed
+        // with it (UI-1b). On the failed load above the
+        // kept snapshot stays the editor's view, so the kept cache
+        // stays its map; nothing stale is adopted either way.
+        await _refreshTreeCache();
       } on AisetFailure {
         // A principal with `write` but no effective read cannot
         // refresh the view: the commit still stands, so the
@@ -556,6 +576,9 @@ class AisetEditorController extends ChangeNotifier {
       return AisetReloadResult._(failure: failure);
     }
     _snapshot = next;
+    // The authoritative base moved: the capability map is
+    // refreshed with it (UI-1b).
+    await _refreshTreeCache();
     _conflict = null;
     _lastValidation = null;
     _notify();
@@ -572,8 +595,77 @@ class AisetEditorController extends ChangeNotifier {
     _ensureOpen();
     final loaded = await service.load(documentId, principal: principal);
     _snapshot = loaded;
+    // Alongside the snapshot the controller caches the getTree
+    // capability map the can* queries answer from (UI-1b).
+    await _refreshTreeCache();
     _notify();
     return loaded;
+  }
+
+  // -- the raw source view (`SPEC.md` amendment 14, slice 4d) ---------------------
+
+  /// The stored source text behind the CURRENT snapshot: the "raw
+  /// source" view of `SPEC.md` amendment 14 (T-64, SRC-01), served
+  /// read-only — there is no write path through here, and the view
+  /// shows exactly what was loaded.
+  ///
+  /// What is returned is [AisetSnapshot.sourceText]: the lossless
+  /// CST source text of the stored document with its comments,
+  /// placeholders and formatting — NOT the JSON5 candidate re-encode
+  /// the validate surface reports.
+  ///
+  /// The answer is the service's SEC-01 projection and nothing else:
+  /// a principal without [AisetPermission.readSource] — and a
+  /// document whose raw source the projection withholds from this
+  /// principal (`AisetSnapshot.rawSourceVisible` false, the same
+  /// state whose [AisetSnapshot.sourceText] READ throws
+  /// `SECRET_ACCESS_DENIED`; see `SPEC.md` amendment 26/SEC-01) —
+  /// gets `null`. This method introduces NO second redaction
+  /// mechanism and grants nothing the principal's own permissions do
+  /// not already give.
+  ///
+  /// A caller failure (a document that vanished since the last load)
+  /// propagates as the service's typed [AisetFailure] — never a
+  /// silent downgrade to `null`.
+  ///
+  /// [includeSecrets] asks for the view WITH the secret values. It
+  /// does NOT make the read permission-free and it strips
+  /// nothing either: the service applies the principal's own SEC-01
+  /// projection to the read no matter what the flag says, so both
+  /// spellings answer from the same authorized snapshot.
+  Future<String?> loadSource({bool includeSecrets = false}) async {
+    _ensureOpen();
+    // The `readSource` gate is the whole-document-surface
+    // precedent of `AisetService.exportDocument`; the
+    // [includeSecrets] flag is deliberately inert against the
+    // permission model — it never adds a read and never invents a
+    // redaction, so the authorized snapshot IS the answer either way.
+    if (!principal.has(AisetPermission.readSource)) return null;
+    final snapshot = _snapshot ?? await service.load(documentId, principal: principal);
+    if (!snapshot.rawSourceVisible) return null;
+    return snapshot.sourceText;
+  }
+
+  /// The raw descriptor view of `SPEC.md` amendment 14 (the
+  /// `settings_descriptor_raw` binding of T-64): the exact descriptor
+  /// SOURCE text the document is registered with — not a
+  /// re-encode of the compiled descriptor.
+  ///
+  /// The service is the enforcement point
+  /// ([AisetService.descriptorSourceOf] throws `FORBIDDEN` without the
+  /// permission); the [AisetPermission.descriptorRaw] check here is
+  /// what lets the headless contract answer `null` for "no view"
+  /// instead of throwing, like [loadSource].
+  ///
+  /// A descriptor is metadata (titles, defaults, pointers — never a
+  /// configured value), so the SEC-01 projection does not apply to
+  /// it; `null` is answered by the permission alone. A caller
+  /// failure (an unregistered document) propagates as the service's
+  /// typed [AisetFailure].
+  Future<String?> loadDescriptorSource() async {
+    _ensureOpen();
+    if (!principal.has(AisetPermission.descriptorRaw)) return null;
+    return service.descriptorSourceOf(documentId, principal: principal);
   }
 
   // -- queries -------------------------------------------------------------------
@@ -698,8 +790,16 @@ class AisetEditorController extends ChangeNotifier {
   /// [applyPending] time stays authoritative (HUI-09), including the
   /// rules a per-path query cannot see (a whole-container
   /// `set` sneaking a changed protected descendant).
+  ///
+  /// UI-1b (`proposal_stage4_service_operations.md` §D6 ESCALATE-1): with a
+  /// capability map cached from [AisetService.getTree] the answer is
+  /// that node's `edit`; a path the map does not carry (or no cache at
+  /// all) falls through to the descriptor conjunction below, the documented
+  /// degradation of an absent snapshot cache.
   bool canEdit(String path) {
     if (path.isEmpty) return false; // the root pointer is read-only in v1, service rule
+    final caps = _capsAt(_treeCache, path);
+    if (caps != null) return caps.edit;
     final node = _nodeAtSafe(path);
     if (node == null) return false; // undeclared: no ordinary write vocabulary, see canDrop
     if (!principal.has(AisetPermission.write)) return false;
@@ -715,7 +815,22 @@ class AisetEditorController extends ChangeNotifier {
   /// per-key governance of a dynamic object
   /// (`key_pattern`, `key_enum`) is checked by the service on apply
   /// (HUI-09), not guessed here.
+  ///
+  /// UI-1b: the map answers `add` for an array container and
+  /// `addChild` for an object container (both probed through the write
+  /// path's own `_authorizeAdd` seam, F-V2B-1), so the map-path answer
+  /// is their disjunction; an array that is absent from the
+  /// source answers false there where the descriptor copy answered true.
   bool canAdd(String containerPath) {
+    final row = _nodeInCache(_treeCache, containerPath);
+    if (row != null && row.exists) {
+      return row.capabilities.add || row.capabilities.addChild;
+    }
+    // Not in the map, or ABSENT from the document: the
+    // descriptor fallback answers — for an absent container that
+    // is the create-then-fill mount point of the widget
+    // (the add GOES to the row's own pointer), which is
+    // exactly what the descriptor's container shape allows.
     if (!principal.has(AisetPermission.write)) return false;
     final parent = _nodeAtSafe(containerPath);
     if (parent == null) return false;
@@ -735,8 +850,17 @@ class AisetEditorController extends ChangeNotifier {
   /// with no dynamic children (the service refuses all four), the
   /// secret edit rule honored, and the position present in the
   /// CURRENT authorized view.
+  ///
+  /// UI-1b: the map's `remove` IS this conjunction — the write path's own
+  /// `_authorizeRemoval` seam probed at the exact pointer, plus
+  /// the presence the `remove` operation requires. (The container-level
+  /// `removeChild` is NOT a candidate here: it answers "could one key of
+  /// this container be removed", so OR-ing it would promise removal for a
+  /// closed container's own fixed position, which `applyOperations` refuses.)
   bool canRemove(String path) {
     if (path.isEmpty) return false;
+    final caps = _capsAt(_treeCache, path);
+    if (caps != null) return caps.remove;
     return _protectionsAllowRemoval(path) && _pathInAuthorizedView(_snapshot, path);
   }
 
@@ -745,8 +869,25 @@ class AisetEditorController extends ChangeNotifier {
   /// read-only / const / fixed declared child / secret edit rule), an
   /// OBJECT parent, plus presence in the authorized view. The new
   /// key's own governance is checked by the service on apply (HUI-09).
+  ///
+  /// UI-1b: the map carries no rename flag, so the map answer is the
+  /// rename MECHANISM — removing the OLD key and creating the NEW one
+  /// (`_applyRename` runs exactly those two gates). The removal half is the
+  /// node's own `remove`; the creation half is the PARENT container's
+  /// `add_child` (that capability describes the container and is false
+  /// on every entry node, so the conjunction is asked where the map
+  /// puts it). Scratch-adjudicated against `applyOperations`: `/profiles/p1`
+  /// accepted (remove + parent addChild), `/volume`, `/locked`,
+  /// `/api/token` refused (remove false), array items refused
+  /// (an array's addChild is false).
   bool canRename(String path) {
     if (path.isEmpty) return false;
+    final caps = _capsAt(_treeCache, path);
+    if (caps != null) {
+      final split = _splitSafe(path);
+      if (split == null) return false; // malformed: fail closed, as below
+      return caps.remove && (_capsAt(_treeCache, split.parentPointer)?.addChild ?? false);
+    }
     final split = _splitSafe(path);
     if (split == null) return false;
     final parent = _nodeAtSafe(split.parentPointer);
@@ -758,8 +899,14 @@ class AisetEditorController extends ChangeNotifier {
   /// items of an array move, a `read_only` or `const` ARRAY may not be
   /// reordered, and a secret item needs the secret edit permission —
   /// the service's own `move` rules, plus presence in the authorized view.
+  ///
+  /// UI-1b: the map's `reorder` IS these rules (the
+  /// `_authorizeMove` conjunction; only an array item's entry
+  /// carries it true).
   bool canMove(String path) {
     if (path.isEmpty) return false;
+    final caps = _capsAt(_treeCache, path);
+    if (caps != null) return caps.reorder;
     if (!principal.has(AisetPermission.write)) return false;
     final snapshot = _snapshot;
     if (snapshot == null) return false;
@@ -777,6 +924,25 @@ class AisetEditorController extends ChangeNotifier {
   /// Whether the UNDECLARED key at [path] may be dropped (the
   /// service's `drop` operation — it never replaces the [canRemove]
   /// vocabulary for a declared key).
+  ///
+  /// UI-1b keeps this query DESCRIPTOR-BASED, the recorded option of
+  /// the §D6 ESCALATE-1 probe note ("canDrop CANNOT be a pure
+  /// node lookup … or keep canDrop descriptor-based and record
+  /// why"): an UNDECLARED key has no map node of its own, and the
+  /// candidate parent-capability derivation `parent.addChild &&
+  /// !declared` is scratch-adjudicated WRONG — on this fixture the
+  /// root answers `addChild: true` (its declared-absent `extra`
+  /// is creatable) while `applyOperations` refuses the drop of
+  /// the undeclared `/ghost` both ways: ABSENT it dies on the
+  /// authorization stage's `Missing object key` veto (the batch
+  /// reports invalid), STORED under the CLOSED root it is invisible to the
+  /// authorized view and the batch validates invalid, so the
+  /// map path would flip the pinned `canDrop('/ghost') == false` to a
+  /// promise the write path refuses. `addChild` is the ADD vocabulary,
+  /// not the drop one. The rule `_authorizeDrop` actually
+  /// runs (undeclared, object parent, not read-only, secret gate,
+  /// presence) is what the body below mirrors, so there is no second
+  /// truth to drift from.
   bool canDrop(String path) {
     if (path.isEmpty) return false;
     if (!principal.has(AisetPermission.write)) return false;
@@ -814,6 +980,7 @@ class AisetEditorController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _snapshot = null;
+    _treeCache = null;
     _staged.clear();
     _conflict = null;
     _lastValidation = null;
@@ -846,6 +1013,82 @@ class AisetEditorController extends ChangeNotifier {
     }
   }
 
+  /// The cached getTree snapshot's node at [path], or `null`
+  /// when no map is cached or the map carries no node for that
+  /// pointer (UI-1b). An UNDECLARED stored key is absent from the
+  /// map by the serializer's own shape, which is why
+  /// [canDrop] keeps its descriptor rule.
+  AisetTreeNode? _nodeInCache(AisetTreeNode? root, String path) {
+    if (root == null) return null;
+    if (root.path == path) return root;
+    return _descendCache(root, path);
+  }
+
+  /// The capabilities of the cached map node at [path], or `null` for
+  /// an absent cache or node — the callers then answer from the
+  /// compiled descriptor, the documented fallback of the absent
+  /// cache (§D6 ESCALATE-1).
+  AisetNodeCapabilities? _capsAt(AisetTreeNode? root, String path) =>
+      _nodeInCache(root, path)?.capabilities;
+
+  /// The ONE walk on the capability map: a depth-first search
+  /// by the canonical pointer each [AisetTreeNode.path] carries (no
+  /// pointer parsing, so a malformed path is simply
+  /// not-in-the-map and the caller falls back). It is bounded by the
+  /// fragment's node count — [AisetService.getTree] fetches the whole
+  /// fragment by default (`path = ''` is the root), so until a
+  /// per-fragment fetch exists the bound is the document's
+  /// node count, once per query against the cached snapshot.
+  static AisetTreeNode? _descendCache(AisetTreeNode node, String path) {
+    for (final child in node.children ?? const <AisetTreeNode>[]) {
+      if (child.path == path) return child;
+      final found = _descendCache(child, path);
+      if (found != null) return found;
+    }
+    for (final item in node.items ?? const <AisetTreeNode>[]) {
+      if (item.path == path) return item;
+      final found = _descendCache(item, path);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  /// Adopts a fresh capability map from [AisetService.getTree] into
+  /// [_treeCache] (UI-1b). Called on the same await
+  /// boundaries that populate [_snapshot] (load, reload, the
+  /// applied-write and the uncertain-adopt refresh): the generation
+  /// is bumped FIRST, so during the fetch the can* queries answer
+  /// from the descriptor fallback rather than a map of the superseded
+  /// snapshot, and a refresh that overlapped a newer snapshot mutation
+  /// (its generation bump) is DISCARDED, never adopted late.
+  ///
+  /// The view order is the probe-documented fallback: the
+  /// source view answers for a `readSource` principal; for one
+  /// without it [AisetService.getTree] throws `FORBIDDEN` (its gate), so
+  /// the effective view is retried — both views answer
+  /// the SAME per-node capabilities. When NEITHER read is held the
+  /// cache stays absent: a legitimate degraded state, and every
+  /// can* query keeps answering from the compiled descriptor,
+  /// the pre-UI-1b logic, unchanged as the fallback branch.
+  Future<void> _refreshTreeCache() async {
+    final generation = ++_treeCacheGeneration;
+    _treeCache = null; // invalidate the superseded map synchronously
+    AisetTreeNode? tree;
+    try {
+      // The SOURCE view is getTree's default; the comment
+      // spells out which read the call asks for.
+      tree = await service.getTree(documentId, principal: principal);
+    } on Object {
+      try {
+        tree = await service.getTree(documentId,
+            principal: principal, view: AisetTreeView.effective);
+      } on Object {
+        tree = null; // no tree read at all: the descriptor fallback answers
+      }
+    }
+    if (generation == _treeCacheGeneration) _treeCache = tree;
+  }
+
   /// The protection half of the remove/rename conjunction: the
   /// node exists, the write permission is held, and none of the
   /// descriptor restrictions the service applies refuses it.
@@ -867,6 +1110,10 @@ class AisetEditorController extends ChangeNotifier {
   Future<void> _adoptCurrent() async {
     try {
       _snapshot = await service.load(documentId, principal: principal);
+      // Same rule as the applied-write branch: the map is
+      // refreshed only when the snapshot actually moved, and an
+      // unchanged snapshot keeps its unchanged map.
+      await _refreshTreeCache();
     } on AisetFailure {
       // The refresh itself failed; keeping the previous snapshot is
       // honest: it is still what the editor last SAW, and the next

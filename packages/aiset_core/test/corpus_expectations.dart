@@ -100,6 +100,7 @@ const List<String> compatAreas = [
   'pipeline_revision_pair',
   'pipeline_views',
   'pipeline_callbacks',
+  'doctor',
 ];
 
 /// The generated corpus directory, or a [StateError] explaining the broken

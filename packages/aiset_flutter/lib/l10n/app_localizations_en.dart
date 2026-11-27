@@ -395,4 +395,337 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noteLoadedFromAdapter => 'Loaded from a non-file source';
+
+  @override
+  String get actionShowSource => 'Source';
+
+  @override
+  String get hintSourceToggle => 'Show or hide the read-only source view';
+
+  @override
+  String get titleSourceSection => 'Source';
+
+  @override
+  String get titleDescriptorSection => 'Descriptor';
+
+  @override
+  String get hintDescriptorToggle => 'Show or hide the descriptor source text';
+
+  @override
+  String get statusSourceHidden =>
+      'The raw source is not available to this principal';
+
+  @override
+  String get actionOperations => 'More';
+
+  @override
+  String get hintOperations => 'More document operations';
+
+  @override
+  String get actionImport => 'Import JSON5';
+
+  @override
+  String get hintImportDisabled =>
+      'Import requires a host file picker or document reader that is not wired in this build.';
+
+  @override
+  String get actionExport => 'Export JSON5';
+
+  @override
+  String get hintExportDisabled =>
+      'Export requires a host save or share destination that is not wired in this build.';
+
+  @override
+  String get actionDoctor => 'Doctor';
+
+  @override
+  String get hintDoctorDisabled => 'Doctor is wired in UI-2.';
+
+  @override
+  String get actionLkg => 'Last known good';
+
+  @override
+  String get hintLkgDisabled => 'Last known good panel is wired in UI-5.';
+
+  @override
+  String get panelClose => 'Close';
+
+  @override
+  String get doctorTitle => 'Doctor';
+
+  @override
+  String get hintDoctor => 'Diagnose the document';
+
+  @override
+  String get doctorBusy => 'Diagnosing…';
+
+  @override
+  String get doctorStatus => 'Status';
+
+  @override
+  String get doctorValid => 'Document is valid';
+
+  @override
+  String get doctorInvalid => 'Document is invalid';
+
+  @override
+  String get doctorStatusNote =>
+      'The loaded-from and invalid-on-disk state stays on the editor status line; this panel does not repeat it.';
+
+  @override
+  String get doctorIssuesHeader => 'Issues';
+
+  @override
+  String get doctorSkipsHeader => 'Not repaired';
+
+  @override
+  String get doctorFixNone => 'Report-only — no automatic fix';
+
+  @override
+  String get doctorClassClamp => 'Clamp to a bound (clamp)';
+
+  @override
+  String get doctorClassCoerce => 'Convert type (coerce)';
+
+  @override
+  String get doctorClassDropUnknown => 'Drop undeclared key (drop_unknown)';
+
+  @override
+  String get doctorClassSelected => 'Selected';
+
+  @override
+  String get doctorClassUnselected => 'Not selected';
+
+  @override
+  String get doctorClassNote =>
+      'Repairs are selected by CLASS: clearing one row of a class clears the whole class.';
+
+  @override
+  String get doctorSafeRepair => 'Safe repair (clamp only)';
+
+  @override
+  String get doctorApplyRepairs => 'Apply selected repairs';
+
+  @override
+  String get doctorConfirmIntro =>
+      'The selected repair classes plan the repairs listed below; they are applied as one batch.';
+
+  @override
+  String get doctorConfirmDoc01 =>
+      'If the document would still be invalid after these repairs, nothing is written';
+
+  @override
+  String get doctorAppliedOk => 'Repairs applied';
+
+  @override
+  String get doctorNotApplied => 'Nothing was written';
+
+  @override
+  String get doctorReread => 'Re-diagnose';
+
+  @override
+  String get doctorReloadReread => 'Reload & re-diagnose';
+
+  @override
+  String get doctorPermissionHint =>
+      'This principal may not write the document, so no repair can be applied.';
+
+  @override
+  String get doctorSkipNotSelected => 'Not selected';
+
+  @override
+  String get doctorSkipForbidden => 'Permission missing';
+
+  @override
+  String get doctorSkipStillInvalid =>
+      'Full repair not possible — nothing was repaired. Fix the remaining report-only issues by hand.';
+
+  @override
+  String get doctorSkipSecretSubtree => 'Secret subtree';
+
+  @override
+  String get doctorIssueFixed => 'Fixed';
+
+  @override
+  String get doctorRenameHint => 'Suggestion';
+
+  @override
+  String get hintExport => 'Export a copy of the saved document';
+
+  @override
+  String get exportTitle => 'Export JSON5';
+
+  @override
+  String get exportBusy => 'Preparing the copy…';
+
+  @override
+  String get exportSavedVersionNote =>
+      'Exports the SAVED document only; the unsaved draft is not in the copy.';
+
+  @override
+  String get exportSecretsLabel => 'Include secret values (unsafe)';
+
+  @override
+  String get exportSecretsDisabledHint =>
+      'Requires the settings_export_secret and settings_read_secret permissions.';
+
+  @override
+  String get exportSecretConfirmCheck =>
+      'I understand this copy will contain the secret values in plain text';
+
+  @override
+  String get exportSecretStrippedLabel =>
+      'This copy is a secret-stripped copy: secret fields and their subtrees are ABSENT (not redacted) so a later merged import will not overwrite local secrets.';
+
+  @override
+  String get exportWithSecretsLabel =>
+      'This copy contains the secret values in plain text.';
+
+  @override
+  String get exportArraySecretNote =>
+      'Note: with the default whole-array merge mode, a secret stored INSIDE an array is still overwritten by a later merged import — omission cannot express \'keep my array item\'. The amendment 49 array-merge modes and the `preserveLocalSecrets` pass close this limitation.';
+
+  @override
+  String get exportConfirmButton => 'Export';
+
+  @override
+  String get exportDone => 'Copy written';
+
+  @override
+  String get exportRefused => 'The copy was not written';
+
+  @override
+  String get hintImport => 'Import a JSON5 file into the saved document';
+
+  @override
+  String get importTitle => 'Import JSON5';
+
+  @override
+  String get importReading => 'Reading the selected source…';
+
+  @override
+  String get importPreviewing => 'Reviewing the merged result…';
+
+  @override
+  String get importMergeNote =>
+      'The selected file is merged into the saved document; whole-document replacement is not offered here.';
+
+  @override
+  String get importSourceLabel => 'Selected source';
+
+  @override
+  String get importFlagsTitle => 'Merge flags';
+
+  @override
+  String get importPrefLabel => 'Conflict preference';
+
+  @override
+  String get importArrayModeLabel => 'Array merge mode';
+
+  @override
+  String get importLoadPrefLabel => 'Base document';
+
+  @override
+  String get importPreserveLabel => 'Preserve local secrets';
+
+  @override
+  String get importDiffTitle => 'Affected pointers';
+
+  @override
+  String get importDiffAdded => 'added';
+
+  @override
+  String get importDiffChanged => 'changed';
+
+  @override
+  String get importDiffRemoved => 'removed';
+
+  @override
+  String get importDiffEmpty => 'The merge changes nothing.';
+
+  @override
+  String get importCandidateTitle => 'Merged result';
+
+  @override
+  String get importCandidateHidden =>
+      'The merged text is not available to this principal.';
+
+  @override
+  String get importCommitButton => 'Import and commit';
+
+  @override
+  String get importPermissionHint =>
+      'This principal may not write the document, so the import cannot be committed.';
+
+  @override
+  String get importStaleReview =>
+      'The document changed while you reviewed; nothing was overwritten. Reload and review again.';
+
+  @override
+  String get importReloadReview => 'Reload & review again';
+
+  @override
+  String get importDone => 'Import committed';
+
+  @override
+  String get importApplyFailed =>
+      'Stored, but applying the new configuration failed';
+
+  @override
+  String get importRefused => 'The import was refused';
+
+  @override
+  String get importValueOn => 'on';
+
+  @override
+  String get importValueOff => 'off';
+
+  @override
+  String get hintLkg => 'Show the last-known-good status for this document';
+
+  @override
+  String get lkgTitle => 'Last known good';
+
+  @override
+  String get lkgLoading => 'Consulting the backup chain…';
+
+  @override
+  String get lkgOutcomeRecovered =>
+      'A valid last-known-good copy is available.';
+
+  @override
+  String get lkgRecoveredNote =>
+      'The copy is what the chain holds now, validated against this document\'s current descriptor at read time.';
+
+  @override
+  String get lkgOnRecoveredCopy =>
+      'This session is currently showing a recovered copy, not the current file.';
+
+  @override
+  String get lkgRevisionLabel => 'Last-known-good revision';
+
+  @override
+  String get lkgUseAsImport => 'Use the recovered copy as Import source';
+
+  @override
+  String get lkgOutcomeAbsent => 'The backup chain has no saved copies yet.';
+
+  @override
+  String get lkgOutcomeUnavailable =>
+      'This storage backend does not support last-known-good copies.';
+
+  @override
+  String get lkgOutcomeAllInvalid =>
+      'Saved copies exist, but none of them validates against the current descriptor.';
+
+  @override
+  String get lkgOutcomeStorageError =>
+      'The backup chain could not be consulted.';
+
+  @override
+  String get lkgCurrentUntouched =>
+      'Nothing was changed: the current document is untouched.';
+
+  @override
+  String get lkgRetry => 'Retry';
 }

@@ -1,0 +1,52 @@
+{
+  "schema": "1",
+  "area": "doctor",
+  "id": "doctor_safe_apply_ok",
+  "description": "Design B6.2 (probe D3): the only violation is a clamped maximum, so fix=true (the safe class) applies one set repair, reports applied=true with a new revision, and the file now holds the clamped bound.",
+  "classes": [
+    "apply",
+    "clamp",
+    "accept",
+    "doctor"
+  ],
+  "input": "{ port: 70000, host: \"h\", enabled: true, workers: 2 }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    port:    { type: \"int\", minimum: 1, maximum: 65535 },\n    host:    { type: \"string\" },\n    enabled: { type: \"bool\" },\n    level:   { type: \"union\", children_options: [ { type: \"int\" }, { type: \"string\" } ] },\n    workers: { type: \"int\" },\n  } } }\n",
+  "config": "{ port: 70000, host: \"h\", enabled: true, workers: 2 }\n",
+  "fix": true,
+  "principal": "demo",
+  "expected": {
+    "applied": true,
+    "descriptor_revision": null,
+    "document": "cfg",
+    "fileAfter": "{ port: 65535, host: \"h\", enabled: true, workers: 2 }\n",
+    "fileUnchanged": false,
+    "fixes": [
+      {
+        "action": "set",
+        "after": 65535,
+        "before": 70000,
+        "class": "clamp",
+        "path": "/port",
+        "rule": "maximum"
+      }
+    ],
+    "issues": [
+      {
+        "after": 65535,
+        "before": 70000,
+        "fix": "clamp",
+        "hasMessage": true,
+        "path": "/port",
+        "resolved": true,
+        "rule": "maximum",
+        "severity": "error"
+      }
+    ],
+    "new_revision": null,
+    "ok": true,
+    "result": "reported",
+    "revision": null,
+    "skipped": [],
+    "valid": true
+  }
+}

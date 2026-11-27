@@ -867,6 +867,133 @@ def run_revision_pair(case: dict) -> dict:
 # the read views (SPEC.md amendments 2 and 6)
 # ---------------------------------------------------------------------------
 
+# -- the tree projection helpers (SPEC.md amendment 14 getTree) --
+
+# The tree kinds whose row is a VALUE (the baseline's own
+# `_kind_of` vocabulary); a container's value is its children/items,
+# never one whole-subtree slice, which is Dart `getTree`'s documented
+# container rule (`get_tree.dart`).
+LEAF_KINDS = ("leaf", "array_item", "undeclared")
+# The nested descriptor projections inside one node's `field` map.
+# They re-describe the WHOLE subtree under the position, not the
+# position itself, so the per-row contract field is the FLAT
+# metadata only; the untruncated subtree projection lives once in the
+# `node` evidence. Dart's `getTree` answers one flat metadata map per row
+# (`get_tree.dart` `_fieldFor`) and never recurses, so this is exactly
+# where the two projections are defined to meet.
+NESTED_FIELD_KEYS = ("children", "children_options", "additional_children",
+                     "description_localized", "title_localized")
+
+
+def strip_tokens(value: object) -> object:
+    """The design A4 determinism rule: a content-addressed
+    `sha256:...` revision token pins nothing behavioral, so every one of
+    them (at any depth) becomes null. Everything else is kept verbatim,
+    which is what makes the stored `node` the executed baseline bytes.
+    """
+    if isinstance(value, dict):
+        return {k: strip_tokens(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [strip_tokens(v) for v in value]
+    if isinstance(value, str) and value.startswith("sha256:"):
+        return None
+    return value
+
+
+def render_effective_text(value: object) -> str:
+    """The effective value rendered as text the way a tree row shows
+    it: `true`/`false`, an explicit `null`, a number without a float tail,
+    a string verbatim. The Dart `getTree` leaf rendering agrees on every
+    scalar form the corpus uses."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def flat_field(field: object) -> object:
+    """One row's descriptor metadata: the FLAT keys only
+    (see NESTED_FIELD_KEYS), so it is comparable against the Dart
+    `getTree` per-row field. `field: null` (an undeclared position)
+    stays null."""
+    if not isinstance(field, dict):
+        return field
+    return {k: strip_tokens(v) for k, v in field.items() if k not in NESTED_FIELD_KEYS}
+
+
+def project_tree(node: dict, view: str, pins: dict, rows: list) -> None:
+    """Walk the executed baseline tree once, in the baseline's own
+    emission order, and collect the members that ARE the `getTree`
+    contract (the subset where Dart's projection
+    provably agrees with the baseline):
+
+    * every row: `path, exists, accessDenied, kind, type, apply`;
+    * a leaf-ish row additionally carries `viewText` (the
+      selected view's value text) and its flat descriptor `field`; a
+      DENIED row additionally carries its flat `field`;
+    * a pinned row additionally carries the named `capabilities`
+      members (the capability-matrix and divergence rows);
+    * a container row carries its ordered `childPaths`/`itemPaths`
+      (the sequence IS the contract: file order, then declared-absent keys
+      in declaration order).
+
+    Provenance/origin, `format`, `template`, `additional_child`,
+    `default_applied` and a container's whole-subtree source slice are NOT
+    projected: the design's documented V1 boundaries (`get_tree.dart`)
+    define a different shape for them, so a parity
+    corpus must not pretend they agree. The full baseline node travels
+    beside the rows as the `node` evidence bytes."""
+    kind = node["kind"]
+    denied = node["access_denied"]
+    row: dict = {
+        "path": node["path"],
+        "exists": node["exists"],
+        "accessDenied": denied,
+        "kind": kind,
+        "type": node["type"],
+        "apply": node["apply"],
+    }
+    if kind in LEAF_KINDS:
+        # An ABSENT position has no text in either view; an explicit
+        # stored null is the TEXT "null", which keeps absent and null
+        # two states (SPEC.md amendment 2).
+        row["viewText"] = (
+            (node.get("value_text") if view == "source"
+             else render_effective_text(node.get("effective")))
+            if node["exists"] else None
+        )
+    if kind in LEAF_KINDS or denied:
+        row["field"] = flat_field(node.get("field"))
+    wanted = pins.get(node["path"])
+    if wanted:
+        row["capabilities"] = {m: (node.get("capabilities") or {}).get(m) for m in wanted}
+    children = node.get("children") or []
+    items = node.get("items") or []
+    if children:
+        row["childPaths"] = [child["path"] for child in children]
+    if items:
+        row["itemPaths"] = [item["path"] for item in items]
+    rows.append(row)
+    for child in children + items:
+        project_tree(child, view, pins, rows)
+
+
+def _pins_by_path(query: dict) -> dict:
+    """`{"path": p, "member": m}` pins grouped into
+    `{p: [members]}`; a `field` member needs no grouping because a
+    leaf or denied row already carries its flat field map."""
+    grouped: dict = {}
+    for pin in query.get("pins") or []:
+        if pin["member"] == "field":
+            continue
+        grouped.setdefault(pin["path"], []).append(pin["member"])
+    return grouped
+
 
 def run_view_case(case: dict) -> dict:
     """Drive one read view through the baseline service.
@@ -876,7 +1003,12 @@ def run_view_case(case: dict) -> dict:
     `effective`   the whole effective snapshot and its
                   provenance map;
     `get`         one pointer: exists, default_applied, the effective
-                  value and the provenance entry for that pointer.
+                  value and the provenance entry for that pointer;
+    `tree`        one subtree snapshot for an editor
+                  (`AisetService.getTree`, `SPEC.md` amendment 14,
+                  §4e design A4): the executed baseline payload with every
+                  content-addressed token nulled (the design's determinism
+                  rule) plus the projected contract members.
 
     Both record the descriptor and source revisions, so the
     revision pair a client would submit is pinned too.
@@ -893,9 +1025,58 @@ def run_view_case(case: dict) -> dict:
             return {"id": case["id"], "area": area, "ok": True,
                     "result": "setup_error", **describe_error(exc)}
         principal = principal_for(case, demo)
-        pointer = case.get("query", {}).get("pointer", "")
+        query = case["query"]
+        pointer = query.get("pointer", "")
+        if query["op"] == "tree":
+            # The getTree surface (SPEC.md amendment 14, §4e A4).
+            # `service.tree` answers the whole envelope, so the
+            # payload IS the executed baseline bytes with the content-addressed
+            # revision tokens nulled (the design's determinism rule); the
+            # projected members are the subset that is getTree's contract.
+            try:
+                result = service.tree("cfg", pointer, view=query.get("view", "source"),
+                                      principal=principal, locale=query.get("locale"))
+            except AisetError as exc:
+                return {
+                    "id": case["id"], "area": area, "ok": True, "result": "rejected",
+                    "errorCode": exc.code, "errorClass": type(exc).__name__,
+                    "baselineCrash": False,
+                }
+            except Exception as exc:  # noqa: BLE001
+                return {"id": case["id"], "area": area, "ok": True, "result": "crash",
+                        **describe_error(exc)}
+            payload = strip_tokens(result)
+            rows: list = []
+            project_tree(result["node"], result["view"], _pins_by_path(query), rows)
+            # `rows` is the contract projection the Dart
+            # replay rebuilds and asserts; `node` is the FULL executed
+            # baseline subtree kept as the evidence bytes only (the
+            # replay never re-renders the baseline's recursive descriptor
+            # `field`, which is the documented `getTree` shape
+            # boundary in `get_tree.dart`). The scalar members
+            # are the replay's assertion set; the name
+            # `nodeFound` (not `exists`) keeps this payload key
+            # distinct from the `get`/`effective` replay's own
+            # `exists`, so adding a tree case to the shared
+            # `pipeline_views` area cannot collide with the
+            # existing read-views group in `pipeline_corpus_test.dart`.
+            return {
+                "id": case["id"],
+                "area": area,
+                "ok": True,
+                "query": query,
+                "document": payload["document"],
+                "treePath": payload["path"],
+                "view": payload["view"],
+                "invalidOnDisk": payload["invalid_on_disk"],
+                "loadedFrom": payload["loaded_from"],
+                "nodeFound": payload["exists"],
+                "unchanged": document.read_bytes() == case["config"].encode("utf-8"),
+                "rows": rows,
+                "node": payload["node"],
+            }
         try:
-            if case["query"]["op"] == "effective":
+            if query["op"] == "effective":
                 result = service.load("cfg", principal=principal)
                 payload = {
                     "effective": encode_value(result.effective),
@@ -942,6 +1123,83 @@ def run_view_case(case: dict) -> dict:
             payload["secretVisible"] = str(marker) in rendered
         return {"id": case["id"], "area": area, "ok": True,
                     "result": "viewed", "query": case["query"], **payload}
+
+
+def run_doctor_case(case: dict) -> dict:
+    """Drive one doctor report through the baseline service (§4e design B6).
+
+    The `fix` request mirrors the baseline `_normalise_classes`
+    argument: absent/`"none"`/`false` is a report-only run,
+    `true` requests the safe class, a string names one class and a list
+    names several. The report is `DoctorReport.to_dict()`,
+    normalized by the design's determinism rule: every
+    content-addressed `sha256:...` token (`revision`, `new_revision`,
+    `descriptor_revision`, and any value that happens to
+    look like one) becomes null; the transport `ok` envelope is
+    dropped (the Dart value type has none; the
+    `aiset_remote` codec re-adds it); each issue's `message` TEXT is
+    replaced by `hasMessage` — the SAME convention
+    `encode_pipeline_issue` already uses for the pipeline areas, so the
+    two libraries' different wording of one diagnostic (e.g.
+    `Field 'x' is not declared` vs `Field is not declared`) is never
+    mistaken for a behavioral divergence. The `issues`, `fixes`
+    and `skipped` LISTS keep their order — the baseline
+    produces them in a deterministic order and that order is the
+    contract (which repair was planned, which was skipped, and
+    in what sequence).
+
+    The stored `fileAfter` and `fileUnchanged` pin the DOC-01 all-or-nothing
+    gate directly: a refused or blocked repair leaves the
+    document byte-identical. `markerVisible`, when the case names a
+    `secretMarker`, is the honest SEC-01 probe: whether that secret
+    value appears anywhere in the serialized report.
+    """
+    import tempfile as _tempfile
+
+    from aiset.errors import AisetError
+
+    area = case["area"]
+    with _tempfile.TemporaryDirectory() as raw:
+        try:
+            service, document, demo = make_service(Path(raw), case)
+        except Exception as exc:  # noqa: BLE001
+            return {"id": case["id"], "area": area, "ok": True,
+                    "result": "setup_error", **describe_error(exc)}
+        principal = principal_for(case, demo)
+        kwargs: dict = {}
+        fix = case.get("fix")
+        if fix is True:
+            kwargs["fix"] = True
+        elif isinstance(fix, (list, str)) and fix not in ("", "none"):
+            kwargs["fix"] = fix
+        try:
+            report = service.doctor("cfg", principal=principal, **kwargs)
+        except AisetError as exc:
+            return {
+                "id": case["id"], "area": area, "ok": True, "result": "rejected",
+                "errorCode": exc.code, "errorClass": type(exc).__name__,
+                "baselineCrash": False,
+                "fileUnchanged": document.read_bytes() == case["config"].encode("utf-8"),
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {"id": case["id"], "area": area, "ok": True, "result": "crash",
+                    **describe_error(exc)}
+        after = document.read_text(encoding="utf-8")
+        payload = strip_tokens(report.to_dict())
+    payload.pop("ok", None)
+    payload["issues"] = [
+        {**{k: v for k, v in issue.items() if k != "message"},
+         "hasMessage": bool(issue.get("message"))}
+        for issue in payload.get("issues") or []
+    ]
+    payload["result"] = "reported"
+    payload["fileUnchanged"] = after == case["config"]
+    payload["fileAfter"] = after
+    marker = case.get("secretMarker")
+    if marker is not None:
+        blob = json.dumps(strip_tokens(report.to_dict()), ensure_ascii=True)
+        payload["markerVisible"] = str(marker) in blob
+    return {"id": case["id"], "area": area, "ok": True, **payload}
 
 
 def make_service(tmp: Path, case: dict):
@@ -1307,6 +1565,7 @@ RUNNERS = {
     "pipeline_case": run_pipeline_case,
     "pipeline_view": run_view_case,
     "pipeline_callback": run_callback_case,
+    "doctor": run_doctor_case,
 }
 
 

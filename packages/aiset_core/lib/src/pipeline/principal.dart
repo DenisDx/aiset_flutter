@@ -1,7 +1,7 @@
 part of 'pipeline.dart';
 
-/// The eight permissions the service gates operations on
-/// (`SPEC.md` amendments 8, 9 and 11).
+/// The nine permissions the service gates operations on
+/// (`SPEC.md` amendments 8, 9, 11 and 12).
 ///
 /// They are the baseline's set, kept name-for-name because a
 /// host's access policy is written against them and a remote
@@ -25,6 +25,13 @@ abstract final class AisetPermission {
   /// May edit a value under a `secret` node.
   static const String editSecret = 'settings_edit_secret';
 
+  /// May export a copy of the document with its secret values
+  /// included (`SPEC.md` amendment 12's separate secret-export permission;
+  /// `SPEC_.md` amendment 45). Holding it does not read a
+  /// secret: an export that includes secrets needs this
+  /// permission AND [readSecret].
+  static const String exportSecret = 'settings_export_secret';
+
   /// May request the last known good backup.
   static const String loadLkg = 'settings_load_lkg';
 
@@ -39,6 +46,7 @@ abstract final class AisetPermission {
     write,
     readSecret,
     editSecret,
+    exportSecret,
     loadLkg,
     descriptorRaw,
   };
@@ -103,6 +111,7 @@ final class AisetDocumentRegistration {
     this.fragments = const [],
     this.layers = const [],
     this.allowSingleWriterStorage = false,
+    this.lastKnownGood,
   }) : descriptor = compileDescriptor(
           descriptorSource,
           typedefSources: typedefSources,
@@ -144,6 +153,16 @@ final class AisetDocumentRegistration {
   /// write through an adapter that cannot do a conditional write, rather
   /// than quietly hoping no second controller exists.
   final bool allowSingleWriterStorage;
+
+  /// The host-supplied loader for [AisetService.loadLkg] — the storage
+  /// owner's last-known-good command, the same
+  /// [AisetLastKnownGoodLoader]-shaped seam the bootstrap's automatic
+  /// fallback consults (`SPEC.md` amendment 11: "load and
+  /// `loadLkg` are separate calls"). A null value means the host offers
+  /// no fallback and [AisetService.loadLkg] answers `unavailable` — a
+  /// missing capability is NEVER imitated by an empty success
+  /// (`SPEC.md` amendment 11).
+  final AisetLastKnownGoodLoader? lastKnownGood;
 
   /// The revision of the mounted layer stack.
   String get layersRevision => computeLayerRevision(layers);

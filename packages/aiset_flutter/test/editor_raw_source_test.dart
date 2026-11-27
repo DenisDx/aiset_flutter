@@ -1,0 +1,312 @@
+import 'package:aiset_core/aiset_core.dart';
+import 'package:aiset_flutter/aiset_flutter.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'test_utils/l10n_goldens.dart';
+import 'test_utils/render_fixtures.dart';
+
+// Slice 4d (`SPEC.md` amendment 14, T-64): the raw source view of the
+// default editor — the toolbar "Source" command, the read-only
+// source panel, the descriptor sub-section gated by
+// `settings_descriptor_raw`, and the SEC-01 behavior of the whole
+// surface.
+//
+// Conventions copied from the 3c/3d suites: a memory-backed REAL service +
+// bootstrap, the editor pumped BARE, chrome asserted through the
+// `AisetEditorStrings` goldens, and the leak scan shape of
+// `editor_search_status_test.dart` (the marker AND every 3+ character
+// prefix of it; the open values must still be there — the scan proves
+// both directions).
+//
+// Pinned as implemented:
+//  * The source body is the widget-layer read-only
+//    `EditableText(readOnly: true)` — Material's `SelectableText` is
+//    deliberately not used (the default UI owns no Material leaf
+//    controls, amendment 17). The buffer
+//    equals the authorized `snapshot.sourceText` verbatim
+//    (comment included — the proof against a
+//    JSON5 re-encode), and text input cannot change it.
+//  * For a reader WITHOUT `readSecret` the panel renders
+//    `statusSourceHidden` and NO source bytes at all: the
+//    service's own redacted projection is the only mechanism
+//    (SEC-01; no new redaction), so the secret marker is
+//    structurally unreachable on this surface. The
+//    positive control (a secret reader's body DOES carry the
+//    marker) is part of the same group so the
+//    scan cannot pass vacuously.
+//  * The descriptor sub-section renders ONLY for a
+//    principal holding `descriptorRaw`; without it the title
+//    and the body are ABSENT — the section is
+//    permission-gated, not value-gated, and a secret reader's
+//    absence of `readSecret` does NOT hide the descriptor
+//    (metadata holds no configured value).
+//  * Closing the panel drops both buffers; the fetched
+//    view always follows the CURRENT snapshot — an external
+//    rewrite adopted by Reload re-renders the body with
+//    the new bytes while the panel is open.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final secretReader = Principal.demo();
+  final noSecretRead =
+      Principal.demo().withoutPermissions([AisetPermission.readSecret]);
+  final noDescriptorRaw =
+      Principal.demo().withoutPermissions([AisetPermission.descriptorRaw]);
+  final effectiveOnly = Principal(
+    's4d-effective-only',
+    {
+      AisetPermission.readEffective,
+      AisetPermission.validate,
+      AisetPermission.descriptorRaw,
+    },
+  );
+
+  Finder key(String keyName) =>
+      find.byKey(ValueKey<String>(keyName), skipOffstage: false);
+
+  /// Drains the async panel fetch (the 3c/3d settle pattern):
+  /// repeated pumps run the service microtasks without a
+  /// `pumpAndSettle` timeout risk.
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+  }
+
+  Future<AisetEditorController> pumpEditor(
+    WidgetTester tester, {
+    Principal? principal,
+    AisetMemoryStorage? store,
+    Size stage = const Size(1200, 8000),
+  }) async {
+    tester.view.physicalSize = stage;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = await openRenderController(
+      principal: principal ?? secretReader,
+      store: store,
+    );
+    await tester.pumpWidget(AisetEditor(controller: controller));
+    await tester.pump();
+    return controller;
+  }
+
+  /// Everything the shell PAINTS as text: every `Text`
+  /// line plus every editable buffer (the source
+  /// bodies are read-only `EditableText`s, and a
+  /// leak scan that skipped them would be vacuous).
+  String paintedText(WidgetTester tester) {
+    final buffer = StringBuffer();
+    for (final element in find.byType(Text).evaluate()) {
+      buffer
+        ..writeln((element.widget as Text).data ?? '')
+        ..writeln((element.widget as Text).textSpan?.toPlainText() ?? '');
+    }
+    for (final element in find.byType(EditableText).evaluate()) {
+      final editable = element.widget as EditableText;
+      buffer.writeln(editable.controller.text);
+    }
+    return buffer.toString();
+  }
+
+  /// Opens the raw source panel and settles its fetch.
+  Future<void> openPanel(WidgetTester tester) async {
+    await tester.tap(key('toolbar-source'), warnIfMissed: false);
+    await settle(tester);
+  }
+
+  group('the raw source panel (amendment 14, read-only)', () {
+    testWidgets('the secret reader gets the lossless source verbatim — '
+        'comment and formatting included — and the descriptor '
+        'sub-section, while typing into the read-only body changes nothing',
+        (tester) async {
+      await pumpEditor(tester);
+      expect(key('toolbar-source'), findsOneWidget);
+      expect(key('source-panel'), findsNothing,
+          reason: 'the panel starts closed');
+
+      await openPanel(tester);
+      expect(key('source-panel'), findsOneWidget);
+      expect(key('source-body'), findsOneWidget);
+      expect(key('source-hidden'), findsNothing);
+
+      final body = tester.widget<EditableText>(key('source-body'));
+      expect(body.readOnly, isTrue,
+          reason: 'the view is READ-ONLY: no editing, no save, no write');
+      expect(body.controller.text, kSixLeafDocument,
+          reason: 'exactly the stored bytes — the lossless CST '
+              'source text of the snapshot');
+      expect(body.controller.text, contains('// the loudness knob'),
+          reason: 'the source comment survives: this is the '
+              'source, not the JSON5 candidate re-encode');
+
+      // The descriptor sub-section, gated by descriptorRaw
+      // (held here): the registered source text verbatim.
+      expect(key('descriptor-title'), findsOneWidget);
+      expect(key('descriptor-body'), findsOneWidget);
+      final descriptorBody = tester.widget<EditableText>(key('descriptor-body'));
+      expect(descriptorBody.readOnly, isTrue);
+      expect(descriptorBody.controller.text, kRenderDescriptor);
+
+      // Anti-vacuity positive control for the SEC-01 group: the
+      // marker IS reachable on this surface for the
+      // principal allowed to read it.
+      expect(paintedText(tester), contains(kRenderSecretMarker));
+
+      // Text input cannot change the buffer (a readOnly
+      // `EditableText` rejects every text mutation).
+      await tester.enterText(key('source-body'), 'tampered');
+      await settle(tester);
+      expect(
+          tester.widget<EditableText>(key('source-body')).controller.text,
+          kSixLeafDocument,
+          reason: 'the presented bytes are what was loaded, '
+              'unchangeable from the panel');
+      expect(find.textContaining('tampered'), findsNothing);
+
+      // The descriptor sub-section collapses under its own toggle and
+      // the panel closes under the toolbar command,
+      // dropping both buffers.
+      await tester.tap(key('descriptor-toggle'), warnIfMissed: false);
+      await tester.pump();
+      expect(key('descriptor-body'), findsNothing);
+      expect(key('descriptor-title'), findsOneWidget);
+
+      await tester.tap(key('toolbar-source'), warnIfMissed: false);
+      await tester.pump();
+      expect(key('source-panel'), findsNothing);
+    });
+
+    testWidgets('SEC-01: a reader WITHOUT readSecret sees NO source '
+        'bytes on this surface — only the honest note — and the secret '
+        'marker (and every 3+ char prefix of it) appears nowhere while '
+        'the OPEN values stay', (tester) async {
+      await pumpEditor(tester, principal: noSecretRead);
+      await openPanel(tester);
+      expect(key('source-panel'), findsOneWidget);
+
+      // The leak scan runs BEFORE the structural shape is
+      // pinned: if a future projection regression started handing
+      // this panel the raw bytes, this test must fail on THE
+      // LEAK itself, not on a missing note widget.
+      final painted = paintedText(tester);
+      for (final prefix in [
+        kRenderSecretMarker,
+        ...markerPrefixes(kRenderSecretMarker),
+      ]) {
+        expect(painted, isNot(contains(prefix)),
+            reason: 'the raw source view must never expose the '
+                'secret value to a reader without readSecret '
+                '(SEC-01 on every surface)');
+      }
+      expect(painted, contains('alpha'),
+          reason: 'the scan is wired to find rendered text: an open '
+              'value from the same fixture IS seen — the absence '
+              'above is a fact, not a blind scan');
+      expect(painted, contains(AisetEditorStrings.statusSourceHidden));
+
+      expect(key('source-hidden'), findsOneWidget);
+      expect(key('source-body'), findsNothing);
+      expect(key('descriptor-body'), findsOneWidget,
+          reason: 'the descriptor is metadata: the secret '
+              'projection does not gate it');
+    });
+
+    testWidgets('a reader without readSource gets the same honest note '
+        '(the source surface gates like Export), and the '
+        'panel never throws', (tester) async {
+      await pumpEditor(tester, principal: effectiveOnly);
+      await openPanel(tester);
+      expect(key('source-hidden'), findsOneWidget);
+      expect(key('source-body'), findsNothing);
+      expect(paintedText(tester), isNot(contains(kRenderSecretMarker)));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('descriptorRaw gating: without it the descriptor title '
+        'AND body are absent, while the source section still renders '
+        'for the secret reader', (tester) async {
+      await pumpEditor(tester, principal: noDescriptorRaw);
+      await openPanel(tester);
+      expect(key('source-body'), findsOneWidget);
+      expect(key('descriptor-title'), findsNothing);
+      expect(key('descriptor-toggle'), findsNothing);
+      expect(key('descriptor-body'), findsNothing);
+    });
+
+    testWidgets('the open panel shows what was JUST loaded: an external '
+        'rewrite adopted by Reload replaces the body, comment included',
+        (tester) async {
+      final store = AisetMemoryStorage(initialText: kSixLeafDocument);
+      await pumpEditor(tester, store: store);
+      await openPanel(tester);
+      expect(tester.widget<EditableText>(key('source-body')).controller.text,
+          kSixLeafDocument);
+
+      store.writeExternally(kSixLeafDocument.replaceFirst('"alpha"', '"omega"'));
+      await tester.tap(key('toolbar-reload'), warnIfMissed: false);
+      await settle(tester);
+
+      final text =
+          tester.widget<EditableText>(key('source-body')).controller.text;
+      expect(text, contains('omega'),
+          reason: 'the panel re-reads for the adopted snapshot instead '
+              'of freezing the bytes it first fetched');
+      expect(text, isNot(contains('"alpha"')));
+      expect(text, contains('// the loudness knob'));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('the raw source panel on fluid surfaces (amendment 16)', () {
+    /// The 360/1600 sweep of `ui01_breakpoint_test.dart`
+    /// with the panel OPEN: the toolbar gains the Source
+    /// command and the panel must fit the surface — its body
+    /// has a bounded height and scrolls inside, so
+    /// nothing overflows horizontally and the source rect stays
+    /// within the surface edges.
+    Future<void> expectFits(WidgetTester tester, double width) async {
+      final body = tester.getRect(key('source-body'));
+      final toggle = tester.getRect(key('toolbar-source'));
+      expect(body.left, greaterThanOrEqualTo(0));
+      expect(body.right, lessThanOrEqualTo(width));
+      expect(toggle.right, lessThanOrEqualTo(width),
+          reason: 'the wrapped command stays inside the surface');
+      expect(body.height, lessThanOrEqualTo(240),
+          reason: 'the bounded viewport keeps the tree reachable under '
+              'the panel on a narrow surface');
+      expect(tester.takeException(), isNull);
+    }
+
+    testWidgets('360 px: the Source command wraps and the open panel '
+        'fits the surface', (tester) async {
+      await pumpEditor(tester,
+          stage: const Size(360, 8000));
+      final firstRunBottom =
+          tester.getRect(key('toolbar-validate')).bottom;
+      await openPanel(tester);
+      expect(key('source-body'), findsOneWidget);
+      expect(tester.getRect(key('toolbar-source')).top,
+          greaterThanOrEqualTo(firstRunBottom - 1),
+          reason: 'at the narrow breakpoint the extra command flows to '
+              'its own run instead of clipping');
+      await expectFits(tester, 360);
+    });
+
+    testWidgets('1600 px: the command row and the panel share one run and '
+        'fit the surface', (tester) async {
+      await pumpEditor(tester, stage: const Size(1600, 8000));
+      await openPanel(tester);
+      expect(key('source-body'), findsOneWidget);
+      final validate = tester.getRect(key('toolbar-validate'));
+      final source = tester.getRect(key('toolbar-source'));
+      expect((source.center.dy - validate.center.dy).abs(),
+          lessThanOrEqualTo(1),
+          reason: 'a wide toolbar fits every command on one line');
+      await expectFits(tester, 1600);
+    });
+  });
+}

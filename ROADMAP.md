@@ -75,7 +75,7 @@ Each stage is a candidate for its own `proposal_<name>.md` once the user approve
 | 1 | Compatibility corpus generator, JSON5 CST and source-preservation prototype, package skeletons with `pubspec.yaml` | Round-trip byte identity on the preservation fixtures; `dart test` green in `aiset_core` |
 | 2 | Pure Dart core plus all three storage modes and bootstrap; revisions, descriptor, resolver, merge; core tests | Core compiles and tests without Flutter; each adapter's declared capabilities match its tests |
 | 3 | Vertical slice: `basic_editor` with real persistence and the generated tree, no throwaway UI | LIB-01, LIB-02, UI-01, STO-04, DEM-01 |
-| 4 | Structural operations, raw source editor, doctor, LKG, subscriptions, Save As and Import, `showcase` | OPS-01, SRC-01, SRC-02, DOC-01, LKG-01, IO-01..IO-06, REV-01, APP-01 |
+| 4 | Structural operations, raw source editor, doctor, LKG, subscriptions, Save As and Import, **element-wise array merge + secret-preserving import (`SPEC_.md` 49)**, `showcase` | OPS-01, SRC-01, SRC-02, DOC-01, LKG-01, IO-01..IO-06, REV-01, APP-01, MRG-02..MRG-07 |
 | 5 | Simple and advanced modes, theme and localization, fragments and extensions, `extension_host` | SIM-01, LOC-01, EXT-01, HUI-01..HUI-12 |
 | 6 | Optional AI module, OpenAI provider, reusable AI panel, **library-level assistant connection wired into the ready UI**, `ai_assistant` | AI-01..AI-06, SEC-01 |
 | 7 | Remote Python compatibility, browser concurrency, full platform matrix; MCP stays deferred (`SPEC.md` 33) | REM-01, STO-01, STO-02, TPL-01, plus the compatibility report: tier 1 and tier 2 coverage and declared divergences |
@@ -121,7 +121,7 @@ D-02 — the reference clone must be a fetchable working tree, not a frozen arch
 | ~~D-09~~ | **RESOLVED 2026-11-10** — English is mandatory for everything in this project: code, comments, documentation, memory, tool artifacts. The only exceptions are localization and translation files, written in their target language. Conversation with the user follows the language the user used. | Was: affected every document | Closed; the Russian draft was git-ignored and was deleted on 2026-11-10 after consolidation, so no document can cite it |
 | ~~D-10~~ | **RESOLVED 2026-11-13** (`SPEC_.md` 43): tag `yue`, `zh-Hant` is a script tag, never a Cantonese stand-in. Was: how is **Cantonese** represented: the CLDR tag `yue`, a `zh-Hant` resource reused for Cantonese readers, or both? | Fixes the ARB file set and the language tags accepted in a multilingual `description` (`SPEC_.md` 40, 41) | Ship `yue` and `zh-Hant` as separate resources, `yue` falling back to `zh-Hant` |
 | ~~D-11~~ | **RESOLVED 2026-11-13** by the user: all documents stay in English now; translations only after the texts stabilize. | Was: four drifting copies | Closed |
-| ~~D-12~~ | **RESOLVED 2026-11-13** (`SPEC_.md` 42): help = chrome + hints + contextual mini-help (ARB-only, English base with explicit fallback). A md-article browser is **permanently forbidden** — `docs/` is developer documentation and never ships to users. Search must cover title, description, value. | Was: help depth | Closed |
+| ~~D-12~~ | **RESOLVED 2026-11-13** (`SPEC_.md` 42), **re-affirmed 2026-11-19**: help = chrome + hints + contextual mini-help (ARB-only, English base with explicit fallback). **A md-article browser was never a real option — it was an architectural misunderstanding, not a deferred feature.** PROJECT md documentation is for developers and under NO circumstances is shown to a host-app user. Search must cover title, description, value. | Was: help depth | Closed — structural fact, not a phase |
 
 ### 4.1 Naming scheme (D-03, resolved by measurement)
 
@@ -162,8 +162,12 @@ into D-04.
 - **Element-wise / by-id array merge** instead of wholesale array replacement
   (`SPEC.md` amendment 7). Surfaced by `SPEC_.md` 45: while arrays are replaced, a
   secret stored **inside an array** is overwritten by a merge-import even with
-  `export_secrets=false`. Flagged by the user for reconsideration; a tier-1 merge-semantics
-  change needs the Python side to move with us.
+  `export_secrets=false`. **NOW AN APPROVED REQUIREMENT (user, 2026-11-19)**: `SPEC_.md`
+  amendment 49 (array modes `replace`/`both`/`object` + opt-in `preserveLocalSecrets`
+  import pass). Implementation is planned in
+  `proposal_array_merge.md` (stage 4 track). This is a **tier 1** change:
+  handoff item **F4** to the Python team; until Python lands it, non-default modes are
+  a one-sided Flutter-extension surface (the F1/F3 pattern).
 - **Schema migration pipeline** as a first-class trusted API with its own fixtures; the draft requires the
   contract but no real migration exists yet.
 - **Descriptor and extension grammar reference** in `docs/`, generated from the compiler rather than

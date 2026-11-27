@@ -1701,6 +1701,27 @@ final List<(String, Future<_MatrixCell> Function(_MatrixHarness, Principal))>
         .get(secDocument, h.fixture.secretPointer, principal: p))),
   ),
   (
+    'getTree(source)',
+    // The view is spelled out even though it is the parameter default: this
+    // cell is NAMED for the source view, and a later default change must not
+    // quietly turn it into a second copy of `getTree(effective)`.
+    (h, p) => _cell(() async => _MatrixCell.data(await h.service.getTree(
+        secDocument,
+        principal: p,
+        // ignore: avoid_redundant_argument_values
+        view: AisetTreeView.source))),
+  ),
+  (
+    'getTree(effective)',
+    (h, p) => _cell(() async => _MatrixCell.data(await h.service.getTree(secDocument,
+        principal: p, view: AisetTreeView.effective))),
+  ),
+  (
+    'getTree(secret)',
+    (h, p) => _cell(() async => _MatrixCell.data(await h.service.getTree(secDocument,
+        path: h.fixture.secretPointer, principal: p))),
+  ),
+  (
     'listDocuments',
     (h, p) => _cell(() async =>
         _MatrixCell.data(h.service.listDocuments(principal: p))),
@@ -1824,6 +1845,32 @@ Object? _surfaceOf(Object? value) => switch (value) {
           if (result.provenance != null) result.provenance!.toMap(),
           result.revisionPair.toString(),
           result.toString(),
+        ],
+      // Every value-bearing part of a `getTree` fragment, recursively.
+      // `field` and the two view texts MUST be here: the F1 leak class is a
+      // secret's `default`/`description`/`enum`/`const` surviving the denial
+      // strip, and a render that omitted the map would make the
+      // matrix vacuous for exactly that defect.
+      final AisetTreeNode node => <Object?>[
+          node.path,
+          node.view.label,
+          node.exists,
+          node.accessDenied,
+          node.kind.label,
+          node.type,
+          node.apply,
+          node.valueText,
+          node.effectiveText,
+          if (node.origin != null) node.origin!.toMap(),
+          node.capabilities.toMap(),
+          node.field,
+          node.comments,
+          if (node.matchedOption != null) node.matchedOption,
+          if (node.template != null) node.template!.sourceText,
+          node.additionalChild,
+          if (node.children != null) [for (final child in node.children!) _surfaceOf(child)],
+          if (node.items != null) [for (final item in node.items!) _surfaceOf(item)],
+          node.toString(),
         ],
       final AisetWriteResult result => <Object?>[
           result.candidateText,

@@ -1,0 +1,75 @@
+{
+  "schema": "1",
+  "area": "doctor",
+  "id": "doctor_full_apply_all_classes",
+  "description": "Design B2 (probe D3, all three classes requested): a clampable maximum plus an undeclared key, repaired with fix=[clamp,coerce,drop_unknown] into one set + one drop batch, applied=true, valid=true.",
+  "classes": [
+    "apply",
+    "clamp",
+    "drop_unknown",
+    "accept",
+    "doctor"
+  ],
+  "input": "{ port: 70000, host: \"h\", enabled: true, workers: 2, stale_key: 1 }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    port:    { type: \"int\", minimum: 1, maximum: 65535 },\n    host:    { type: \"string\" },\n    enabled: { type: \"bool\" },\n    level:   { type: \"union\", children_options: [ { type: \"int\" }, { type: \"string\" } ] },\n    workers: { type: \"int\" },\n  } } }\n",
+  "config": "{ port: 70000, host: \"h\", enabled: true, workers: 2, stale_key: 1 }\n",
+  "fix": [
+    "clamp",
+    "coerce",
+    "drop_unknown"
+  ],
+  "principal": "demo",
+  "expected": {
+    "applied": true,
+    "descriptor_revision": null,
+    "document": "cfg",
+    "fileAfter": "{ port: 65535, host: \"h\", enabled: true, workers: 2 }\n",
+    "fileUnchanged": false,
+    "fixes": [
+      {
+        "action": "set",
+        "after": 65535,
+        "before": 70000,
+        "class": "clamp",
+        "path": "/port",
+        "rule": "maximum"
+      },
+      {
+        "action": "drop",
+        "after": null,
+        "before": null,
+        "class": "drop_unknown",
+        "path": "/stale_key",
+        "rule": "undeclared_field"
+      }
+    ],
+    "issues": [
+      {
+        "after": 65535,
+        "before": 70000,
+        "fix": "clamp",
+        "hasMessage": true,
+        "path": "/port",
+        "resolved": true,
+        "rule": "maximum",
+        "severity": "error"
+      },
+      {
+        "after": null,
+        "before": null,
+        "fix": "drop_unknown",
+        "hasMessage": true,
+        "path": "/stale_key",
+        "resolved": true,
+        "rule": "undeclared_field",
+        "severity": "error"
+      }
+    ],
+    "new_revision": null,
+    "ok": true,
+    "result": "reported",
+    "revision": null,
+    "skipped": [],
+    "valid": true
+  }
+}

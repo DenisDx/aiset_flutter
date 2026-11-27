@@ -118,3 +118,6 @@ venv/
 key.properties
 google-services.json
 GoogleService-Info.plist
+
+# --- QA evidence artifacts (untracked scratch, regenerable from a QA run) ---
+/qa_evidence/

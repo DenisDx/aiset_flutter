@@ -1,0 +1,152 @@
+{
+  "schema": "1",
+  "area": "pipeline_views",
+  "id": "tree_dyn_pattern_subtree",
+  "description": "A dynamic-keyed object governed by key_pattern: the one stored dynamic key is reported as its own row with its source text.",
+  "classes": [
+    "tree",
+    "source",
+    "dynamic-key",
+    "key-pattern",
+    "accept",
+    "tree"
+  ],
+  "input": "{ sinks: { stderr: 7 } }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    sinks: { type: \"object\", key_pattern: \"^[a-z]+$\",\n             additional_children: { type: \"int\" } } } } }\n",
+  "config": "{ sinks: { stderr: 7 } }\n",
+  "query": {
+    "op": "tree",
+    "pointer": "/sinks",
+    "view": "source"
+  },
+  "layers": {
+    "overrides": {},
+    "environ": {},
+    "dotenv": {}
+  },
+  "principal": "demo",
+  "expected": {
+    "document": "cfg",
+    "invalidOnDisk": false,
+    "loadedFrom": "file",
+    "node": {
+      "access_denied": false,
+      "additional_child": {
+        "apply": "restart",
+        "nullable": false,
+        "read_only": false,
+        "required": false,
+        "secret": false,
+        "type": "int"
+      },
+      "apply": "restart",
+      "capabilities": {
+        "add": false,
+        "add_child": true,
+        "edit": true,
+        "key_pattern": "^[a-z]+$",
+        "remove": false,
+        "remove_child": false,
+        "reorder": false
+      },
+      "children": [
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": true,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "int"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/sinks/stderr",
+          "type": "int",
+          "value_text": "7"
+        }
+      ],
+      "exists": true,
+      "field": {
+        "additional_children": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "int"
+        },
+        "apply": "restart",
+        "key_pattern": "^[a-z]+$",
+        "nullable": false,
+        "read_only": false,
+        "required": false,
+        "secret": false,
+        "type": "object"
+      },
+      "items": [],
+      "kind": "dynamic_key",
+      "origin": {
+        "kind": "file"
+      },
+      "path": "/sinks",
+      "type": "object",
+      "value_text": "{ stderr: 7 }"
+    },
+    "nodeFound": true,
+    "ok": true,
+    "query": {
+      "op": "tree",
+      "pointer": "/sinks",
+      "view": "source"
+    },
+    "rows": [
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "childPaths": [
+          "/sinks/stderr"
+        ],
+        "exists": true,
+        "kind": "dynamic_key",
+        "path": "/sinks",
+        "type": "object"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "int"
+        },
+        "kind": "leaf",
+        "path": "/sinks/stderr",
+        "type": "int",
+        "viewText": "7"
+      }
+    ],
+    "treePath": "/sinks",
+    "unchanged": true,
+    "view": "source"
+  }
+}

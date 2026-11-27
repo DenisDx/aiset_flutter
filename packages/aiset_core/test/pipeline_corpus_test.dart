@@ -338,6 +338,17 @@ void main() {
 
   group('read views', () {
     for (final testCase in corpus.area('pipeline_views')) {
+      // The `op: "tree"` cases in this area replay the `getTree`
+      // subtree surface — a DIFFERENT operation than the
+      // `get`/`effective` loop below drives (and whose
+      // `query.pointer` need not even be a single-value
+      // pointer). Their Dart parity is asserted by the
+      // dedicated `getTree subtree snapshots` group in
+      // `compat_corpus_test.dart`; driving a tree fixture
+      // through `service.get` here would register a test that
+      // asserts nothing (no expected key intersects), so they are
+      // skipped (SPEC_.md amendment 38: a case is never silently vacuous).
+      if (testCase.query?['op'] == 'tree') continue;
       test(testCase.id, () async {
         final body = testCase.body;
         final storage = AisetMemoryStorage(initialText: body['config']! as String);

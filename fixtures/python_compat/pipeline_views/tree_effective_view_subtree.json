@@ -1,0 +1,323 @@
+{
+  "schema": "1",
+  "area": "pipeline_views",
+  "id": "tree_effective_view_subtree",
+  "description": "The effective view of a healthy document: every leaf reports its resolved value rendered as text (a number's literal, a bool's true/false, an explicit stored null as the text `null`), with every declared key stored so the child order agrees.",
+  "classes": [
+    "tree",
+    "effective",
+    "accept",
+    "tree"
+  ],
+  "input": "{ host: \"h\", port: 80, flag: false, nothing: null }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    host: { type: \"string\" },\n    port: { type: \"int\", default: 80 },\n    flag: { type: \"bool\" },\n    nothing: { type: \"string\", nullable: true } } } }\n",
+  "config": "{ host: \"h\", port: 80, flag: false, nothing: null }\n",
+  "query": {
+    "op": "tree",
+    "pointer": "",
+    "view": "effective"
+  },
+  "layers": {
+    "overrides": {},
+    "environ": {},
+    "dotenv": {}
+  },
+  "principal": "demo",
+  "expected": {
+    "document": "cfg",
+    "invalidOnDisk": false,
+    "loadedFrom": "file",
+    "node": {
+      "access_denied": false,
+      "apply": "restart",
+      "capabilities": {
+        "add": false,
+        "add_child": true,
+        "edit": true,
+        "remove": false,
+        "remove_child": false,
+        "reorder": false
+      },
+      "children": [
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "effective": "h",
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/host",
+          "type": "string",
+          "value_text": "\"h\""
+        },
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "effective": 80,
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "default": 80,
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "int"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/port",
+          "type": "int",
+          "value_text": "80"
+        },
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "effective": false,
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "bool"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/flag",
+          "type": "bool",
+          "value_text": "false"
+        },
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "effective": null,
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "nullable": true,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/nothing",
+          "type": "string",
+          "value_text": "null"
+        }
+      ],
+      "effective": {
+        "flag": false,
+        "host": "h",
+        "nothing": null,
+        "port": 80
+      },
+      "exists": true,
+      "field": {
+        "apply": "restart",
+        "children": {
+          "flag": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "bool"
+          },
+          "host": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          },
+          "nothing": {
+            "apply": "restart",
+            "nullable": true,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "string"
+          },
+          "port": {
+            "apply": "restart",
+            "default": 80,
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "int"
+          }
+        },
+        "nullable": false,
+        "read_only": false,
+        "required": false,
+        "secret": false,
+        "type": "object"
+      },
+      "items": [],
+      "kind": "object",
+      "origin": {
+        "kind": "file"
+      },
+      "path": "",
+      "type": "object",
+      "value_text": "{ host: \"h\", port: 80, flag: false, nothing: null }"
+    },
+    "nodeFound": true,
+    "ok": true,
+    "query": {
+      "op": "tree",
+      "pointer": "",
+      "view": "effective"
+    },
+    "rows": [
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "childPaths": [
+          "/host",
+          "/port",
+          "/flag",
+          "/nothing"
+        ],
+        "exists": true,
+        "kind": "object",
+        "path": "",
+        "type": "object"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "string"
+        },
+        "kind": "leaf",
+        "path": "/host",
+        "type": "string",
+        "viewText": "h"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "default": 80,
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "int"
+        },
+        "kind": "leaf",
+        "path": "/port",
+        "type": "int",
+        "viewText": "80"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "bool"
+        },
+        "kind": "leaf",
+        "path": "/flag",
+        "type": "bool",
+        "viewText": "false"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": true,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "string"
+        },
+        "kind": "leaf",
+        "path": "/nothing",
+        "type": "string",
+        "viewText": "null"
+      }
+    ],
+    "treePath": "",
+    "unchanged": true,
+    "view": "effective"
+  }
+}

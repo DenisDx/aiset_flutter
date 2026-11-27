@@ -1,0 +1,35 @@
+{
+  "schema": "1",
+  "area": "doctor",
+  "id": "doctor_clean_report",
+  "description": "Design B (probe D12): a fully valid document, all classes requested, answers valid=true with no issues, no fixes, no skips, applied=false, and the file byte-identical.",
+  "classes": [
+    "report",
+    "accept",
+    "doctor"
+  ],
+  "input": "{ port: 80, host: \"h\", enabled: true, workers: 2, level: 3 }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    port:    { type: \"int\", minimum: 1, maximum: 65535 },\n    host:    { type: \"string\" },\n    enabled: { type: \"bool\" },\n    level:   { type: \"union\", children_options: [ { type: \"int\" }, { type: \"string\" } ] },\n    workers: { type: \"int\" },\n  } } }\n",
+  "config": "{ port: 80, host: \"h\", enabled: true, workers: 2, level: 3 }\n",
+  "fix": [
+    "clamp",
+    "coerce",
+    "drop_unknown"
+  ],
+  "principal": "demo",
+  "expected": {
+    "applied": false,
+    "descriptor_revision": null,
+    "document": "cfg",
+    "fileAfter": "{ port: 80, host: \"h\", enabled: true, workers: 2, level: 3 }\n",
+    "fileUnchanged": true,
+    "fixes": [],
+    "issues": [],
+    "new_revision": null,
+    "ok": true,
+    "result": "reported",
+    "revision": null,
+    "skipped": [],
+    "valid": true
+  }
+}

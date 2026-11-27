@@ -1,0 +1,48 @@
+{
+  "schema": "1",
+  "area": "doctor",
+  "id": "doctor_rename_hint",
+  "description": "Design B6.7 (probe D11): a typo key close to a declared one gets a rename suggestion on its undeclared_field issue (the edit-distance hint), while the drop_unknown class stays unrequested under fix=true.",
+  "classes": [
+    "report",
+    "drop_unknown",
+    "rename-hint",
+    "doctor"
+  ],
+  "input": "{ host: \"h\", enabld: true }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    port:    { type: \"int\", minimum: 1, maximum: 65535 },\n    host:    { type: \"string\" },\n    enabled: { type: \"bool\" },\n    level:   { type: \"union\", children_options: [ { type: \"int\" }, { type: \"string\" } ] },\n    workers: { type: \"int\" },\n  } } }\n",
+  "config": "{ host: \"h\", enabld: true }\n",
+  "fix": true,
+  "principal": "demo",
+  "expected": {
+    "applied": false,
+    "descriptor_revision": null,
+    "document": "cfg",
+    "fileAfter": "{ host: \"h\", enabld: true }\n",
+    "fileUnchanged": true,
+    "fixes": [],
+    "issues": [
+      {
+        "after": null,
+        "before": null,
+        "fix": "drop_unknown",
+        "hasMessage": true,
+        "path": "/enabld",
+        "rule": "undeclared_field",
+        "severity": "error",
+        "suggestion": "did you mean 'enabled'? (rename it instead of deleting)"
+      }
+    ],
+    "new_revision": null,
+    "ok": true,
+    "result": "reported",
+    "revision": null,
+    "skipped": [
+      {
+        "path": "/enabld",
+        "reason": "class not requested: drop_unknown"
+      }
+    ],
+    "valid": false
+  }
+}

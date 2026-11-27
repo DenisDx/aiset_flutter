@@ -1,0 +1,199 @@
+{
+  "schema": "1",
+  "area": "pipeline_views",
+  "id": "tree_caps_closed_add_child",
+  "description": "The capability map of a fully-stored closed object: the baseline promises add_child:true while applyOperations refuses \"Key 'b' is not permitted\"; the corrected Dart map answers add_child:false.",
+  "classes": [
+    "tree",
+    "source",
+    "closed-object",
+    "capability",
+    "tree"
+  ],
+  "input": "{ closed: { a: 1 } }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    closed: { type: \"object\", children: { a: { type: \"int\" } } } } } }\n",
+  "config": "{ closed: { a: 1 } }\n",
+  "query": {
+    "op": "tree",
+    "pointer": "/closed",
+    "view": "source",
+    "pins": [
+      {
+        "path": "/closed",
+        "member": "add_child"
+      }
+    ]
+  },
+  "layers": {
+    "overrides": {},
+    "environ": {},
+    "dotenv": {}
+  },
+  "principal": "demo",
+  "divergence": {
+    "id": "TREE-CAPS-PROMISE-MISMATCH-CLOSED",
+    "report": "A48",
+    "note": "The executed baseline tree reports add_child:true for a closed object whose declared children are all stored, yet its own `apply_operations` refuses a new key with \"Key 'b' is not permitted at '/closed'\" (report A48). The corrected Dart `getTree` capability is derived from the write path and answers add_child:false."
+  },
+  "expected": {
+    "rows": [
+      {
+        "path": "/closed",
+        "exists": true,
+        "accessDenied": false,
+        "kind": "object",
+        "type": "object",
+        "apply": "restart",
+        "capabilities": {
+          "add_child": false
+        },
+        "childPaths": [
+          "/closed/a"
+        ]
+      },
+      {
+        "path": "/closed/a",
+        "exists": true,
+        "accessDenied": false,
+        "kind": "leaf",
+        "type": "int",
+        "apply": "restart",
+        "viewText": "1",
+        "field": {
+          "type": "int",
+          "required": false,
+          "nullable": false,
+          "secret": false,
+          "read_only": false,
+          "apply": "restart"
+        }
+      }
+    ],
+    "expectation": "corrected"
+  },
+  "baselineEvidence": {
+    "document": "cfg",
+    "invalidOnDisk": false,
+    "loadedFrom": "file",
+    "node": {
+      "access_denied": false,
+      "apply": "restart",
+      "capabilities": {
+        "add": false,
+        "add_child": true,
+        "edit": true,
+        "remove": false,
+        "remove_child": false,
+        "reorder": false
+      },
+      "children": [
+        {
+          "access_denied": false,
+          "apply": "restart",
+          "capabilities": {
+            "add": false,
+            "add_child": false,
+            "edit": true,
+            "remove": false,
+            "remove_child": false,
+            "reorder": false
+          },
+          "children": [],
+          "exists": true,
+          "field": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "int"
+          },
+          "items": [],
+          "kind": "leaf",
+          "origin": {
+            "kind": "file"
+          },
+          "path": "/closed/a",
+          "type": "int",
+          "value_text": "1"
+        }
+      ],
+      "exists": true,
+      "field": {
+        "apply": "restart",
+        "children": {
+          "a": {
+            "apply": "restart",
+            "nullable": false,
+            "read_only": false,
+            "required": false,
+            "secret": false,
+            "type": "int"
+          }
+        },
+        "nullable": false,
+        "read_only": false,
+        "required": false,
+        "secret": false,
+        "type": "object"
+      },
+      "items": [],
+      "kind": "object",
+      "origin": {
+        "kind": "file"
+      },
+      "path": "/closed",
+      "type": "object",
+      "value_text": "{ a: 1 }"
+    },
+    "nodeFound": true,
+    "ok": true,
+    "query": {
+      "op": "tree",
+      "pins": [
+        {
+          "member": "add_child",
+          "path": "/closed"
+        }
+      ],
+      "pointer": "/closed",
+      "view": "source"
+    },
+    "rows": [
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "capabilities": {
+          "add_child": true
+        },
+        "childPaths": [
+          "/closed/a"
+        ],
+        "exists": true,
+        "kind": "object",
+        "path": "/closed",
+        "type": "object"
+      },
+      {
+        "accessDenied": false,
+        "apply": "restart",
+        "exists": true,
+        "field": {
+          "apply": "restart",
+          "nullable": false,
+          "read_only": false,
+          "required": false,
+          "secret": false,
+          "type": "int"
+        },
+        "kind": "leaf",
+        "path": "/closed/a",
+        "type": "int",
+        "viewText": "1"
+      }
+    ],
+    "treePath": "/closed",
+    "unchanged": true,
+    "view": "source"
+  }
+}

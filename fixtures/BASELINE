@@ -7,7 +7,7 @@
   "generator": {
     "name": "tool/generate_corpus.dart",
     "version": "1.0.0",
-    "sha256": "a86729ea36add08fe209f9e58b2d295dd25aadb3d3d9b0dc1244b4820b057f41"
+    "sha256": "fbc0d4d9246e832f8d709624092c24a79cce225a1a80227aae5d5faaeaf7c7a0"
   },
   "oracle": {
     "suite": "tests",
@@ -36,8 +36,9 @@
     "pipeline_dry_run": 8,
     "pipeline_rejections": 49,
     "pipeline_revision_pair": 5,
-    "pipeline_views": 12,
+    "pipeline_views": 25,
     "pipeline_callbacks": 9,
-    "total": 1101
+    "doctor": 12,
+    "total": 1126
   }
 }

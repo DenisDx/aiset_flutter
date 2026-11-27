@@ -512,4 +512,292 @@ abstract final class AisetEditorStrings {
   /// adapter's own token follows in parentheses
   /// (`SPEC.md` amendment 28: the storage class is honestly stated).
   static const String noteLoadedFromAdapter = 'Loaded from a non-file source';
+
+  // -- slice 4d: the raw source view (`SPEC.md` amendment 14) -----------
+
+  /// The toolbar command opening the read-only raw source view.
+  static const String actionShowSource = 'Source';
+
+  /// The hint of the raw source panel collapse toggle.
+  static const String hintSourceToggle =
+      'Show or hide the read-only source view';
+
+  /// The header of the read-only raw source text section.
+  static const String titleSourceSection = 'Source';
+
+  /// The header of the raw descriptor source text sub-section.
+  static const String titleDescriptorSection = 'Descriptor';
+
+  /// The hint of the descriptor sub-section collapse toggle.
+  static const String hintDescriptorToggle =
+      'Show or hide the descriptor source text';
+
+  /// The honest empty answer of the raw source view when the snapshot
+  /// withholds the source text (SEC-01; no new redaction mechanism).
+  static const String statusSourceHidden =
+      'The raw source is not available to this principal';
+
+  // -- slice UI-1: the operations overflow and the panel scaffold
+  //    (`SPEC.md` amendment 14, stage-4 §D0) -------------------------
+
+  /// The toolbar overflow command gathering the four document
+  /// operations.
+  static const String actionOperations = 'More';
+
+  /// The hint of the overflow command.
+  static const String hintOperations = 'More document operations';
+
+  /// The overflow entry of the Import JSON5 operation.
+  static const String actionImport = 'Import JSON5';
+
+  /// The honest disabled hint of the Import entry: no host
+  /// reader seam is wired in UI-1.
+  static const String hintImportDisabled =
+      'Import requires a host file picker or document reader that is not wired in this build.';
+
+  /// The overflow entry of the Export JSON5 operation.
+  static const String actionExport = 'Export JSON5';
+
+  /// The honest disabled hint of the Export entry: no host sink seam
+  /// is wired in UI-1.
+  static const String hintExportDisabled =
+      'Export requires a host save or share destination that is not wired in this build.';
+
+  /// The overflow entry of the Doctor operation.
+  static const String actionDoctor = 'Doctor';
+
+  /// The disabled hint of the Doctor entry during UI-1 (the panel
+  /// arrives with slice UI-2).
+  static const String hintDoctorDisabled = 'Doctor is wired in UI-2.';
+
+  /// The overflow entry of the Last known good operation.
+  static const String actionLkg = 'Last known good';
+
+  /// The disabled hint of the Last known good entry during UI-1 (the
+  /// panel arrives with slice UI-5).
+  static const String hintLkgDisabled = 'Last known good panel is wired in UI-5.';
+
+  /// The shared close affordance label of the `AisetEditorPanel`
+  /// scaffold.
+  static const String panelClose = 'Close';
+
+  // -- slice UI-2a: the read-only Doctor panel (stage-4 §D3) -----------
+
+  /// The title of the inline Doctor panel.
+  static const String doctorTitle = 'Doctor';
+
+  /// The hint of the enabled Doctor overflow entry.
+  static const String hintDoctor = 'Diagnose the document';
+
+  /// The in-flight line while the report-only diagnosis runs.
+  static const String doctorBusy = 'Diagnosing…';
+
+  /// The status section header of the Doctor panel.
+  static const String doctorStatus = 'Status';
+
+  /// The status line when the document is valid.
+  static const String doctorValid = 'Document is valid';
+
+  /// The status line when the document is invalid.
+  static const String doctorInvalid = 'Document is invalid';
+
+  /// The note that the loaded-from/invalid-on-disk facts
+  /// remain on the editor's status line.
+  static const String doctorStatusNote =
+      'The loaded-from and invalid-on-disk state stays on the editor status line; this panel does not repeat it.';
+
+  /// The issues section header.
+  static const String doctorIssuesHeader = 'Issues';
+
+  /// The skips section header.
+  static const String doctorSkipsHeader = 'Not repaired';
+
+  /// The chip on an issue row whose fix class is null.
+  static const String doctorFixNone = 'Report-only — no automatic fix';
+
+  // -- slice UI-2b: the Doctor repair controls and outcome
+  //    lines (stage-4 §D3) ------------------------------------------
+
+  /// The chip on a clampable Doctor issue row.
+  static const String doctorClassClamp = 'Clamp to a bound (clamp)';
+
+  /// The chip on a coercible Doctor issue row.
+  static const String doctorClassCoerce = 'Convert type (coerce)';
+
+  /// The chip on a droppable-undeclared-key Doctor issue row.
+  static const String doctorClassDropUnknown =
+      'Drop undeclared key (drop_unknown)';
+
+  /// The chip on a selected repair-class checkbox.
+  static const String doctorClassSelected = 'Selected';
+
+  /// The chip on an unselected repair-class checkbox.
+  static const String doctorClassUnselected = 'Not selected';
+
+  /// The honest note that repair selection works by CLASS.
+  static const String doctorClassNote =
+      'Repairs are selected by CLASS: clearing one row of a class clears the whole class.';
+
+  /// The safe-repair (clamp-only) command label.
+  static const String doctorSafeRepair = 'Safe repair (clamp only)';
+
+  /// The apply-selected-repairs command label.
+  static const String doctorApplyRepairs = 'Apply selected repairs';
+
+  /// The confirmation intro line above the planned-repair list.
+  static const String doctorConfirmIntro =
+      'The selected repair classes plan the repairs listed below; they are applied as one batch.';
+
+  /// The DOC-01 confirmation note.
+  static const String doctorConfirmDoc01 =
+      'If the document would still be invalid after these repairs, nothing is written';
+
+  /// The success line after an applied repair batch.
+  static const String doctorAppliedOk = 'Repairs applied';
+
+  /// The honest line after a zero-write repair run.
+  static const String doctorNotApplied = 'Nothing was written';
+
+  /// The re-diagnose command label.
+  static const String doctorReread = 'Re-diagnose';
+
+  /// The reload-and-re-diagnose command label (REVISION_CONFLICT).
+  static const String doctorReloadReread = 'Reload & re-diagnose';
+
+  /// The hint on the disabled Apply command for a non-writer.
+  static const String doctorPermissionHint =
+      'This principal may not write the document, so no repair can be applied.';
+
+  /// The classified chip for a 'class not requested' skip row.
+  static const String doctorSkipNotSelected = 'Not selected';
+
+  /// The classified chip for a 'forbidden' skip row.
+  static const String doctorSkipForbidden = 'Permission missing';
+
+  /// The DOC-01 banner line in the skip list.
+  static const String doctorSkipStillInvalid =
+      'Full repair not possible — nothing was repaired. Fix the remaining report-only issues by hand.';
+
+  /// The classified chip for a secret-subtree skip row.
+  static const String doctorSkipSecretSubtree = 'Secret subtree';
+
+  /// The chip on a resolved issue row of a post-apply report.
+  static const String doctorIssueFixed = 'Fixed';
+
+  /// The label of an issue row's rename-suggestion info line.
+  static const String doctorRenameHint = 'Suggestion';
+
+  // -- slice UI-3: the export flow (stage-4 §D2) --------------------------------------------
+
+  /// (hintExport) — the §D2 export chrome.
+  static const String hintExport = "Export a copy of the saved document";
+  /// (exportTitle) — the §D2 export chrome.
+  static const String exportTitle = "Export JSON5";
+  /// (exportBusy) — the §D2 export chrome.
+  static const String exportBusy = "Preparing the copy…";
+  /// (exportSavedVersionNote) — the §D2 export chrome.
+  static const String exportSavedVersionNote = "Exports the SAVED document only; the unsaved draft is not in the copy.";
+  /// (exportSecretsLabel) — the §D2 export chrome.
+  static const String exportSecretsLabel = "Include secret values (unsafe)";
+  /// (exportSecretsDisabledHint) — the §D2 export chrome.
+  static const String exportSecretsDisabledHint = "Requires the settings_export_secret and settings_read_secret permissions.";
+  /// (exportSecretConfirmCheck) — the §D2 export chrome.
+  static const String exportSecretConfirmCheck = "I understand this copy will contain the secret values in plain text";
+  /// (exportSecretStrippedLabel) — the §D2 export chrome.
+  static const String exportSecretStrippedLabel = "This copy is a secret-stripped copy: secret fields and their subtrees are ABSENT (not redacted) so a later merged import will not overwrite local secrets.";
+  /// (exportWithSecretsLabel) — the §D2 export chrome.
+  static const String exportWithSecretsLabel = "This copy contains the secret values in plain text.";
+  /// (exportArraySecretNote) — the §D2 export chrome.
+  static const String exportArraySecretNote = "Note: with the default whole-array merge mode, a secret stored INSIDE an array is still overwritten by a later merged import — omission cannot express 'keep my array item'. The amendment 49 array-merge modes and the `preserveLocalSecrets` pass close this limitation.";
+  /// (exportConfirmButton) — the §D2 export chrome.
+  static const String exportConfirmButton = "Export";
+  /// (exportDone) — the §D2 export chrome.
+  static const String exportDone = "Copy written";
+  /// (exportRefused) — the §D2 export chrome.
+  static const String exportRefused = "The copy was not written";
+
+  // -- slice UI-4a: the Import flow (stage-4 §D1) -----------------------------------------
+
+  /// (hintImport) — the §D1 import chrome.
+  static const String hintImport = "Import a JSON5 file into the saved document";
+  /// (importTitle) — the §D1 import chrome.
+  static const String importTitle = "Import JSON5";
+  /// (importReading) — the §D1 import chrome.
+  static const String importReading = "Reading the selected source…";
+  /// (importPreviewing) — the §D1 import chrome.
+  static const String importPreviewing = "Reviewing the merged result…";
+  /// (importMergeNote) — the §D1 import chrome.
+  static const String importMergeNote = "The selected file is merged into the saved document; whole-document replacement is not offered here.";
+  /// (importSourceLabel) — the §D1 import chrome.
+  static const String importSourceLabel = "Selected source";
+  /// (importFlagsTitle) — the §D1 import chrome.
+  static const String importFlagsTitle = "Merge flags";
+  /// (importPrefLabel) — the §D1 import chrome.
+  static const String importPrefLabel = "Conflict preference";
+  /// (importArrayModeLabel) — the §D1 import chrome.
+  static const String importArrayModeLabel = "Array merge mode";
+  /// (importLoadPrefLabel) — the §D1 import chrome.
+  static const String importLoadPrefLabel = "Base document";
+  /// (importPreserveLabel) — the §D1 import chrome.
+  static const String importPreserveLabel = "Preserve local secrets";
+  /// (importDiffTitle) — the §D1 import chrome.
+  static const String importDiffTitle = "Affected pointers";
+  /// (importDiffAdded) — the §D1 import chrome.
+  static const String importDiffAdded = "added";
+  /// (importDiffChanged) — the §D1 import chrome.
+  static const String importDiffChanged = "changed";
+  /// (importDiffRemoved) — the §D1 import chrome.
+  static const String importDiffRemoved = "removed";
+  /// (importDiffEmpty) — the §D1 import chrome.
+  static const String importDiffEmpty = "The merge changes nothing.";
+  /// (importCandidateTitle) — the §D1 import chrome.
+  static const String importCandidateTitle = "Merged result";
+  /// (importCandidateHidden) — the §D1 import chrome.
+  static const String importCandidateHidden = "The merged text is not available to this principal.";
+  /// (importCommitButton) — the §D1 import chrome.
+  static const String importCommitButton = "Import and commit";
+  /// (importPermissionHint) — the §D1 import chrome.
+  static const String importPermissionHint = "This principal may not write the document, so the import cannot be committed.";
+  /// (importStaleReview) — the §D1 import chrome.
+  static const String importStaleReview = "The document changed while you reviewed; nothing was overwritten. Reload and review again.";
+  /// (importReloadReview) — the §D1 import chrome.
+  static const String importReloadReview = "Reload & review again";
+  /// (importDone) — the §D1 import chrome.
+  static const String importDone = "Import committed";
+  /// (importApplyFailed) — the §D1 import chrome.
+  static const String importApplyFailed = "Stored, but applying the new configuration failed";
+  /// (importRefused) — the §D1 import chrome.
+  static const String importRefused = "The import was refused";
+  /// (importValueOn) — the §D1 import chrome.
+  static const String importValueOn = "on";
+  /// (importValueOff) — the §D1 import chrome.
+  static const String importValueOff = "off";
+  /// (hintLkg) — the §D4 LKG chrome.
+  static const String hintLkg = "Show the last-known-good status for this document";
+  /// (lkgTitle) — the §D4 LKG chrome.
+  static const String lkgTitle = "Last known good";
+  /// (lkgLoading) — the §D4 LKG chrome.
+  static const String lkgLoading = "Consulting the backup chain…";
+  /// (lkgOutcomeRecovered) — the §D4 LKG chrome.
+  static const String lkgOutcomeRecovered = "A valid last-known-good copy is available.";
+  /// (lkgRecoveredNote) — the §D4 LKG chrome.
+  static const String lkgRecoveredNote = "The copy is what the chain holds now, validated against this document's current descriptor at read time.";
+  /// (lkgOnRecoveredCopy) — the §D4 LKG chrome.
+  static const String lkgOnRecoveredCopy = "This session is currently showing a recovered copy, not the current file.";
+  /// (lkgRevisionLabel) — the §D4 LKG chrome.
+  static const String lkgRevisionLabel = "Last-known-good revision";
+  /// (lkgUseAsImport) — the §D4 LKG chrome.
+  static const String lkgUseAsImport = "Use the recovered copy as Import source";
+  /// (lkgOutcomeAbsent) — the §D4 LKG chrome.
+  static const String lkgOutcomeAbsent = "The backup chain has no saved copies yet.";
+  /// (lkgOutcomeUnavailable) — the §D4 LKG chrome.
+  static const String lkgOutcomeUnavailable = "This storage backend does not support last-known-good copies.";
+  /// (lkgOutcomeAllInvalid) — the §D4 LKG chrome.
+  static const String lkgOutcomeAllInvalid = "Saved copies exist, but none of them validates against the current descriptor.";
+  /// (lkgOutcomeStorageError) — the §D4 LKG chrome.
+  static const String lkgOutcomeStorageError = "The backup chain could not be consulted.";
+  /// (lkgCurrentUntouched) — the §D4 LKG chrome.
+  static const String lkgCurrentUntouched = "Nothing was changed: the current document is untouched.";
+  /// (lkgRetry) — the §D4 LKG chrome.
+  static const String lkgRetry = "Retry";
 }

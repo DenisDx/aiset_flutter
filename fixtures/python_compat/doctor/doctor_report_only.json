@@ -1,0 +1,61 @@
+{
+  "schema": "1",
+  "area": "doctor",
+  "id": "doctor_report_only",
+  "description": "Design B6.1 (probe D1/D4): a mixed broken document with fix=none reports each issue with its fix class and skips every repair as \"class not requested\", applying nothing and leaving the file byte-identical.",
+  "classes": [
+    "report",
+    "clamp",
+    "drop_unknown",
+    "rejection",
+    "doctor"
+  ],
+  "input": "{ port: 70000, host: \"h\", enabled: true, workers: 2, stale_key: 1 }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    port:    { type: \"int\", minimum: 1, maximum: 65535 },\n    host:    { type: \"string\" },\n    enabled: { type: \"bool\" },\n    level:   { type: \"union\", children_options: [ { type: \"int\" }, { type: \"string\" } ] },\n    workers: { type: \"int\" },\n  } } }\n",
+  "config": "{ port: 70000, host: \"h\", enabled: true, workers: 2, stale_key: 1 }\n",
+  "fix": "none",
+  "principal": "demo",
+  "expected": {
+    "applied": false,
+    "descriptor_revision": null,
+    "document": "cfg",
+    "fileAfter": "{ port: 70000, host: \"h\", enabled: true, workers: 2, stale_key: 1 }\n",
+    "fileUnchanged": true,
+    "fixes": [],
+    "issues": [
+      {
+        "after": 65535,
+        "before": 70000,
+        "fix": "clamp",
+        "hasMessage": true,
+        "path": "/port",
+        "rule": "maximum",
+        "severity": "error"
+      },
+      {
+        "after": null,
+        "before": null,
+        "fix": "drop_unknown",
+        "hasMessage": true,
+        "path": "/stale_key",
+        "rule": "undeclared_field",
+        "severity": "error"
+      }
+    ],
+    "new_revision": null,
+    "ok": true,
+    "result": "reported",
+    "revision": null,
+    "skipped": [
+      {
+        "path": "/port",
+        "reason": "class not requested: clamp"
+      },
+      {
+        "path": "/stale_key",
+        "reason": "class not requested: drop_unknown"
+      }
+    ],
+    "valid": false
+  }
+}

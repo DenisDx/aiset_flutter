@@ -503,5 +503,413 @@
   "noteLoadedFromAdapter": "Loaded from a non-file source",
   "@noteLoadedFromAdapter": {
     "description": "The note that the snapshot came from a non-file source; the adapter's own token follows in parentheses (SPEC.md amendment 28: the storage class is honestly stated)."
+  },
+  "actionShowSource": "Source",
+  "@actionShowSource": {
+    "description": "The toolbar command opening the read-only raw source view (SPEC.md amendment 14; slice 4d). There is no separate descriptor command: the descriptor sub-section rides inside this panel when the principal holds settings_descriptor_raw."
+  },
+  "hintSourceToggle": "Show or hide the read-only source view",
+  "@hintSourceToggle": {
+    "description": "The hint of the raw source panel collapse toggle."
+  },
+  "titleSourceSection": "Source",
+  "@titleSourceSection": {
+    "description": "The header of the read-only raw source text section (SPEC.md amendment 14; the lossless stored text with comments and formatting)."
+  },
+  "titleDescriptorSection": "Descriptor",
+  "@titleDescriptorSection": {
+    "description": "The header of the raw descriptor source text sub-section (SPEC.md amendment 14; only rendered when the principal holds settings_descriptor_raw)."
+  },
+  "hintDescriptorToggle": "Show or hide the descriptor source text",
+  "@hintDescriptorToggle": {
+    "description": "The hint of the descriptor sub-section collapse toggle."
+  },
+  "statusSourceHidden": "The raw source is not available to this principal",
+  "@statusSourceHidden": {
+    "description": "The honest empty answer of the raw source view when the snapshot withholds the source text (SEC-01: a document with a secret subtree the principal may not read has no visible source; no new redaction mechanism is introduced)."
+  },
+  "actionOperations": "More",
+  "@actionOperations": {
+    "description": "The toolbar overflow command that gathers the four document operations (Import JSON5, Export JSON5, Doctor, Last known good) of SPEC.md amendment 14 / stage-4 slice UI-1. The label names the affordance (more operations); the dropdown's own rows name each operation."
+  },
+  "hintOperations": "More document operations",
+  "@hintOperations": {
+    "description": "The hint of the overflow command: tapping it reveals the additional document operations."
+  },
+  "actionImport": "Import JSON5",
+  "@actionImport": {
+    "description": "The overflow entry of the Import JSON5 operation (SPEC.md amendment 14, stage-4 D1). UI-1 ships the command entry; the panel body and the host reader seam arrive with UI-4."
+  },
+  "hintImportDisabled": "Import requires a host file picker or document reader that is not wired in this build.",
+  "@hintImportDisabled": {
+    "description": "The honest disabled hint of the Import entry: no host reader seam is wired, so the command does nothing rather than simulate a picker (proposal_stage4_service_operations.md §D0, 'no seam means a disabled command, never a fake')."
+  },
+  "actionExport": "Export JSON5",
+  "@actionExport": {
+    "description": "The overflow entry of the Export JSON5 operation (SPEC.md amendment 14, stage-4 D2). UI-1 ships the command entry; the panel body and the host sink seam arrive with UI-3."
+  },
+  "hintExportDisabled": "Export requires a host save or share destination that is not wired in this build.",
+  "@hintExportDisabled": {
+    "description": "The honest disabled hint of the Export entry: no host sink seam is wired, so the command does nothing rather than simulate a save (proposal_stage4_service_operations.md §D0)."
+  },
+  "actionDoctor": "Doctor",
+  "@actionDoctor": {
+    "description": "The overflow entry of the Doctor operation (SPEC.md amendment 14, stage-4 D3). UI-1 ships the disabled command entry; the panel body and the seam wiring arrive with UI-2."
+  },
+  "hintDoctorDisabled": "Doctor is wired in UI-2.",
+  "@hintDoctorDisabled": {
+    "description": "The disabled hint of the Doctor entry during UI-1: the scaffold exists but the panel is not wired yet, so the entry is present-but-disabled until slice UI-2 enables it (proposal_stage4_service_operations.md §D0)."
+  },
+  "actionLkg": "Last known good",
+  "@actionLkg": {
+    "description": "The overflow entry of the Last known good operation (SPEC.md amendment 14, stage-4 D4). UI-1 ships the disabled command entry; the panel body arrives with slice UI-5."
+  },
+  "hintLkgDisabled": "Last known good panel is wired in UI-5.",
+  "@hintLkgDisabled": {
+    "description": "The disabled hint of the Last known good entry during UI-1: the entry is present-but-disabled until slice UI-5 wires its panel (proposal_stage4_service_operations.md §D0)."
+  },
+  "panelClose": "Close",
+  "@panelClose": {
+    "description": "The shared close affordance label of the AisetEditorPanel scaffold (stage-4 §D0). One resource for every panel's Close button so the label never diverges between panels."
+  },
+  "doctorTitle": "Doctor",
+  "@doctorTitle": {
+    "description": "The title of the inline Doctor panel (stage-4 §D3, SPEC.md amendment 14): the read-only diagnosis surface."
+  },
+  "hintDoctor": "Diagnose the document",
+  "@hintDoctor": {
+    "description": "The hint (accessible name) of the enabled Doctor overflow entry (stage-4 §D0, amendment 40): it opens the read-only diagnosis panel; repairs require an explicit later action."
+  },
+  "doctorBusy": "Diagnosing…",
+  "@doctorBusy": {
+    "description": "The in-flight line of the Doctor panel while the report-only diagnosis runs (stage-4 §D3)."
+  },
+  "doctorStatus": "Status",
+  "@doctorStatus": {
+    "description": "The status section header of the Doctor panel (stage-4 §D3)."
+  },
+  "doctorValid": "Document is valid",
+  "@doctorValid": {
+    "description": "The Doctor status line when the diagnosis reports the document valid (stage-4 §D3)."
+  },
+  "doctorInvalid": "Document is invalid",
+  "@doctorInvalid": {
+    "description": "The Doctor status line when the diagnosis reports the document invalid (stage-4 §D3)."
+  },
+  "doctorStatusNote": "The loaded-from and invalid-on-disk state stays on the editor status line; this panel does not repeat it.",
+  "@doctorStatusNote": {
+    "description": "The one-line note in the Doctor status section pointing at the editor's EXISTING loaded-from/invalid-on-disk ownership, so the fact shows once (stage-4 §D3)."
+  },
+  "doctorIssuesHeader": "Issues",
+  "@doctorIssuesHeader": {
+    "description": "The issues section header of the Doctor panel (stage-4 §D3)."
+  },
+  "doctorSkipsHeader": "Not repaired",
+  "@doctorSkipsHeader": {
+    "description": "The skips section header of the Doctor panel listing positions the diagnosis could not or did not repair (stage-4 §D3)."
+  },
+  "doctorFixNone": "Report-only — no automatic fix",
+  "@doctorFixNone": {
+    "description": "The chip on a Doctor issue row that has no automatic repair class (stage-4 §D3, amendment 13: never fixed with invented values)."
+  },
+  "doctorClassClamp": "Clamp to a bound (clamp)",
+  "@doctorClassClamp": {
+    "description": "The chip for a Doctor issue row whose fix class is 'clamp' (§D3): the core's `clamp` class (proposal §B2): bound values to min/max."
+  },
+  "doctorClassCoerce": "Convert type (coerce)",
+  "@doctorClassCoerce": {
+    "description": "The chip for a Doctor issue row whose fix class is 'coerce' (§D3): the core's `coerce` class (§B2): safe numeric/boolean literal conversions."
+  },
+  "doctorClassDropUnknown": "Drop undeclared key (drop_unknown)",
+  "@doctorClassDropUnknown": {
+    "description": "The chip for a Doctor issue row whose fix class is 'drop_unknown' (§D3): the core's `drop_unknown` class (§B2): remove undeclared keys."
+  },
+  "doctorClassSelected": "Selected",
+  "@doctorClassSelected": {
+    "description": "The chip on a class-checkbox when that class is ON (§D3 'three class checkboxes'); the class name comes from the core (`AisetDoctorFixClass.label`) and is NOT a chrome string."
+  },
+  "doctorClassUnselected": "Not selected",
+  "@doctorClassUnselected": {
+    "description": "The chip on a class-checkbox when that class is OFF (§D3 'three class checkboxes'); the class name comes from the core and is NOT a chrome string."
+  },
+  "doctorClassNote": "Repairs are selected by CLASS: clearing one row of a class clears the whole class.",
+  "@doctorClassNote": {
+    "description": "The §D3 note: the core `doctor` API accepts CLASSES, not per-item selections (proposal §B1, design B1's `AisetDoctorFixRequest.classes`). The UI says this honestly to the user rather than pretending to offer per-item control."
+  },
+  "doctorSafeRepair": "Safe repair (clamp only)",
+  "@doctorSafeRepair": {
+    "description": "The 'safe auto-repair' command label (§D3, proposal §B1 'SAFE_CLASSES = (clamp)')."
+  },
+  "doctorApplyRepairs": "Apply selected repairs",
+  "@doctorApplyRepairs": {
+    "description": "The 'apply repair batch' command label (§D3)."
+  },
+  "doctorConfirmIntro": "The selected repair classes plan the repairs listed below; they are applied as one batch.",
+  "@doctorConfirmIntro": {
+    "description": "The confirmation intro line (§D3 'the panel lists, for confirmation, the concrete repairs that selection plans')."
+  },
+  "doctorConfirmDoc01": "If the document would still be invalid after these repairs, nothing is written",
+  "@doctorConfirmDoc01": {
+    "description": "The §D3 / proposal §B5 pre-apply note: DOC-01 all-repaired-or-nothing gate."
+  },
+  "doctorAppliedOk": "Repairs applied",
+  "@doctorAppliedOk": {
+    "description": "The success line after `applied:true` (§D3); the new revision token is core data, not chrome text."
+  },
+  "doctorNotApplied": "Nothing was written",
+  "@doctorNotApplied": {
+    "description": "The honest zero-write line after `applied:false` (§D3); paired with the DOC-01 banner text."
+  },
+  "doctorReread": "Re-diagnose",
+  "@doctorReread": {
+    "description": "The 'run the diagnosis again' command label (§D3 'refresh'); used when the report is stale but the tree is fine."
+  },
+  "doctorReloadReread": "Reload & re-diagnose",
+  "@doctorReloadReread": {
+    "description": "The recovery command after a REVISION_CONFLICT throw (§D3): reload through the controller, then run the report-only diagnosis again."
+  },
+  "doctorPermissionHint": "This principal may not write the document, so no repair can be applied.",
+  "@doctorPermissionHint": {
+    "description": "The hint on the disabled Apply command when the principal lacks `settings_write` (§D3 'Apply control is enabled only when canWrite')."
+  },
+  "doctorSkipNotSelected": "Not selected",
+  "@doctorSkipNotSelected": {
+    "description": "The classified chip on a skip row whose core reason begins 'class not requested:' (§D3). Benign, expected on a report-only run."
+  },
+  "doctorSkipForbidden": "Permission missing",
+  "@doctorSkipForbidden": {
+    "description": "The classified chip on a skip row whose core reason begins 'forbidden:' (§D3, §B4 no-`settings_write` posture)."
+  },
+  "doctorSkipStillInvalid": "Full repair not possible — nothing was repaired. Fix the remaining report-only issues by hand.",
+  "@doctorSkipStillInvalid": {
+    "description": "The DOC-01 banner line in the skip list (§D3). Must NOT render as a partial success."
+  },
+  "doctorSkipSecretSubtree": "Secret subtree",
+  "@doctorSkipSecretSubtree": {
+    "description": "The classified chip on a skip row whose core reason contains 'is a secret subtree' (§D3, §B4 delegated-write posture)."
+  },
+  "doctorIssueFixed": "Fixed",
+  "@doctorIssueFixed": {
+    "description": "The chip shown on a row whose `resolved: true` (§D3 'A `resolved: true` row is shown as fixed' — the flag only appears on a post-apply report)."
+  },
+  "doctorRenameHint": "Suggestion",
+  "@doctorRenameHint": {
+    "description": "The info-line label for an issue's `suggestion` field (§D3, proposal §B2 rename hint shape: 'did you mean X? (rename it instead of deleting)'). INFORMATION ONLY — never becomes a staged op."
+  },
+  "hintExport": "Export a copy of the saved document",
+  "@hintExport": {
+    "description": "The hint of the enabled Export overflow entry (stage-4 §D0/§D2, amendment 40): the entry opens the export-options panel; nothing is written until the user confirms."
+  },
+  "exportTitle": "Export JSON5",
+  "@exportTitle": {
+    "description": "The title of the inline Export panel (stage-4 §D2, amendment 14): the read/write-surface that asks the host to save or share a copy of the SAVED document."
+  },
+  "exportBusy": "Preparing the copy…",
+  "@exportBusy": {
+    "description": "The in-flight line of the Export panel while the export is being built or handed to the host sink (stage-4 §D2)."
+  },
+  "exportSavedVersionNote": "Exports the SAVED document only; the unsaved draft is not in the copy.",
+  "@exportSavedVersionNote": {
+    "description": "The §D2 fixed note shown when the editor has a non-empty draft: export always writes the SAVED source; the uncommitted draft never reaches the copy (4b's decision)."
+  },
+  "exportSecretsLabel": "Include secret values (unsafe)",
+  "@exportSecretsLabel": {
+    "description": "The label of the `exportSecrets` toggle in the Export panel (stage-4 §D2, SPEC.md amendment 12 + SPEC_.md 45). OFF by default; the ON direction needs two permissions AND a separate confirm."
+  },
+  "exportSecretsDisabledHint": "Requires the settings_export_secret and settings_read_secret permissions.",
+  "@exportSecretsDisabledHint": {
+    "description": "The honest hint shown on the disabled `exportSecrets` toggle when the principal holds neither or only one of the two required permissions (stage-4 §D2 item 2; §D0 'naming exactly what is missing')."
+  },
+  "exportSecretConfirmCheck": "I understand this copy will contain the secret values in plain text",
+  "@exportSecretConfirmCheck": {
+    "description": "The mandatory confirm the user must tick before the Export command becomes enabled in the `exportSecrets=ON` direction (stage-4 §D2 item 3, amendment 12's separate-secret-policy + amendment 45's explicit-ON contract)."
+  },
+  "exportSecretStrippedLabel": "This copy is a secret-stripped copy: secret fields and their subtrees are ABSENT (not redacted) so a later merged import will not overwrite local secrets.",
+  "@exportSecretStrippedLabel": {
+    "description": "The §D2/§4b label the panel and the sink request BOTH carry when the core answered `secretStripped: true` (amendment 45's labeling obligation). The label is DERIVED from the core's flag, never guessed by the UI."
+  },
+  "exportWithSecretsLabel": "This copy contains the secret values in plain text.",
+  "@exportWithSecretsLabel": {
+    "description": "The §D2/§4b label carried on a `exportSecrets=true` export (amendment 45's mirror label so the host and any downstream reader can tell this is not a safe-to-share copy)."
+  },
+  "exportArraySecretNote": "Note: with the default whole-array merge mode, a secret stored INSIDE an array is still overwritten by a later merged import — omission cannot express 'keep my array item'. The amendment 49 array-merge modes and the `preserveLocalSecrets` pass close this limitation.",
+  "@exportArraySecretNote": {
+    "description": "The §D2 array-limitation info line (amendment 45's explicit obligation that the array-in-array limitation be surfaced in the export UI warning text rather than left implicit; the note is informational, always present, not an alarming banner)."
+  },
+  "exportConfirmButton": "Export",
+  "@exportConfirmButton": {
+    "description": "The final Export command button label (stage-4 §D2): it invokes `AisetService.exportDocument(...)` and then hands the returned text to the host-injected sink. Enabled only when the confirmation ladder (§D2 items 1-3) is satisfied and no export is in flight."
+  },
+  "exportDone": "Copy written",
+  "@exportDone": {
+    "description": "The successful-outcome line of the Export panel after the host sink confirmed the copy was written (stage-4 §D2; no revision changes, IO-01 pins the read-only nature)."
+  },
+  "exportRefused": "The copy was not written",
+  "@exportRefused": {
+    "description": "The failure-outcome line of the Export panel when either the core's `exportDocument` refused with a stable code (NOT_FOUND / FORBIDDEN / SECRET_ACCESS_DENIED / PARSE_ERROR / BAD_REQUEST / COMMENT_PRESERVATION_CONFLICT) or the host sink reported its own failure (stage-4 §D2; rendered next to the stable code so the user knows exactly what stopped the copy)."
+  },
+  "hintImport": "Import a JSON5 file into the saved document",
+  "@hintImport": {
+    "description": "The hint of the enabled Import overflow entry (slice UI-4, stage-4 §D1, amendment 40): the entry opens the import review panel; nothing is committed until the user confirms."
+  },
+  "importTitle": "Import JSON5",
+  "@importTitle": {
+    "description": "The title of the inline Import panel (stage-4 §D1, SPEC.md amendment 12): the merged-import flow for a host-read source."
+  },
+  "importReading": "Reading the selected source…",
+  "@importReading": {
+    "description": "The busy line of the Import panel while the host source reader is in flight (§D1 state 1; re-entry is blocked)."
+  },
+  "importPreviewing": "Reviewing the merged result…",
+  "@importPreviewing": {
+    "description": "The busy line of the Import panel while the dry-run preview of the merged candidate runs (§D1 state 2; the preview gates on settings_validate and writes nothing)."
+  },
+  "importMergeNote": "The selected file is merged into the saved document; whole-document replacement is not offered here.",
+  "@importMergeNote": {
+    "description": "The §D1 scope note shown in the review: import is the amendment-49 MERGE path only; the replacement posture of amendment 12 is a separate future surface."
+  },
+  "importSourceLabel": "Selected source",
+  "@importSourceLabel": {
+    "description": "The label of the optional host-provided display name of the read source (§D1: the LABEL is shown, never a path — the library stores and displays no paths)."
+  },
+  "importFlagsTitle": "Merge flags",
+  "@importFlagsTitle": {
+    "description": "The section header of the active merge flags in the Import review (§D1: preference, arrayMode, loadPreference, preserveLocalSecrets shown with their values; the values are the core enum labels, not chrome text)."
+  },
+  "importPrefLabel": "Conflict preference",
+  "@importPrefLabel": {
+    "description": "The field label of the merge conflict preference (§D1; base = the existing document wins, update = the incoming file wins — the values come from the core's MergePreference label)."
+  },
+  "importArrayModeLabel": "Array merge mode",
+  "@importArrayModeLabel": {
+    "description": "The field label of the array merge mode (§D1 / SPEC_.md amendment 49 §49.2; the values come from the core's ArrayMergeMode label — replace, both or object)."
+  },
+  "importLoadPrefLabel": "Base document",
+  "@importLoadPrefLabel": {
+    "description": "The field label of the import direction (§D1 / amendment 49 §49.5; loaded = the incoming file layers on the existing document, existing inverts which side is the base — the values come from the core's LoadPreference label)."
+  },
+  "importPreserveLabel": "Preserve local secrets",
+  "@importPreserveLabel": {
+    "description": "The field label of the secret-preservation pass (§D1 / amendment 49 §49.4; the value shown is the pass state, and the confirmation line must name this combination verbatim so a user is never told secrets were preserved when the flag is off)."
+  },
+  "importDiffTitle": "Affected pointers",
+  "@importDiffTitle": {
+    "description": "The section header of the import diff preview (§D1: the core's AisetImportDiff lists added/changed/removed pointers — pointers only, never values)."
+  },
+  "importDiffAdded": "added",
+  "@importDiffAdded": {
+    "description": "The chip for a pointer the merge adds (§D1 diff classification)."
+  },
+  "importDiffChanged": "changed",
+  "@importDiffChanged": {
+    "description": "The chip for a pointer the merge changes (§D1 diff classification)."
+  },
+  "importDiffRemoved": "removed",
+  "@importDiffRemoved": {
+    "description": "The chip for a pointer the merge removes (§D1 diff classification; a base-or-update merge normally cannot remove, but the diff shape already allows it)."
+  },
+  "importDiffEmpty": "The merge changes nothing.",
+  "@importDiffEmpty": {
+    "description": "The honest empty line when the diff lists no pointers (§D1: e.g. re-importing the identical file still produces a valid candidate)."
+  },
+  "importCandidateTitle": "Merged result",
+  "@importCandidateTitle": {
+    "description": "The section header of the read-only merged-candidate view (§D1 affordance (a): the SEC-01-projected candidate text the core computed, rendered the same read-only way as the raw source view; it never mutates the editor model)."
+  },
+  "importCandidateHidden": "The merged text is not available to this principal.",
+  "@importCandidateHidden": {
+    "description": "The honest line replacing the candidate view when the core's projection returns no candidate text for this principal (§D1 + SEC-01: absence is reported, never invented)."
+  },
+  "importCommitButton": "Import and commit",
+  "@importCommitButton": {
+    "description": "The final Import command (§D1 states 2→3): enabled only when the preview produced a valid candidate and the principal may commit; it re-runs the identical argument set with dryRun false and the current revision pair, so the core's REVISION_CONFLICT answer is the authoritative staleness check."
+  },
+  "importPermissionHint": "This principal may not write the document, so the import cannot be committed.",
+  "@importPermissionHint": {
+    "description": "The visible reason line and disabled-button hint when the actor lacks settings_write (§D1; the preview itself may still run under settings_validate)."
+  },
+  "importStaleReview": "The document changed while you reviewed; nothing was overwritten. Reload and review again.",
+  "@importStaleReview": {
+    "description": "The amendment-12 STALE-review line when the commit answers REVISION_CONFLICT (§D1 state 3): the commit offer drops, the picked source text stays in the panel buffer, and only an explicit reload-and-review restarts the ladder — no automatic re-commit exists or is offered."
+  },
+  "importReloadReview": "Reload & review again",
+  "@importReloadReview": {
+    "description": "The recovery command of the stale-review state (§D1): reload through the controller and re-enter the reading/review flow with the fresh snapshot."
+  },
+  "importDone": "Import committed",
+  "@importDone": {
+    "description": "The success line of the finished state (§D1 state 4): the document stored; the panel reports the write result's own application state alongside."
+  },
+  "importApplyFailed": "Stored, but applying the new configuration failed",
+  "@importApplyFailed": {
+    "description": "The honest apply-failed line of the finished state (§D1 / APP-01: 'stored + apply_failed' is a stored document whose application failed — shown with the stable code per amendment 26, never relabeled a cancelled or failed import)."
+  },
+  "importRefused": "The import was refused",
+  "@importRefused": {
+    "description": "The failure-outcome line of the Import panel when the core answered a caller error as a value (§D1 error handling: NOT_FOUND, FORBIDDEN, SECRET_ACCESS_DENIED and the read-gate refusals; rendered with the stable code, nothing was stored)."
+  },
+  "importValueOn": "on",
+  "@importValueOn": {
+    "description": "The on rendering of a boolean import merge flag in the review (§D1: preserveLocalSecrets on; the flag NAME is a separate chrome label)."
+  },
+  "importValueOff": "off",
+  "@importValueOff": {
+    "description": "The off rendering of a boolean import merge flag in the review (§D1: preserveLocalSecrets off; the confirmation line must name the ACTIVE combination so a user is never told secrets were preserved when the flag is off)."
+  },
+  "hintLkg": "Show the last-known-good status for this document",
+  "@hintLkg": {
+    "description": "The hover/long-press hint of the enabled \"Last known good\" overflow entry (stage-4 §D4, slice UI-5): a live read-only query of the backup chain."
+  },
+  "lkgTitle": "Last known good",
+  "@lkgTitle": {
+    "description": "The title row of the inline LKG panel (stage-4 §D4, slice UI-5)."
+  },
+  "lkgLoading": "Consulting the backup chain…",
+  "@lkgLoading": {
+    "description": "The busy line of the LKG panel while the read-only loadLkg query is in flight (§D4: opening always re-queries; re-entry is blocked while it runs)."
+  },
+  "lkgOutcomeRecovered": "A valid last-known-good copy is available.",
+  "@lkgOutcomeRecovered": {
+    "description": "The recovered outcome line of the LKG panel (§D4: `recovered`; the revision token and the text affordances render next to this line)."
+  },
+  "lkgRecoveredNote": "The copy is what the chain holds now, validated against this document's current descriptor at read time.",
+  "@lkgRecoveredNote": {
+    "description": "The §D4 honest-framing note under a recovered copy: the snapshot is the chain's current bytes validated now, not a historical promise."
+  },
+  "lkgOnRecoveredCopy": "This session is currently showing a recovered copy, not the current file.",
+  "@lkgOnRecoveredCopy": {
+    "description": "The LKG panel header line repeating the document banner's evidence when the session itself started from the bootstrap fallback (`loadedFrom: lkg`; §D4: so 'you are on a recovered copy' is never only-in-a-log)."
+  },
+  "lkgRevisionLabel": "Last-known-good revision",
+  "@lkgRevisionLabel": {
+    "description": "The label of the revision-token row in the recovered outcome (§D4: the value is the adapter's hash token — values-free by construction)."
+  },
+  "lkgUseAsImport": "Use the recovered copy as Import source",
+  "@lkgUseAsImport": {
+    "description": "The §D4 acted affordance for a recovered copy: hand the recovered text to the merged-import review (§D1). Deliberately NOT a restore: the copy goes through the full import review, flags, diff and CAS commit."
+  },
+  "lkgOutcomeAbsent": "The backup chain has no saved copies yet.",
+  "@lkgOutcomeAbsent": {
+    "description": "The absent outcome line of the LKG panel (§D4: `absent` — the chain holds no slots; the adapter's detail diagnostic renders alongside. Kept distinct from allBackupsInvalid per the seam contract)."
+  },
+  "lkgOutcomeUnavailable": "This storage backend does not support last-known-good copies.",
+  "@lkgOutcomeUnavailable": {
+    "description": "The unavailable outcome line of the LKG panel (§D4: `unavailable` — the adapter declares no load_lkg capability or no seam is wired; SPEC 11 capability honesty: surfaced, never emulated)."
+  },
+  "lkgOutcomeAllInvalid": "Saved copies exist, but none of them validates against the current descriptor.",
+  "@lkgOutcomeAllInvalid": {
+    "description": "The allBackupsInvalid outcome line of the LKG panel (§D4: the refusal code renders with it; the invalid bytes are never offered for viewing or restoring — LKG-01)."
+  },
+  "lkgOutcomeStorageError": "The backup chain could not be consulted.",
+  "@lkgOutcomeStorageError": {
+    "description": "The storageError outcome line of the LKG panel (§D4: the seam failed outside its contract; the carried failure code renders with it, and Retry re-issues the read)."
+  },
+  "lkgCurrentUntouched": "Nothing was changed: the current document is untouched.",
+  "@lkgCurrentUntouched": {
+    "description": "The §D4 honest line shown in every non-recovered outcome (and a recovered read too — the panel itself writes nothing): LKG in this slice is information plus a merge source, never a restore."
+  },
+  "lkgRetry": "Retry",
+  "@lkgRetry": {
+    "description": "The button the storageError outcome offers (§D4: re-issue the read-only query and nothing else)."
   }
 }

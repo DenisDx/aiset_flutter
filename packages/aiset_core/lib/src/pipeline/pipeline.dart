@@ -60,7 +60,12 @@ import '../validator/validator.dart';
 
 part 'authorization.dart';
 part 'candidate.dart';
+part 'doctor.dart';
+part 'export_document.dart';
+part 'get_tree.dart';
+part 'import_document.dart';
 part 'layers.dart';
+part 'load_lkg.dart';
 part 'memory_storage.dart';
 part 'operations.dart';
 part 'principal.dart';

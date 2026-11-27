@@ -1,0 +1,40 @@
+{
+  "schema": "1",
+  "area": "doctor",
+  "id": "doctor_coerce_ambiguous",
+  "description": "Design B6.9 (baseline doctor.py:_coerce): an int node holding the quoted string \"12a\" — the literal is not unambiguously an int, so _coerce returns None, the issue stays fix=null, no repair is planned and the file is unchanged.",
+  "classes": [
+    "coerce",
+    "blocked",
+    "rejection",
+    "doctor"
+  ],
+  "input": "{ admin_port: \"12a\", enabled: true }\n",
+  "descriptor": "{ descriptor_version: \"1.0\", project: \"p\", config_version: \"1\",\n  root: { type: \"object\", children: {\n    admin_port: { type: \"int\" },\n    enabled:    { type: \"bool\" },\n  } } }\n",
+  "config": "{ admin_port: \"12a\", enabled: true }\n",
+  "fix": "coerce",
+  "principal": "demo",
+  "expected": {
+    "applied": false,
+    "descriptor_revision": null,
+    "document": "cfg",
+    "fileAfter": "{ admin_port: \"12a\", enabled: true }\n",
+    "fileUnchanged": true,
+    "fixes": [],
+    "issues": [
+      {
+        "fix": null,
+        "hasMessage": true,
+        "path": "/admin_port",
+        "rule": "type",
+        "severity": "error"
+      }
+    ],
+    "new_revision": null,
+    "ok": true,
+    "result": "reported",
+    "revision": null,
+    "skipped": [],
+    "valid": false
+  }
+}

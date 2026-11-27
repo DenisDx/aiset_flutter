@@ -1,0 +1,1 @@
+export 'src/thing.dart';

@@ -46,6 +46,200 @@ String applyCorpusOperation(
   }
 }
 
+// -- the getTree / doctor corpus replay -----------------------------------
+
+/// A content-addressed `sha256:...` token is stripped (set null) at
+/// any depth by `tool/python/corpus_driver.py`; the replay does the
+/// same to the Dart payload so the two are comparable
+/// (the design A4/B6 determinism rule).
+Object? _stripTokens(Object? value) {
+  if (value is Map) {
+    return <String, Object?>{
+      for (final entry in value.entries)
+        entry.key as String: _stripTokens(entry.value),
+    };
+  }
+  if (value is List) return <Object?>[for (final item in value) _stripTokens(item)];
+  if (value is String && value.startsWith('sha256:')) return null;
+  return value;
+}
+
+String _renderTreeText(Object? value) {
+  if (value == null) return 'null';
+  if (value is bool) return value ? 'true' : 'false';
+  if (value is num) {
+    // A whole number renders without a fractional
+    // tail, matching the Python driver and the
+    // effective value's storage as int.
+    return value == value.round() ? value.toInt().toString() : '$value';
+  }
+  return '$value';
+}
+
+Object? _flatField(Object? field) {
+  if (field is! Map) return field;
+  const nested = {
+    'children',
+    'children_options',
+    'additional_children',
+    'description_localized',
+    'title_localized',
+  };
+  return <String, Object?>{
+    for (final entry in field.entries)
+      if (!nested.contains(entry.key)) entry.key as String: _stripTokens(entry.value),
+  };
+}
+
+const List<String> _leafKinds = ['leaf', 'array_item', 'undeclared'];
+
+/// Rebuilds the driver's contract projection from a
+/// Dart [node], walking it in the same pre-order and emitting the
+/// same per-row members. [capabilityPins] maps a path to the
+/// capability members the case asserts there (read from the stored
+/// baseline rows, so the projection asks the same
+/// questions the baseline answered).
+List<Map<String, Object?>> treeDartProjection(
+    AisetTreeNode node, String view, Map<String, List<String>> capabilityPins) {
+  final rows = <Map<String, Object?>>[];
+  void walk(AisetTreeNode n) {
+    final kind = n.kind.label;
+    final denied = n.accessDenied;
+    final row = <String, Object?>{
+      'path': n.path,
+      'exists': n.exists,
+      'accessDenied': denied,
+      'kind': kind,
+      'type': n.type,
+      'apply': n.apply,
+    };
+    final wanted = capabilityPins[n.path];
+    if (wanted != null) {
+      final caps = n.capabilities.toMap();
+      row['capabilities'] = <String, Object?>{for (final m in wanted) m: caps[m]};
+    }
+    if (_leafKinds.contains(kind)) {
+      // Mirrors the driver: in the SOURCE view the row carries the raw
+      // value_text (null when absent or denied — a denied
+      // fragment reports no text); in the EFFECTIVE view
+      // the leaf's value is rendered as text, so an
+      // explicit null becomes the text `null` while an absent
+      // position has no text at all (SPEC.md amendment 2 keeps
+      // absent and null distinct).
+      final exists = n.exists;
+      row['viewText'] = !exists
+          ? null
+          : (view == 'source' ? n.valueText : _renderTreeText(n.effectiveText));
+    }
+    if (_leafKinds.contains(kind) || denied) {
+      row['field'] = _flatField(n.field);
+    }
+    final children = n.children;
+    if (children != null && children.isNotEmpty) {
+      row['childPaths'] = [for (final c in children) c.path];
+    }
+    final items = n.items;
+    if (items != null && items.isNotEmpty) {
+      row['itemPaths'] = [for (final i in items) i.path];
+    }
+    rows.add(row);
+    for (final c in children ?? const <AisetTreeNode>[]) {
+      walk(c);
+    }
+    for (final i in items ?? const <AisetTreeNode>[]) {
+      walk(i);
+    }
+  }
+
+  walk(node);
+  return rows;
+}
+
+/// The `{path: [members]}` capability pins read off the stored
+/// baseline rows (a row carries a `capabilities` map only where
+/// the case pins it).
+Map<String, List<String>> treeCapabilityPins(List<Object?> baselineRows) {
+  final pins = <String, List<String>>{};
+  for (final raw in baselineRows) {
+    final row = raw! as Map<String, Object?>;
+    final caps = row['capabilities'];
+    if (caps is Map) {
+      pins[row['path']! as String] = caps.keys.cast<String>().toList();
+    }
+  }
+  return pins;
+}
+
+/// The corpus view principals: every case names one, and the set is
+/// shared with the read-views replay so a tree/doctor case cannot
+/// disagree with the library about what the permissions are.
+Principal _corpusPrincipal(String name) => switch (name) {
+      'demo' => Principal.demo(),
+      'no_write' => Principal.demo(id: 'n')
+          .withoutPermissions(const [AisetPermission.write, AisetPermission.editSecret]),
+      'no_secret_edit' =>
+        Principal.demo(id: 's').withoutPermissions(const [AisetPermission.editSecret]),
+      'no_secret_read' =>
+        Principal.demo(id: 'r').withoutPermissions(const [AisetPermission.readSecret]),
+      _ => throw StateError('unknown principal $name'),
+    };
+
+Resolver _corpusResolver(Object? raw) {
+  final layers = (raw! as Map).cast<String, Object?>();
+  Map<String, String> read(String key) => {
+        for (final entry in ((layers[key] ?? const <String, Object?>{}) as Map)
+            .cast<String, Object?>()
+            .entries)
+          entry.key: entry.value! as String,
+      };
+  return Resolver(
+      overrides: read('overrides'), environment: read('environ'), dotenv: read('dotenv'));
+}
+
+AisetDoctorFixRequest _doctorFix(Object? fix) {
+  if (fix == true) return const AisetDoctorFixRequest.safe();
+  if (fix is String && fix.isNotEmpty && fix != 'none') {
+    return AisetDoctorFixRequest.one(AisetDoctorFixClass.tryParse(fix)!);
+  }
+  if (fix is List) {
+    return AisetDoctorFixRequest.classes({
+      for (final raw in fix.cast<String>()) AisetDoctorFixClass.tryParse(raw)!,
+    });
+  }
+  return const AisetDoctorFixRequest.none();
+}
+
+/// The Dart doctor report in the stored payload's shape:
+/// the transport `ok` envelope omitted (the value type has none),
+/// each issue's `message` reduced to `hasMessage` (the
+/// pipeline-areas convention; the two libraries word one diagnostic
+/// differently), content-addressed tokens nulled, and the issue/fix/skip
+/// lists kept in order. When the case names a [marker],
+/// `markerVisible` is the honest SEC-01 probe: whether the
+/// secret value appears anywhere in the serialized report.
+Map<String, Object?> doctorDartPayload(
+    AisetDoctorReport report, String config, AisetMemoryStorage storage,
+    {String? marker}) {
+  final asMap = report.toMap();
+  final payload = _stripTokens(asMap) as Map<String, Object?>;
+  payload.remove('ok');
+  payload['issues'] = [
+    for (final issue in (asMap['issues']! as List))
+      {
+        for (final entry in (issue! as Map<String, Object?>).entries)
+          if (entry.key != 'message') entry.key: _stripTokens(entry.value),
+        'hasMessage': (issue['message'] as String?)?.isNotEmpty ?? false,
+      },
+  ];
+  payload['result'] = 'reported';
+  payload['fileUnchanged'] = storage.text == config;
+  payload['fileAfter'] = storage.text;
+  if (marker != null) {
+    payload['markerVisible'] = jsonEncode(_stripTokens(asMap)).contains(marker);
+  }
+  return payload;
+}
+
 void main() {
   final corpus = CompatCorpus.load();
 
@@ -280,6 +474,120 @@ void main() {
                   'baseline value');
           expect(reparsed.paths(), equals(reparse['paths']! as List),
               reason: '${testCase.id}: pointers of the produced text');
+        }
+      });
+    }
+  });
+
+  group('getTree subtree snapshots', () {
+    // The §4e design A4 tier-1 parity: the executed
+    // baseline `service.tree(...)` payload is stored
+    // beside the projected contract members, and the Dart
+    // `AisetService.getTree` answer is rebuilt into the same
+    // projection and compared member by member. A divergence
+    // case compares against its corrected rows and keeps the
+    // baseline bytes in `baselineEvidence` (`SPEC_.md` amendment 38).
+    final treeCases =
+        corpus.area('pipeline_views').where((c) => c.query?['op'] == 'tree').toList();
+
+    test('the tree cases are registered in pipeline_views', () {
+      expect(treeCases, isNotEmpty,
+          reason: 'no getTree case is registered, so this group would be vacuous');
+    });
+
+    for (final testCase in treeCases) {
+      test(testCase.id, () async {
+        final body = testCase.body;
+        final query = testCase.query!;
+        final storage = AisetMemoryStorage(initialText: body['config']! as String);
+        final service = AisetService();
+        service.register(AisetDocumentRegistration(
+          documentId: 'cfg',
+          storage: storage,
+          descriptorSource: body['descriptor']! as String,
+          resolver: _corpusResolver(body['layers']),
+        ));
+        final view = query['view']! as String;
+        final node = await service.getTree(
+          'cfg',
+          path: query['pointer']! as String,
+          view: view == 'effective' ? AisetTreeView.effective : AisetTreeView.source,
+          principal: _corpusPrincipal(body['principal']! as String),
+        );
+
+        // The pins are read off the BASELINE rows (the
+        // evidence for a divergence case, the expectation
+        // otherwise) so the projection asks exactly the questions the
+        // baseline answered, whichever answer it then asserts.
+        final evidence = testCase.baselineEvidence ?? testCase.expected;
+        final expectedRows = testCase.expected['rows']! as List;
+        final actual = treeDartProjection(
+            node, view, treeCapabilityPins(evidence['rows']! as List));
+        expect(describeMismatch(actual, expectedRows), isNull,
+            reason: '${testCase.id}: the getTree projection — ${testCase.description}');
+
+        // The read-only promise, asserted on the Dart side for
+        // every tree case: a snapshot never changes the stored source.
+        expect(storage.text, equals(body['config']),
+            reason: '${testCase.id}: getTree must not write');
+        expect(evidence['unchanged'], isTrue,
+            reason: '${testCase.id}: the baseline did not leave the '
+                'source byte-identical, so this pin would be vacuous');
+      });
+    }
+  });
+
+  group('doctor reports and repairs', () {
+    // The §4e design B6 tier-1 parity: the executed
+    // baseline `service.doctor(...)` report is stored with the
+    // content-addressed tokens nulled, the transport `ok`
+    // dropped and each issue's message reduced to `hasMessage` (the
+    // pipeline-areas convention); the Dart `AisetService.doctor`
+    // answer is rebuilt in the same shape and compared,
+    // keeping the issue/fix/skip LISTS in order.
+    for (final testCase in corpus.area('doctor')) {
+      test(testCase.id, () async {
+        final body = testCase.body;
+        final config = body['config']! as String;
+        final storage = AisetMemoryStorage(initialText: config);
+        final service = AisetService();
+        service.register(AisetDocumentRegistration(
+          documentId: 'cfg',
+          storage: storage,
+          descriptorSource: body['descriptor']! as String,
+          resolver: _corpusResolver(body['layers'] ??
+              const <String, Object?>{
+                'overrides': <String, Object?>{},
+                'environ': <String, Object?>{},
+                'dotenv': <String, Object?>{},
+              }),
+        ));
+        final report = await service.doctor(
+          'cfg',
+          principal: _corpusPrincipal(body['principal']! as String),
+          fix: _doctorFix(body['fix']),
+        );
+        final actual = doctorDartPayload(report, config, storage,
+            marker: body['secretMarker'] as String?);
+        final expected = testCase.expected;
+        for (final key in const [
+          'result',
+          'document',
+          'valid',
+          'applied',
+          'revision',
+          'descriptor_revision',
+          'new_revision',
+          'issues',
+          'fixes',
+          'skipped',
+          'fileUnchanged',
+          'fileAfter',
+          'markerVisible',
+        ]) {
+          if (!expected.containsKey(key)) continue;
+          expect(describeMismatch(actual[key], expected[key]), isNull,
+              reason: '${testCase.id}: $key — ${testCase.description}');
         }
       });
     }

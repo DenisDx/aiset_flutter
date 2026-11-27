@@ -208,6 +208,13 @@ Future<AisetBootstrapResult> runAisetBootstrap(AisetBootstrap bootstrap) async {
     fragments: bootstrap.fragments,
     layers: bootstrap.layers,
     allowSingleWriterStorage: bootstrap.allowSingleWriterStorage,
+    // The host's seam MIRRORS onto the registration so the
+    // explicit `AisetService.loadLkg` view works for a
+    // bootstrapped session. The run's own automatic fallback
+    // below reads `bootstrap.lastKnownGood` directly and is
+    // unaffected (amendment 11: "load and `loadLkg` are
+    // separate calls").
+    lastKnownGood: bootstrap.lastKnownGood,
   ));
   final registration = service.registrationOf(documentId);
   final probe = await _loadClass(service, bootstrap);

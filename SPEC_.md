@@ -180,6 +180,12 @@ will not be present in a product release at all; "no browsers, and there will no
 Python editor does it right: search over title, description and value; contextual mini-help is a
 good thing and is needed, with English as the base language and an English fallback acceptable
 for now, everything to be translated in the ideal.
+Re-affirmed 2026-11-19 by the user, with the framing tightened: the question of
+"in-app md browser" was a misunderstanding of the architecture, not a
+genuinely open product possibility that we then refused — this project has NO place where such
+a browser could be needed. PROJECT md documentation is developer documentation,
+and **under NO CIRCUMSTANCES may it be presented to a user of the host application**. The
+rule below is therefore a structural fact of the architecture, not a phase restriction.
 State: confirmed requirement (not yet implemented)
 Change:
 - `docs/` documents are developer and integrator documentation: system principles, integration
@@ -187,8 +193,10 @@ Change:
   They MUST NOT be treated as user-facing help, and a product release is complete without
   them.
 - The application MUST NOT contain a browser, viewer, renderer or search over `docs/`
-  markdown, and MUST NOT load or package those files into the running app. This prohibition is
-  permanent, not a phase: user help travels only the ARB channel (amendment 40).
+  markdown, and MUST NOT load or package those files into the running app. This is a
+  structural property of the architecture, not a phase restriction or a deferred decision:
+  developer documentation is never a host-app user surface in this product;
+  user help travels only the ARB channel (amendment 40).
 - User-facing help is exactly three layers: chrome strings and hints on every interactive control
   (amendment 40), and **contextual mini-help** — short localized explanations for each
   screen, section, primary action, and each error class, drawn only from ARB resources.
@@ -273,11 +281,12 @@ Change:
 - Acknowledged limitation, recorded and not hidden: merge **replaces** arrays wholesale
   (`SPEC.md` amendment 7: no element-wise or by-id array merge), so a secret stored
   **inside an array** is overwritten by an import merge even under this
-  rule, because omission cannot express "keep my array item". Making arrays
-  merge (element-wise or by an id field) is a candidate future revision the user flagged
-  for reconsideration — see `ROADMAP.md` deferred directions. It is **not** part of this
-  requirement, and this limitation MUST be surfaced in the export UI
-  warning text rather than left implicit.
+  rule, because omission cannot express "keep my array item". Making arrays merge
+  element-wise is now a **confirmed requirement** — see `SPEC_.md` amendment 49 (the `arrayMode`
+  `replace`/`both`/`object` mode, plus the opt-in `preserveLocalSecrets` import pass that closes
+  this limitation when turned on). It is **not** part of THIS (amendment 45) requirement; the
+  limitation remains live under the `arrayMode` default (`replace`) and MUST still be
+  surfaced in the export UI warning text rather than left implicit.
 Reference: acceptance IDs SEC-01, IO-02; new requested IDs **SEC-03** (secret masking) and
 **IO-07** (secret-omission export round-trip preserves the local secret).
 
@@ -450,6 +459,192 @@ Change:
 Reference: acceptance IDs HUI-02 (no implicit inherited styles — this time
 about the framework error style), UI-01, STO-04; amendments 16, 20, 44, 47;
 `proposal_stage3_editor_vertical_slice.md` slice track S4g; `ROADMAP.md`.
+
+## 49. Element-wise array merge; secret preservation on a merged import
+
+Affected: `SPEC.md` "Merge, mounts and component contribution" (amendment 7) and "Save As, Export
+and Import" (amendment 12); qualifies `SPEC_.md` 45 (the secret-inside-array limitation it
+acknowledged) and the amendment-38 immutability rule; extends the merge acceptance family MRG-01.
+Approval: user instruction 2026-11-19 — add a configurable array-merge mode (default keeps the
+old whole-array replacement); modes `replace`/`both`/`object`; the mode mechanism is purely syntactic
+and knows nothing about secrets; secret preservation on a merged import/load is a SEPARATE opt-in
+pass keyed only on `node.secret`, default OFF; the import "loaded vs existing" preference applies
+only to the merge path (whole-document replacement is a different, already-warned operation per
+amendment 12).
+State: implemented 2026-11-19 — Layer 1 (`arrayMode` `replace`/`both`/`object` +
+canonical-key identity + partition order) DONE in `aiset_core` merge with 17 pinned
+tests (MRG-02..05, MRG-07); Layer 2 (`preserveLocalSecrets`) DONE on the new
+`importDocument` path (MRG-06, 20 pinned tests incl. the editSecret write gate,
+readSecret preservation gate, IO-07 round trip). Verification:
+`packages/aiset_core/test/merge_array_mode_test.dart`,
+`test/functional/preserve_secrets_import_test.dart`, `import_merge_test.dart`,
+`export_secret_omission_test.dart`; core suite 1978 with the baseline clone.
+(Import/Export UI slices and the Python-side F4 parity remain separate work,
+out of this amendment's scope.)
+Change:
+
+### 49.1 Two independent layers, strictly separated
+- **Layer 1 — array merge mode** (`arrayMode`): decides, at an array/array collision under the
+  same key, how the two arrays combine. It is **purely syntactic**: it reads only the two values
+  and the mode; it MUST NOT inspect any descriptor and MUST NOT know whether any node is a
+  secret. It is orthogonal to the collision preference: `preference` (`base`/`update`) still decides
+  the winner for a same-key scalar conflict and, in `replace`, for a whole array.
+- **Layer 2 — secret preservation** (`preserveLocalSecrets`): a separate, opt-in pass on a
+  **merged import / load only**, applied AFTER Layer 1. It keys ONLY on `node.secret`
+  (descriptor-inherited, as today) at the matched pointer, plus array-element
+  provenance under Layer 1. It changes nothing when off, and nothing for documents with no
+  secret nodes. Keeping the two layers independent preserves the amendment-35 / library-neutrality
+  rule: the generic mechanism is built without binding it to the deferred `aiui` host flow.
+
+### 49.2 Layer 1 — the three array modes
+`merge(base, update, {preference, arrayMode})` gains `arrayMode` ∈ {`replace`, `both`, `object`},
+default **`replace`** so existing behavior and every current fixture stay byte-identical. At a
+collision where both values are arrays (the same key present in both base and update):
+
+- **`replace`** — the OLD behavior, unchanged: the whole array is taken from one side by
+  `preference` (`base` → the existing/base array wins; `update` → the loaded/update array wins).
+  Elements are never combined. This is the only mode that ignores element structure.
+- **`both`** — a result element is kept if it is present in **at least one** input array (a union
+  by the §49.3 identity rule). When an identical pair is found (the element is in both arrays) it
+  is NOT duplicated: the surviving copy is the one selected by `preference`. Elements unique to
+  either side are each included exactly once.
+- **`object`** — at an array↔array collision:
+  * **NON-object elements** (scalars, `null`, `TemplateRef`, and any nested array) come from
+    **`update` ONLY**, regardless of `preference`; base non-objects are dropped. This is the
+    typical case: a homogeneous list of scalar names being wholesale replaced by the loaded list.
+  * **OBJECT elements** union by the §49.3 identity rule, exactly as in `both`.
+
+  **Rationale** (user, 2026-11-19 — keep this reasoning in the docs and `docs/grammars.md`):
+  real configurations hold mostly **homogeneous arrays** — either objects (a list of AI models) or
+  scalars (a list of names). The typical merge task is to **combine object arrays and replace
+  scalar arrays**. Stating that as a direct rule would leave mixed arrays ambiguous; `object` makes
+  them unambiguous, so it is the mode applied as a rule in real configs.
+
+For an **array/object or object/array type mismatch** at a key the mode is inert and the collision
+preference selects the whole value (matching the existing "type mismatch keeps the preferred side"
+behavior; the mode only governs array↔array).
+
+### 49.3 Identity ("identical") rule — Layer 1 internals
+> **Scalar identity is the **canonical-key rule** below (decided 2026-11-19; the user delegated the
+> exact cross-type form to the coordinator and this transitive version was chosen).** Every non-`null`
+> scalar reduces to one canonical string key and two scalars are identical **iff their keys are equal**,
+> which makes `≡` a true equivalence relation (reflexive, symmetric, **transitive**) — so `both`/`object`
+> is order-independent, with no "which existing element matched first" effect. Both implementations
+> MUST implement this function directly and MUST NOT use native `==`/`str()`/`toString()`
+> (verified on the executed baseline `d4adb45`: Python `1 == True` → `True` but Dart `1 == true` →
+> `false`; `str(True)` → `"True"` but `true.toString()` → `"true"`; and `str(1.0)` / `1.0.toString()` both
+> → `"1.0"`, **not** `"1"` — so the zero-fraction strip below is required, the native conversion is
+> not the key).
+
+- **Canonical key** `key(v)`:
+  * `bool`: `true` → `"1"`, `false` → `"0"` (user 2026-11-19: «`true` пусть будет равно `1`»).
+  * number (`int`/`double`): shortest decimal rendering with a **zero fractional part stripped**
+    (`1.0` → `"1"`, `0.0` → `"0"`, `-3.0` → `"-3"`, `2.50` → `"2.5"`, `2.5` → `"2.5"`). The strip is
+    REQUIRED: neither Dart `1.0.toString()` nor Python `str(1.0)` yields `"1"` on its own.
+  * **Precise canonical-number algorithm** (both sides implement identically): if `n` is
+    integer-valued AND `|n| <= 9007199254740991` (the safe-integer range of amendment 25) → emit
+    the integer decimal form (no `.0`, no exponent). Otherwise (a non-integer double, or an
+    integer-valued double outside the safe range) → emit the shortest round-trip decimal rendering
+    WITHOUT a forced trailing `.0` (so `2.50` renders `"2.5"`, `1.5` renders `"1.5"`).
+    Beyond the safe range the implementations may diverge
+    in extreme exponent form (`1e21` is acceptable as a stable
+    rendering), but per the user (2026-11-19) such collisions are not a
+    concern: the rule is pinned in the corpus only for the values real configs hold.
+  * `String`: the string as-is (no quoting).
+  * `null` and a `TemplateRef` placeholder are NOT in the key space (handled next).
+- **`null`** is identical only to `null`; **`TemplateRef`** is one opaque value, identical only to itself,
+  never resolved, coerced, or compared field-by-field (unchanged from amendment 7).
+- **Implementation guard:** the array-merge identity helper MUST be a new function; it MUST NOT
+  reuse the existing `sameScalarValue`/`_numeric`/`sameTreeValue` helpers. Reasons (all
+  verified against the code, 2026-11-19): `sameScalarValue` collapses `true` ≡ `1` and
+  `1` ≡ `1.0` via `_numeric` (which matches the rule above) but does NOT collapse
+  a number with its textual form (`1` ≢ `"1"` — `_numeric` returns null for a `String`),
+  and `sameTreeValue` compares arrays **positionally**, while §49.3 array identity is by
+  membership. Likewise do not reuse `renderStoredValue`: it renders a `bool`
+  as `"true"`/`"false"` for audit/UI, whereas the identity key renders `true`→`"1"`.
+- **Identity results** (pinned by the corpus): `1` ≡ `1.0` ≡ `"1"` ≡ `true` (all key `"1"`);
+  `false` ≡ `0` ≡ `"0"`; `2.5` ≡ `"2.5"`; `null` ≡ `null`.
+  **Derived and accepted** (such heterogeneous collisions are rare in real configs; the user said to
+  pick the cleanest transitive rule): because a `String` is used as-is, the literal string `"1.0"`
+  (key `"1.0"`) is NOT identical to the number `1.0` (key `"1"`) — only `"1"` is. Transitivity forces this
+  choice; honoring both `1 ≡ "1"` and `1.0 ≢ "1"` simultaneously is impossible.
+- **Arrays** (as elements of an array being merged): identity is **by membership, not position**
+  (user 2026-11-19): two arrays are identical when every element of each is present
+  in the other at any position. Order NEVER breaks identity (`[1,2]` and `[2,1]` are
+  identical); counts are not compared. Element equality inside this membership test is
+  recursive per this §49.3.
+- **Objects**: identical by structural, key-by-key recursive comparison (same key set, every value
+  identical by this §49.3). Equivalent formulation: canonical JSON objects with keys sorted
+  and each scalar rendered per the canonical rule above, then compared character-for-character.
+  Key order in source does NOT break identity (sort before compare).
+- **Result order** (deterministic; the **partition rule**, pinned by the user's mixed-array
+  worked examples 2026-11-19): a `both`/`object` result places **all scalar (non-object)
+  elements first, then all object elements**. Within each of the two groups the order is
+  **base-then-unique-update**: that group's `base` elements appear first in
+  `base` order, and each `update` element of the same group that is **not** identical to
+  any element already in the result is appended at the end in `update` order.
+  For `object` mode the **scalar group takes its elements from `update` only** (base non-objects
+  are dropped), while its **object group follows the same base-then-unique-update rule**.
+  Worked examples (here `a`,`b`,`c` are objects `{name:"a"}` etc.), base `[10, a, b]`,
+  update `[20, a, c]`: `both` → `[10, 20, a, b, c]` and `object` → `[20, a, b, c]` (the base scalar
+  `10` is dropped only in `object` mode — that drop is the rule, not a typo). For homogeneous
+  arrays the partition is invisible and the union result is the same either way
+  (e.g. `[1,2] + [1,3]` and `[1,2] + [3,1]` both give `[1,2,3]`). Order is observable and pinned by the corpus.
+
+### 49.4 Layer 2 — secret preservation on a merged import / load
+- The import/load path that merges an external document into the current stored tree
+  takes a boolean `preserveLocalSecrets`, **default `false`** (a plain merge import behaves exactly
+  as Layer 1 dictates, with no secret awareness).
+- When `preserveLocalSecrets` is `true`, AFTER the Layer-1 merge the pass walks the matched nodes
+  (and array elements under Layer 1) and, for every node where the descriptor `node.secret` is
+  `true`:
+  - an **existing local** secret value is kept: the imported value does not overwrite it, and an
+    import that omits the secret does not delete it (amendment 45's "absence is not a write"
+    principle, extended to array elements — this is the case the array merge had broken);
+  - a secret that exists **only in the imported document** (the local document has
+    no value there) IS imported and stored — preservation protects an existing local secret, it does
+    not block a fresh secret arriving through a legitimate import (user 2026-11-19).
+- The pass is **security** behavior and honors the existing permission model: it requires the
+  secret-read/secret-write permissions of amendments 12 and 45 and is inert under an unauthorized
+  principal. It is computed from the descriptor already loaded for the document being merged
+  (import is always descriptor-validated, amendments 12/IO-03; the descriptor is never
+  a secret). It does not read secrets the principal cannot see and never logs or echoes a secret value.
+- The import UI warning MUST name the mode combination in effect (`arrayMode` + whether secret
+  preservation is on), so a user is never told a merged import preserved secrets when the flag was off.
+
+### 49.5 Interaction, wire form, defaults
+- The two layers apply in order: Layer 1 (array mode) then Layer 2 (secret preservation). They do not
+  overlap in intent: `both`/`object` can combine or duplicate secret-bearing array elements
+  when `preserveLocalSecrets` is off; that is the documented default consequence of an
+  element-wise merge, and the reason secret preservation is a SEPARATE opt-in rather than a side effect
+  of the array mode.
+- JSON/HTTP wire names, all optional and defaulted: `preference` ∈ {"base","update"} (unchanged);
+  `arrayMode` ∈ {"replace","both","object"} (default "replace"); `loadPreference` ∈ {"loaded","existing"}
+  (which document is `base` vs `update` in the import direction: "loaded" layers the incoming file as
+  `update` on the existing `base`; "existing" inverts it); `preserveLocalSecrets` boolean (default
+  false). `mergeLabeled` accepts the string forms and rejects an unknown value as `BAD_REQUEST`, matching
+  the existing preference handling (and the A37 request that Python raise `BadRequest` here too).
+- Every default reproduces today's exact behavior (scalar/object/array conflict resolved by `preference`,
+  arrays replaced, no secret pass), so no existing acceptance, fixture, or the amendment-38
+  immutability guarantee changes. The new behavior is reachable only when a caller opts in.
+- Compatibility is **tier 1**: a merged import that one implementation reads under a
+  given `(preference, arrayMode, loadPreference, preserveLocalSecrets)` tuple MUST yield the same tree in
+  the other. Therefore the Python side must adopt the same `arrayMode`/secret-preservation grammar; this
+  is delivered as handoff item **F4** to the Python team (follows F3). Until Python lands F4, these knobs
+  are a one-sided Flutter-extension surface: a document merged with `arrayMode != replace` or
+  `preserveLocalSecrets == true` is not guaranteed to re-merge identically under the current Python release,
+  and the compatibility corpus keeps its present baseline pin while gaining the mode matrix on the normal
+  re-baseline path after the upstream change (the F1/F3 pattern).
+
+Reference: new requested acceptance IDs **MRG-02** (array `replace` stays whole-array,
+backward-compatible), **MRG-03** (`both` unions by identity, no duplicate, the collision copy survives),
+**MRG-04** (`object` = replace for non-objects, both-preserving for objects), **MRG-05** (identity rule:
+array membership, object structural; scalar identity same-type-only pending the open question),
+**MRG-06** (`preserveLocalSecrets` default off; on keeps local secrets and imports a
+fresh secret where none existed; omission never deletes; permission-gated), **MRG-07** (defaults
+reproduce today's exact tree byte-for-byte; the mode and secret passes are opt-in only);
+amendments 2, 7, 12, 35, 38, 45; acceptance IO-03/IO-04/IO-07; `ROADMAP.md` §2 array-merge implementation
+plan and `local_aiset_python_notes.md` F4.
 
 ## Recording rules
 
