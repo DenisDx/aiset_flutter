@@ -554,8 +554,8 @@ class AisetEditorController extends ChangeNotifier {
   /// Validate: dry-runs the WHOLE draft through the service pipeline
   /// (`SPEC.md` amendments 8 and 15 — the pipeline stops after
   /// validation and preservation, answers with the candidate text and
-  /// its issues, runs no probe and writes nothing), and remembers the
-  /// answer as [lastValidation].
+  /// its issues, runs no probe and writes nothing). Returns the answer for
+  /// the submitted draft; only a still-current answer becomes [lastValidation].
   ///
   /// An empty draft has nothing to check: it answers valid with
   /// no service call, and its candidate is the source text itself
@@ -568,13 +568,14 @@ class AisetEditorController extends ChangeNotifier {
   Future<AisetPendingValidation> validatePending() async {
     _ensureOpen();
     final snapshot = _snapshot ?? await load();
+    final checkedEpoch = _draftEpoch;
     if (_staged.isEmpty) {
       return _rememberValidation(AisetPendingValidation._(
         valid: true,
         issues: const [],
         candidateText: snapshot.rawSourceVisible ? snapshot.sourceText : null,
         checkedAgainstRevision: snapshot.sourceRevision,
-        draftEpoch: _draftEpoch,
+        draftEpoch: checkedEpoch,
       ));
     }
     final operations = List<AisetOperation>.unmodifiable(_staged);
@@ -595,7 +596,7 @@ class AisetEditorController extends ChangeNotifier {
         valid: false,
         issues: failure.issues,
         checkedAgainstRevision: snapshot.sourceRevision,
-        draftEpoch: _draftEpoch,
+        draftEpoch: checkedEpoch,
         failure: failure,
       ));
     }
@@ -613,7 +614,7 @@ class AisetEditorController extends ChangeNotifier {
       candidateText: write.candidateText,
       failure: reportedAsIssues ? null : failure,
       checkedAgainstRevision: snapshot.sourceRevision,
-      draftEpoch: _draftEpoch,
+      draftEpoch: checkedEpoch,
     ));
   }
 
@@ -1270,8 +1271,10 @@ class AisetEditorController extends ChangeNotifier {
   }
 
   AisetPendingValidation _rememberValidation(AisetPendingValidation validation) {
-    _lastValidation = validation;
-    _notify();
+    if (validationIsCurrent(validation)) {
+      _lastValidation = validation;
+      _notify();
+    }
     return validation;
   }
 

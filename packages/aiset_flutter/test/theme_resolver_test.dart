@@ -326,19 +326,12 @@ void main() {
           .first);
       final border = (row.decoration as BoxDecoration).border! as Border;
       expect(border.bottom.color, hostOutline);
-      // The type chip's outline: `scheme.outline` too; its
-      // foreground is the secondary role → the host's variant.
-      // (_ChipBox puts the Semantics key OUTSIDE its
-      // DecoratedBox, so the chip box is a DESCENDANT of the key.)
-      final chip = tester.widget<DecoratedBox>(find
-          .descendant(
+      final metadata = tester.widget<DecoratedBox>(find
+          .ancestor(
               of: key('row-type:/ui/volume'),
               matching: find.byType(DecoratedBox))
           .first);
-      // `Border.all` builds a uniform `Border`; read any side.
-      final chipBorder =
-          (chip.decoration as BoxDecoration).border! as Border;
-      expect(chipBorder.top.color, hostOutline);
+      expect((metadata.decoration as BoxDecoration).color, hostScheme.surfaceContainerHigh);
       expect(paintedGlyph(tester, 'row-type:/ui/volume').color,
           hostOnSurfaceVariant,
           reason: 'a chip is secondary text — the host scheme drives it');

@@ -183,7 +183,6 @@ class _NodeRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _firstLine(chrome, paint),
-          if (_actionLine(chrome, paint) case final Widget actions) actions,
           if (_resolvedDescription(controller, binding) case final String help)
             Padding(
               padding: EdgeInsets.only(top: paint.spacing.micro),
@@ -194,8 +193,8 @@ class _NodeRow extends StatelessWidget {
                     .merge(TextStyle(color: paint.secondaryText)),
               ),
             ),
-          _indicatorLine(chrome, paint),
           for (final issue in errors) _errorChip(issue, paint),
+          if (_actionLine(chrome, paint) case final Widget actions) actions,
         ],
       ),
     );
@@ -347,11 +346,6 @@ class _NodeRow extends StatelessWidget {
       spacing: paint.spacing.chipGap,
       runSpacing: paint.spacing.formGap,
       children: [
-        _ChipBox(
-          label: _typeLabel(binding, chrome),
-          foreground: paint.secondaryText,
-          keyName: 'row-type:${binding.path}',
-        ),
         // No Flexible: Wrap gives each child the
         // row's max width, so a long title soft-wraps in place.
         // S4f: PRIMARY text names its role explicitly (the
@@ -371,6 +365,7 @@ class _NodeRow extends StatelessWidget {
                 .merge(TextStyle(color: paint.secondaryText)),
           ),
         _valueColumn(chrome, paint),
+        _metadata(chrome, paint),
       ],
     );
   }
@@ -611,51 +606,22 @@ class _NodeRow extends StatelessWidget {
     return controller.canEdit(binding.path);
   }
 
-  /// The indicator chips: required, read-only, const,
-  /// secret ('protected' — the amendment 44 label),
-  /// invalid (the CURRENT snapshot's own error issues) and
-  /// pending (the staged draft — slice 3c broadens the badge
-  /// from `set`-only to ANY staged operation touching this
-  /// row, via [structuralStaged]).
-  Widget _indicatorLine(AppLocalizations chrome, AisetPaint paint) {
+  /// Groups the localized type, constraints and current state after the value.
+  Widget _metadata(AppLocalizations chrome, AisetPaint paint) {
     final node = binding.node;
-    final chips = <Widget>[
-      if (structuralStaged)
-        _ChipBox(
-          label: chrome.badgePending,
-          foreground: paint.error,
-          keyName: 'chip-pending:${binding.path}',
-        ),
-      if (node != null && node.required)
-        _ChipBox(
-          label: chrome.indicatorRequired,
-          foreground: paint.secondaryText,
-          keyName: 'chip-required:${binding.path}',
-        ),
-      if (node != null && node.hasConst)
-        _ChipBox(
-          label: chrome.indicatorConst,
-          foreground: paint.secondaryText,
-          keyName: 'chip-const:${binding.path}',
-        ),
+    Widget label(String id, String text, [Color? color]) => Semantics(
+          key: ValueKey<String>('$id:${binding.path}'),
+          container: true,
+          child: Text(text, style: paint.typography.label.merge(
+              TextStyle(color: color ?? paint.secondaryText))),
+        );
+    final labels = <Widget>[
+      label('row-type', _typeLabel(binding, chrome)),
+      if (node != null && node.required) label('chip-required', chrome.indicatorRequired),
+      if (node != null && node.hasConst) label('chip-const', chrome.indicatorConst),
       if (node != null && node.readOnly && !node.hasConst)
-        _ChipBox(
-          label: chrome.indicatorReadOnly,
-          foreground: paint.secondaryText,
-          keyName: 'chip-readonly:${binding.path}',
-        ),
-      if (node != null && node.secret)
-        _ChipBox(
-          label: chrome.indicatorSecret,
-          foreground: paint.secondaryText,
-          keyName: 'chip-secret:${binding.path}',
-        ),
-      if (binding.invalidOnDisk)
-        _ChipBox(
-          label: chrome.indicatorInvalid,
-          foreground: paint.error,
-          keyName: 'chip-invalid:${binding.path}',
-        ),
+        label('chip-readonly', chrome.indicatorReadOnly),
+      if (node != null && node.secret) label('chip-secret', chrome.indicatorSecret),
       if (!_opensScalarEditor() &&
           !binding.isContainer &&
           !binding.secretHiddenHere &&
@@ -664,22 +630,22 @@ class _NodeRow extends StatelessWidget {
           !node.hasConst &&
           !node.secret &&
           binding.path.isNotEmpty)
-        _ChipBox(
-          label: chrome.reasonNotEditable,
-          foreground: paint.disabledText,
-          keyName: 'chip-noteditable:${binding.path}',
-        ),
+        label('chip-noteditable', chrome.reasonNotEditable),
+      if (structuralStaged) label('chip-pending', chrome.badgePending),
+      if (binding.invalidOnDisk) label('chip-invalid', chrome.indicatorInvalid, paint.error),
     ];
-    if (chips.isEmpty) {
-      return SizedBox(
-          width: paint.spacing.controlGap, height: paint.spacing.formGap);
-    }
-    return Padding(
-      padding: EdgeInsets.only(top: paint.spacing.formGap),
-      child: Wrap(
-          spacing: paint.spacing.chipGap,
-          runSpacing: paint.spacing.formGap,
-          children: chips),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: paint.scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(paint.radii.chip),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+            horizontal: paint.spacing.chipPadding, vertical: paint.spacing.micro),
+        child: Wrap(
+            spacing: paint.spacing.chipGap, runSpacing: paint.spacing.formGap,
+            children: labels),
+      ),
     );
   }
 

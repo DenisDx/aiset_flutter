@@ -174,7 +174,9 @@ format and the precedence rules are in [`docs/integration.md`](docs/integration.
 The generated editor renders the whole descriptor tree: sections and nodes, per-leaf state
 (absent, explicit null, false, zero, empty string, default-applied are six distinct states and
 are drawn distinctly), validation chips per path, the absent-keys view, search and reveal,
-and inline edit / add / rename / move commands. **Every command goes back through the service
+and inline edit / add / rename / move commands. Each row starts with the setting name and
+value; the quieter group beside them shows the type and flags such as *read-only* or
+*protected*. These labels are informational. **Every command goes back through the service
 pipeline** — the UI advises with permission and capability checks, and the service decides.
 
 Day-to-day loop: edit → the draft accumulates staged operations → **Validate** previews the

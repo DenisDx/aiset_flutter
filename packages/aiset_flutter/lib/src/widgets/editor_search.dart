@@ -105,14 +105,10 @@ class _SearchPanelState extends State<_SearchPanel> {
             runSpacing: paint.spacing.rowGap,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              // The accessible NAME of the field (amendment
-              // 40: every interactive control carries a hint): an
-              // outer Semantics label merges onto the
-              // EditableText's own text-field node. The field has
-              // no permanent visible label of its own, so
-              // the hint must live somewhere — the
-              // semantics tree is where the 3b/3c pattern
-              // puts it.
+              ExcludeSemantics(
+                child: Text(chrome.searchHint, style: paint.typography.label
+                    .merge(TextStyle(color: paint.primaryText))),
+              ),
               Semantics(
                 label: chrome.searchHint,
                 child: SizedBox(

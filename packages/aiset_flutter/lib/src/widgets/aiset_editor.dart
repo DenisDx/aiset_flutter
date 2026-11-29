@@ -1145,11 +1145,14 @@ class _AisetEditorState extends State<AisetEditor> {
       (op.kind == AisetOperationKind.set || op.kind == AisetOperationKind.add) &&
       ((op.valueText ?? '').trim().isEmpty);
 
+  /// Validates the current draft and shows feedback only for the checked editor and draft.
   Future<void> _validate() async {
     if (_busy) return;
+    final controller = widget.controller;
     setState(() => _busy = true);
     try {
-      final check = await widget.controller.validatePending();
+      final check = await controller.validatePending();
+      if (!mounted || controller != widget.controller || !controller.validationIsCurrent(check)) return;
       final chrome = chromeOf(context);
       _setStatus(
         check.failure != null
@@ -1161,6 +1164,7 @@ class _AisetEditorState extends State<AisetEditor> {
         isError: check.failure != null || !check.valid,
       );
     } on AisetFailure catch (failure) {
+      if (!mounted || controller != widget.controller) return;
       final chrome = chromeOf(context);
       _setStatus('${chrome.statusRefused} (${failure.code})',
           isError: true);

@@ -9,11 +9,11 @@
 // that the SAME controller, descriptor and snapshot re-flow to the
 // surface instead of clipping:
 //
-//  * WIDE (1600 px, the desktop web window): a rows type chip, title, key
-//    and value share ONE horizontal line, and the four toolbar commands share
+//  * WIDE (1600 px, the desktop web window): title, key, value and trailing
+//    metadata share ONE horizontal line, and the four toolbar commands share
 //    one run.
-//  * NARROW (360 px, mobile-ish): the same row keeps the type/title/key
-//    line and pushes the VALUE to the next run; the toolbar drops its last
+//  * NARROW (360 px, mobile-ish): the same row keeps the title/key
+//    line and wraps its trailing metadata; the toolbar drops its last
 //    command to a second run. The row block pays for it in HEIGHT.
 //
 // The description line is pinned as a stable INVARIANT instead of a
@@ -143,10 +143,10 @@ void main() {
               'line instead of a run of its own');
       // They also genuinely FLOW left to right: sharing a center alone
       // would also be true of a stack.
-      expect(rectAt(tester, 'row-type:$row').right, lessThan(title.left));
       expect(title.right, lessThan(rectAt(tester, 'row-key:$row').left));
       expect(rectAt(tester, 'row-key:$row').right,
           lessThan(rectAt(tester, 'row-value:$row').left));
+      expect(rectAt(tester, 'row-type:$row').left, greaterThan(rectAt(tester, 'row-value:$row').right));
       expectInsideTree(tester, [
         'row-type:$row',
         'row-title:$row',
@@ -156,21 +156,16 @@ void main() {
       ]);
     });
 
-    testWidgets('360 px: the same value drops to the NEXT line while the '
-        'type/title/key line survives', (tester) async {
+    testWidgets('360 px: title and key stay together; trailing content wraps', (tester) async {
       final controller = await openRenderController();
       final reported = await pumpEditor(tester, controller, kNarrowWidth);
       expectNoOverflow(reported, kNarrowWidth);
 
       final title = rectAt(tester, 'row-title:$row');
-      expect(dyBetween(tester, 'row-type:$row', 'row-title:$row'),
-          lessThanOrEqualTo(1));
       expect(dyBetween(tester, 'row-key:$row', 'row-title:$row'),
           lessThanOrEqualTo(1));
-      expect(rectAt(tester, 'row-value:$row').top, greaterThan(title.bottom),
-          reason: 'the narrow layout must wrap the value below the first '
-              'line, not squeeze or clip it: value='
-              '${rectAt(tester, 'row-value:$row')} title=$title');
+      expect(rectAt(tester, 'row-type:$row').top, greaterThan(title.bottom),
+          reason: 'the trailing metadata wraps rather than clipping the row');
       expectInsideTree(tester, [
         'row-type:$row',
         'row-title:$row',

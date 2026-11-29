@@ -275,6 +275,7 @@ void main() {
         'field and hides the panel', (tester) async {
       await pumpEditor(tester);
 
+      expect(find.text(AisetEditorStrings.searchHint), findsOneWidget);
       await typeQuery(tester, 'volume');
       expect(affordance('search-results-title'), findsOneWidget);
 
@@ -496,6 +497,20 @@ void main() {
   // -- 7. the status chips matrix ----------------------------------------------------
 
   group('status chips', () {
+    testWidgets('Validate does not announce a result after the host reverts the draft',
+        (tester) async {
+      final controller = await pumpEditor(tester);
+      await controller.stageOperation(const AisetOperation(
+          kind: AisetOperationKind.set, path: '/ui/volume', valueText: '6'));
+      controller.addListener(() {
+        if (controller.lastValidation != null) controller.revert();
+      });
+      await settle(tester);
+      await tapKey(tester, 'toolbar-validate');
+      expect(controller.isDirty, isFalse);
+      expect(find.text('${AisetEditorStrings.actionValidate}: ok'), findsNothing);
+    });
+
     testWidgets('the dirty fact keeps its ONE toolbar owner; the conflict chip '
         'survives the banner dismissal and re-surfaces the banner; a remembered '
         'validation whose revision moved under a load() is announced '

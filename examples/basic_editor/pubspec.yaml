@@ -66,6 +66,7 @@ dev_dependencies:
   lints: ^6.0.0
 
 flutter:
+  uses-material-design: true
   # The seed settings and their descriptor ship with the app as
   # TRACKED, runtime-immutable assets. The bootstrap copies the seed
   # into the runtime file only when that file is confirmed absent

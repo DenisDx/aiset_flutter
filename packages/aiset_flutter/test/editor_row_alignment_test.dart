@@ -65,13 +65,13 @@ void main() {
       expect(
           leftOf(tester, 'row-description:/ui/voice'),
           closeTo(
-              leftOf(tester, 'row-type:/ui/voice') - spacing.toggleSlot, 0.01),
+              leftOf(tester, 'row-title:/ui/voice') - spacing.toggleSlot, 0.01),
           reason: 'the description and the first line must sit on '
-              'one left edge, the chip one leading slot further right');
+              'one left edge, the title one leading slot further right');
 
       // The first line itself stays exactly one indent deep
       // (proof the hoisted indent is applied ONCE, not twice).
-      expect(leftOf(tester, 'row-type:/ui/voice'),
+      expect(leftOf(tester, 'row-title:/ui/voice'),
           closeTo(contentLeft(2) + spacing.toggleSlot, 0.01));
     });
 
@@ -102,18 +102,23 @@ void main() {
           closeTo(removeBox.right + spacing.chipGap, 0.01));
     });
 
-    testWidgets('indicator chips (const / read-only / required / secret) '
-        'carry their row depth', (tester) async {
+    testWidgets('types and constraints form one non-interactive group after the value',
+        (tester) async {
       await pumpEditor(tester);
 
-      expect(leftOf(tester, 'chip-const:/pinned'), closeTo(contentLeft(1), 0.01),
-          reason: '/pinned is a depth-1 leaf');
-      expect(leftOf(tester, 'chip-secret:/api/token'),
-          closeTo(contentLeft(2), 0.01), reason: '/api/token is depth 2');
-      expect(leftOf(tester, 'chip-readonly:/locked'),
-          closeTo(contentLeft(1), 0.01));
-      expect(leftOf(tester, 'chip-required:/must'),
-          closeTo(contentLeft(1), 0.01));
+      for (final (path, flag) in [
+        ('/pinned', 'const'), ('/api/token', 'secret'),
+        ('/locked', 'readonly'), ('/must', 'required'),
+      ]) {
+        final type = tester.getRect(key('row-type:$path'));
+        final status = tester.getRect(key('chip-$flag:$path'));
+        expect(type.left, greaterThan(tester.getRect(key('row-value:$path')).right));
+        expect(status.left, closeTo(type.right + spacing.chipGap, 0.01));
+        expect(status.center.dy, closeTo(type.center.dy, 0.01));
+        for (final id in ['row-type:$path', 'chip-$flag:$path']) {
+          expect(tester.widget<Semantics>(key(id)).properties.button, isNot(true));
+        }
+      }
     });
 
     testWidgets('the indent grows by exactly one step per depth, and the row '
@@ -127,8 +132,8 @@ void main() {
       expect(leftOf(tester, 'row-toggle:/ui'), closeTo(contentLeft(1), 0.01));
       expect(leftOf(tester, 'row-toggle:/tags'), closeTo(contentLeft(1), 0.01));
       expect(
-          leftOf(tester, 'row-type:/ui/volume') -
-              leftOf(tester, 'row-type:/ui'),
+          leftOf(tester, 'row-title:/ui/volume') -
+              leftOf(tester, 'row-title:/ui'),
           closeTo(spacing.indent, 0.01),
           reason: 'one depth step = exactly one `indent` token, so a '
               'hoisted indent never double-counts');
@@ -147,27 +152,27 @@ void main() {
 
   group('ALIGN-02: the leading slot is one width for both row kinds', () {
     testWidgets('a container row and a leaf row at the same depth start '
-        'their chip column at the same x', (tester) async {
+        'their title column at the same x', (tester) async {
       await pumpEditor(tester);
 
       // Depth 1: /ui (container) vs /pinned (leaf).
-      expect(leftOf(tester, 'row-type:/pinned'),
-          closeTo(leftOf(tester, 'row-type:/ui'), 0.01),
+      expect(leftOf(tester, 'row-title:/pinned'),
+          closeTo(leftOf(tester, 'row-title:/ui'), 0.01),
           reason: 'measured defect: the container glyph+gap slot is '
               'narrower than the leaf spacer, so the two drift');
       // Depth 2: /ui (container's) leaf /ui/volume vs the array-item
       // leaf /tags/0 and the container-less /api/token.
-      expect(leftOf(tester, 'row-type:/ui/volume'),
-          closeTo(leftOf(tester, 'row-type:/api/token'), 0.01));
-      expect(leftOf(tester, 'row-type:/tags/0'),
-          closeTo(leftOf(tester, 'row-type:/ui/volume'), 0.01));
+      expect(leftOf(tester, 'row-title:/ui/volume'),
+          closeTo(leftOf(tester, 'row-title:/api/token'), 0.01));
+      expect(leftOf(tester, 'row-title:/tags/0'),
+          closeTo(leftOf(tester, 'row-title:/ui/volume'), 0.01));
 
       // And the shared width is the `toggleSlot` token for BOTH kinds,
       // derived from one token rather than a second magic number.
-      expect(leftOf(tester, 'row-type:/ui') - leftOf(tester, 'row-toggle:/ui'),
+      expect(leftOf(tester, 'row-title:/ui') - leftOf(tester, 'row-toggle:/ui'),
           closeTo(spacing.toggleSlot, 0.01),
           reason: 'a container row reserves the token slot, not glyph+gap');
-      expect(leftOf(tester, 'row-type:/pinned') - contentLeft(1),
+      expect(leftOf(tester, 'row-title:/pinned') - contentLeft(1),
           closeTo(spacing.toggleSlot, 0.01),
           reason: 'a leaf row reserves the very same slot');
     });
@@ -181,7 +186,7 @@ void main() {
       // child of the editor column — begins exactly where the value text
       // was, and the field box adds only its own inner padding.
       final valueLeft = tester.getRect(key('row-value:/ui/volume')).left;
-      expect(leftOf(tester, 'row-type:/ui/volume'),
+      expect(leftOf(tester, 'row-title:/ui/volume'),
           closeTo(contentLeft(2) + spacing.toggleSlot, 0.01),
           reason: 'a leaf row reserves the token slot at its depth');
 

@@ -41,6 +41,24 @@ void main() {
       expect(controller.isDirty, isFalse);
     });
 
+    test('editing during validation does not publish an older candidate', () async {
+      final controller = await openController();
+      addTearDown(controller.dispose);
+      await controller.stageOperation(
+          const AisetOperation(kind: AisetOperationKind.set, path: '/volume', valueText: '4'));
+      final checking = controller.validatePending();
+      await controller.stageOperation(
+          const AisetOperation(kind: AisetOperationKind.set, path: '/volume', valueText: '99'));
+
+      final earlier = await checking;
+      expect(earlier.valid, isTrue);
+      expect(controller.validationIsCurrent(earlier), isFalse);
+      expect(controller.lastValidation, isNull);
+      final current = await controller.validatePending();
+      expect(current.valid, isFalse);
+      expect(controller.lastValidation, same(current));
+    });
+
     test('an out-of-range staged value is reported by the service, not '
         'by a controller re-implementation, and writes nothing', () async {
       final store = AisetMemoryStorage(initialText: kDocument);
