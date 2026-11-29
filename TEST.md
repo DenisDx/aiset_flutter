@@ -6,7 +6,9 @@ This document describes the checks that exist today and what they cover. It
 deliberately contains no execution results: those are recorded in project
 history. The normative requirements behind what is tested
 are `SPEC.md` (amendment 25 is the test matrix) and the `SPEC_.md`
-overlay; the stage plan is in `proposal_stage2_core_pipeline.md`.
+overlay; the stage plans are in `proposal_stage2_core_pipeline.md`,
+`proposal_stage3_editor_vertical_slice.md`, `proposal_stage4_service_operations.md`
+and `proposal_array_merge.md`.
 
 ## 1. Prerequisites
 
@@ -21,21 +23,29 @@ overlay; the stage plan is in `proposal_stage2_core_pipeline.md`.
   `aiset_core` by path, and the one external pub dependency in the tree is
   `package:web` (the browser bindings of `aiset_storage_web`). Test-only
   dependencies are `test` and `lints`.
-* **Dependencies.** In each package: `dart pub get` (once per checkout, and
-  again after a `pubspec.yaml` change).
+* **Dependencies.** In each package: `dart pub get` — `flutter pub get` in
+  `packages/aiset_flutter` and in both examples (once per checkout, and again after a
+  `pubspec.yaml` change).
 * **No configuration is required to run any test.** No network, no
   browser, no emulator, no environment variable.
-* **`.env` keys are optional and are never read by a test.** They exist
+* **`.env` keys are optional and are never required by a test.** They exist
   for development-time services only (see `.env.example`):
   * `AISET_PYTHON_BASELINE` — the path of the Python reference clone.
-    It is consulted by exactly one thing: the corpus regeneration test, which
-    skips with an explicit reason when the variable is unset. It also
-    names the reference clone to two other development tools,
+    The path is passed to the tools that need it **through the
+    environment at run time**; it is never hardcoded in a tracked
+    file (`SPEC.md` amendment 36), and no tracked file may contain the value
+    (both the hygiene scan and `corpus_generator_test.dart`
+    "no corpus or tool file names a local path" check the
+    variable's live value against the tree). Exactly one test
+    consults the variable — the corpus regeneration guard, which skips
+    with an explicit reason when it is unset, so a clone without
+    Python still runs the whole suite green with one skip. The
+    variable also names the reference clone to two development tools,
     `tool/generate_corpus.dart` and the leak scan.
   * `AISET_AI_BASE_URL`, `AISET_AI_MODEL`, `AISET_AI_API_KEY` — reserved for the
     later AI stage; no current test reads them.
-  `.env` is machine data and is git-ignored (`SPEC.md` amendment 36); the tracked
-  template is `.env.example`.
+  `.env` is machine data and is git-ignored; the tracked template is
+  `.env.example`.
 * **Python is needed only to REGENERATE the compatibility corpus**, never to run
   any test (see §5). The corpus is versioned repository data:
   a fresh clone passes its whole suite with no Python installed at all.
@@ -52,7 +62,38 @@ cd packages/aiset_storage_io &&  dart test    # native-file adapter
 cd packages/aiset_storage_web && dart test    # localStorage / IndexedDB adapters
 cd packages/aiset_storage_host && dart test   # host-bridge adapter
 cd packages/aiset_remote &&      dart test    # aiset_service / document_api profiles
+cd packages/aiset_flutter &&     flutter test # the headless controller + widget layers
+cd examples/basic_editor &&      flutter test # the quick-start host
+cd examples/showcase &&          flutter test # the operational-surface host
 ```
+
+`aiset_flutter`, `examples/basic_editor` and `examples/showcase` are widget-test
+suites and run with `flutter test`; every package above them is pure Dart
+and runs with `dart test`. The `aiset_storage_io` multi-process CAS tests
+**must** run under `dart test`: under `flutter test` the VM-service banner
+pollutes the worker's stdout and those cases false-fail.
+
+The expected green count of each suite (see §1 for why two of
+the `aiset_core` rows differ by one skip):
+
+| Suite | Command | Expected |
+|---|---|---|
+| `packages/aiset_core` | `dart test`, baseline unset | `+2093 ~1` |
+| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2094` |
+| `packages/aiset_core/test/functional` | `dart test test/functional` | `+521` |
+| `packages/aiset_functional` | `dart test` | `+92` |
+| `packages/aiset_storage_io` | `dart test` | `+92` |
+| `packages/aiset_storage_web` | `dart test` | `+73` |
+| `packages/aiset_storage_host` | `dart test` | `+50` |
+| `packages/aiset_remote` | `dart test` | `+109` |
+| `packages/aiset_flutter` | `flutter test` | `+256` |
+| `examples/basic_editor` | `flutter test` | `+47` |
+| `examples/showcase` | `flutter test` | `+4` |
+
+A run is green only at these counts with zero failures and no
+unexplained skip. A count that moved because a test was added is fine and belongs in
+this table; a count that moved because a test was weakened, skipped or deleted is a
+finding.
 
 Single file or single case:
 
@@ -77,7 +118,7 @@ dart test test/compat_corpus_test.dart --name "operations produce the expected s
 | Descriptor grammar, compile diagnostics, revisions, localized text | `descriptor_compile_test.dart`, `descriptor_corpus_test.dart`, `descriptor_revision_test.dart`, `descriptor_text_test.dart`, `descriptor_text_key_tags_test.dart` |
 | Resolver, layers, provenance, six leaf states | `resolver_test.dart`, `resolver_corpus_test.dart` |
 | Value validator and resource-limit profile | `validator_corpus_test.dart` |
-| Merge base/update and input immutability | `merge_corpus_test.dart` |
+| Merge base/update, input immutability, and the amendment-49 array modes with the §49.3 identity and partition order | `merge_corpus_test.dart`, `merge_array_mode_test.dart` |
 | Write pipeline: revisions/CAS, batches, dry run, rejections, views, callbacks, subscriptions | `pipeline_corpus_test.dart`, `storage_port_test.dart`, `errors_test.dart` |
 | Bootstrap source decision, seed/LKG | `bootstrap_test.dart`, `bootstrap_seed_lkg_test.dart`, `bootstrap_integration_test.dart` |
 | Repository hygiene (SEC-02 local-data scan, LIB-04 author neutrality), package rules | `repository_hygiene_test.dart`, `package_rules_test.dart` |
@@ -91,6 +132,53 @@ dart test test/compat_corpus_test.dart --name "operations produce the expected s
 | `aiset_storage_web` | localStorage/IndexedDB adapters over fakes: persistence across adapter re-instantiation, CAS, absent-vs-corrupt, quota and availability, anti-inflation of declared guarantees, byte round-trip | `persistence_test.dart`, `compare_and_swap_test.dart`, `absent_vs_corrupt_test.dart`, `quota_and_availability_test.dart`, `anti_inflation_test.dart`, `capabilities_test.dart`, `round_trip_test.dart`, `pipeline_integration_test.dart` |
 | `aiset_storage_host` | host-bridge reads/writes, create-if-absent through the host callback, host failure mapping | `host_bridge_test.dart`, `host_create_test.dart` |
 | `aiset_remote` | the `aiset_service` and `document_api` profiles: envelope codec, operation planning, revision handling, remote pipeline integration | `envelope_codec_test.dart`, `operations_planner_test.dart`, `service_profile_test.dart`, `document_profile_test.dart`, `pipeline_integration_test.dart` |
+
+### What the `aiset_flutter` suites cover
+
+| Area | File(s) |
+|---|---|
+| Headless controller: the draft, epochs and validation stamping; conflicts and permission queries; the raw-source surfaces; search and reveal; the UI-1b `getTree` capability map and its compiled-descriptor fallback | `controller_draft_test.dart`, `controller_conflict_permissions_test.dart`, `controller_raw_source_test.dart`, `controller_search_reveal_test.dart`, `controller_ui1b_capability_map_test.dart` |
+| The tree rendering, the six leaf states, indicator chips, the absent-keys view, row alignment, structural commands and their form accessibility, the UI-01 breakpoint behavior | `editor_tree_rendering_test.dart`, `editor_row_alignment_test.dart`, `editor_structural_commands_test.dart`, `editor_structural_form_a11y_test.dart`, `ui01_breakpoint_test.dart` |
+| Search and status chrome, including the withheld-secret-root posture | `editor_search_status_test.dart` |
+| The scaffold and the operations menu: the §D0 enablement rule (no seam ⇒ a disabled entry with the honest hint), the entry order, and the resource/goldens parity gate (UI1-ARB-01/02) | `editor_ui1_scaffold_test.dart` |
+| The four document-operation panels: Doctor report and repair (UI-2a/2b) including the §D3 delegated-write `REVISION_CONFLICT` rung and its "Reload & re-diagnose" recovery (UI2b-05, finding T4-02), Export with its secret ladder and sink outcomes (UI-3), Import with its dry-run review, merge flags, stale-review rung and validation-issue rendering (UI-4a), Last-known-good with its five distinct outcomes and the Import hand-off (UI-5) | `editor_ui2a_doctor_test.dart`, `editor_ui2b_doctor_test.dart`, `editor_ui2b_doctor_conflict_test.dart`, `editor_ui3_export_test.dart`, `editor_ui4a_import_test.dart`, `editor_ui5_lkg_test.dart` |
+| The 4f live subscription: the dirty-editor isolation, the handle disposal, the SEC-01 mixed-batch suppression, and the T4-01 panel re-preview on a base move | `editor_ui4f_subscriptions_test.dart` |
+| The raw-source view | `editor_raw_source_test.dart` |
+| Localization: the chrome resources, the injected scope and the locale handling | `l10n_app_localizations_test.dart` |
+| The shells and their dependency limits, and the theme/style layers (token parsing, the Material projection, the resolver, painted text, host propagation) | `shells_test.dart`, `shell_theme_test.dart`, `style_tokens_test.dart`, `theme_aiset_test.dart`, `theme_painted_text_test.dart`, `theme_projection_test.dart`, `theme_resolver_test.dart` |
+
+### What the example suites cover
+
+| Suite | Area | File(s) |
+|---|---|---|
+| `examples/basic_editor` | the quick-start host end to end: the real bootstrap over the platform seam, the demo config as a feature gallery, the style-precedence and D5 dark-variant rules, the day/night toggle's real write round trip including the conflict path and the 4f live adoption, and the three-tier runtime-directory resolution | `smoke_test.dart`, `web_demo_test.dart`, `demo_config_coverage_test.dart`, `style_integration_test.dart`, `appearance_test.dart`, `runtime_source_resolution_test.dart` |
+| `examples/showcase` | the operational surface through the **real** host seams: the boot over `AisetMemoryStorage`, the Import reader → preview → commit round trip that lands the sample's marker in the working store, the Export sink, and the honest APP-01 pair (a stored commit whose `onApplication` step threw reports **both** halves, and a clean commit still works afterwards) | `smoke_test.dart` (4g-01…4g-04) |
+
+### Invariant gates
+
+Two invariants are gates on every stage, and each is checked differently.
+Report the actual outcome; never record an unchecked one as passing.
+
+* **The write-path commit-site count — a MANUAL review gate, not a test.**
+  `grep -c '_commit(' packages/aiset_core/lib/src/pipeline/service.dart` must answer
+  **3**: the definition plus exactly two call sites, `applyOperations` and
+  `importDocument`. The count is load-bearing because it is what keeps the
+  single revision-checked write gate the only door: a fourth site means a new
+  write path that bypassed review, and the deferred `4e-core-rollback`
+  slice is precisely a proposed third call site that needs explicit approval.
+  No test asserts this today, so a run of `dart test` is not evidence for it.
+  A proposed automated guard is tracked in `TODO.md` (T-40/T-41 class).
+* **The chrome-resource parity — an automated gate: the ARB file, the generated
+  getters and the golden table must be the SAME 228 keys.** Run
+  `cd packages/aiset_flutter && flutter test test/editor_ui1_scaffold_test.dart`
+  (test UI1-ARB-01 derives all three sets from the files themselves and
+  asserts the count and the set equality; UI1-ARB-02 additionally
+  requires every operation-panel key to carry its `@`-description).
+  The current pinned count is **228**. Because `flutter test` does **not**
+  invoke `flutter gen-l10n`, the generated `app_localizations*.dart` files are
+  tracked build input: after editing any `.arb`, run `flutter gen-l10n`
+  first, then this gate, and update the count here and in the
+  `UI1-ARB-01` reason string when the number legitimately moves.
 
 ## 3. Functional tests
 
@@ -115,14 +203,17 @@ dart test test/functional     # cross-adapter suite; passes with
 | Durability ordering as the service pipeline experiences it: syncFile → rename → syncDirectory around the pipeline's candidate, the refused-sync shapes, the default seam on the host | `packages/aiset_functional/test/functional/durability_order_test.dart` |
 | Bootstrap decision order over the REAL adapters: 53 matrix cells (7 adapters × the amendment-11 read classes) with exact port call counts and resulting bytes, the A45 honest first-run refusal, unavailable-never-seeds including a lying host, LKG consulted only where declared, and the revision-per-backend model | `packages/aiset_functional/test/functional/bootstrap_decision_test.dart` |
 | SEC-01 secret surfaces through `AisetService`: the secret shapes (top level, in an object, in an array of objects, under a union, on an array ITEM node, declared on the ROOT, and reachable only as a resolved DEFAULT) × four principals, over load/`get`/events/write refusals/merge, the `candidateText` result surface, `confirmApplied`, and the bootstrap `loaded`/`recoveredFromLkg`/`startedEmpty` reports enumerated by the TESTGAP-1 surface matrix | `packages/aiset_core/test/functional/secret_surfaces_test.dart` |
+| Stage-4 core operations: the Import primitive (merge commit, the `loadPreference` direction, IO-03/IO-04/REV-01), the Export primitive (secret omission default, CST deletion not re-encode, the separate export-secret permission), the Layer-2 `preserveLocalSecrets` pass (the OFF twin of every ON case), `doctor` (report-only writes nothing, the safe class set, a full three-class commit), `loadLkg` (the five outcome classes stay distinct, read-only), `getTree` (the tree shape, the two-permission view gate, the corrected secret rule), `descriptorSourceOf` (the raw-descriptor view and the `settings_descriptor_raw` binding), `validateOperations`, the eighteen-code reachability table, and the whole-document corpus sweep | `packages/aiset_core/test/functional/import_merge_test.dart`, `export_secret_omission_test.dart`, `preserve_secrets_import_test.dart`, `doctor_test.dart`, `load_lkg_test.dart`, `get_tree_test.dart`, `descriptor_source_test.dart`, `validate_operations_test.dart`, `error_codes_table_test.dart`, `corpus_sweep_test.dart` |
+| The notify-gate and post-write state invariants: delivery to subscriptions and post-commit observers runs AFTER the write gate is released (T-61/R2-05), and an uncertain or stale write re-reads and reports what the store actually holds rather than the cached snapshot (T-62/R2-06) | `packages/aiset_core/test/functional/notification_ordering_test.dart`, `pipeline_state_refresh_test.dart` |
+| The snapshot `loadedFrom` token stays the adapter's precise token and stable across the boot read, a post-commit rebuild, an adopted re-read and a later reload | `packages/aiset_core/test/functional/loaded_from_stability_test.dart` |
 
 Every functional test passes. The two full-`aiset_core` counts
 below differ by exactly one case: `corpus_generator_test.dart` skips
 with an explicit reason when `AISET_PYTHON_BASELINE` is unset
 (§1, §5). Expect `aiset_core test/functional` to end
-`+374` and `aiset_functional` to end `+92` with no failures, and the
+`+521` and `aiset_functional` to end `+92` with no failures, and the
 full `cd packages/aiset_core && dart test` to end
-`+1901 ~1` with the baseline unset and `+1902` with it.
+`+2093 ~1` with the baseline unset and `+2094` with it.
 
 The functional directory is described in
 `packages/aiset_core/test/functional/README.md`. The cross-adapter suite
@@ -212,6 +303,9 @@ cd packages/aiset_storage_web && dart analyze
 cd packages/aiset_storage_host && dart analyze
 cd packages/aiset_remote &&     dart analyze
 cd packages/aiset_functional &&  dart analyze
+cd packages/aiset_flutter &&     flutter analyze
+cd examples/basic_editor &&      flutter analyze
+cd examples/showcase &&          flutter analyze
 ```
 
 All packages share `analysis_options.yaml`: `package:lints/recommended`
@@ -226,12 +320,13 @@ parts of the tree; do **not** run it on existing files. Format only a file
 you are creating, and only with the repository's effective width, or
 leave the formatting to your editor.
 
-## 7. Planned functional areas
+## 7. Functional areas: status and remaining gaps
 
-The functional suite is being built up over stage 2. Beyond the preservation
-pipeline scenarios that landed first, the remaining areas mirror the stage-2
-priorities in `proposal_stage2_core_pipeline.md` and the matrix in `SPEC.md`
-amendment 25.
+The functional suite grew through stages 2, 3 and 4. The
+areas below mirror the stage priorities in `proposal_stage2_core_pipeline.md` and
+`proposal_stage4_service_operations.md`, and the matrix in `SPEC.md`
+amendment 25. **Covered** means the scenario is in a shipped,
+running test; **Planned** means it is not.
 
 **Cross-adapter semantics — what is shared and what is per-adapter.**
 The `AisetStorage` port fixes the vocabulary (`AisetCommitStatus`
@@ -408,17 +503,15 @@ now **placed** in the dev-only aggregator `packages/aiset_functional`
   is not contradicted; the suppression/delivery asymmetry is left for a
   coordinator decision.
 
-  **Not testable yet (coverage gap, not a failure)** —
-  the brief's export, search, tree-node and doctor surfaces do
-  not exist in this tree: `grep` finds no `export_secrets` /
-  secret-omission helper (`SPEC_.md` 45 is explicitly "confirmed
-  requirement (not yet implemented)"), no search entry point and no
-  doctor (`SPEC.md` amendments 13/15/16, stage 3+), and masking is stage-5 UI
-  (amendments 40/44). The only part of amendment 45 that IS production code —
-  "an absent key in the update is not a write over the base" — is tested at
-  the merge level, together with the array limitation amendment 45
-  requires to stay visible. The remaining slices of these
-  acceptance IDs stay **Planned** for their own stages.
+  **Coverage that stage 4 added** — the surfaces that were
+  absent when this section was first written now exist and are
+  covered: `exportDocument` / `importDocument` (including the amendment-45
+  secret-omission path and the Layer-2 preservation pass), `getTree`,
+  `doctor`, `loadLkg`, `descriptorSourceOf`, `validateOperations`, plus the
+  editor-side search, tree rendering and the secret-masking
+  UI. The whole-document sweep replays the corpus areas through the
+  service. The functional and UI files that hold this
+  coverage are named in §2, §3 and the stage-4 proposal.
 * **Planned** — localized descriptor text: wrapper form, tag grammar and RFC-4647
   truncation lookup, resolution order, the stable translation key, and the reported
   fallback. Acceptance IDs DSC-02, DSC-03, LOC-02..04.
@@ -427,17 +520,19 @@ now **placed** in the dev-only aggregator `packages/aiset_functional`
   `descriptor_text_key_tags_test.dart`); what is still owed is the
   service-level functional story, including the host-translator
   override and the *reported* fallback.
-* **Planned** — baseline differential sweep: the corpus areas replayed as
-  whole-document scenarios through the service rather than one engine call at a time.
-  Scope note: needs `AISET_PYTHON_BASELINE` for the comparison and must stay
-  separable from the hermetic suites above (it does not belong in
-  `aiset_functional`, which is hermetic by contract).
-* **Planned** — the 18 stable error codes as a table: every code in
-  `AisetErrorCode.all` reached through the public API, with its envelope shape
-  and HTTP status. Acceptance ID OPS-01, `SPEC.md` amendment 26.
-  Scope note: the codes and their HTTP statuses are already pinned in
-  `aiset_remote`'s envelope codec; the gap is reaching each
-  one through `AisetService`/`AisetBootstrap` and asserting the envelope.
+* **Planned** — baseline differential sweep against a **live** reference run.
+  Scope note: the hermetic form landed — every corpus area is replayed as a
+  whole-document scenario through the service against the
+  **committed** expectations (`corpus_sweep_test.dart`, §3), which is the
+  gate a fresh clone runs. What remains is only the
+  comparison against a freshly executed baseline, and that is a
+  development-time tool (`tool/generate_corpus.dart`, §5) rather than a test:
+  it must stay separable from the hermetic suites and does not belong in
+  `aiset_functional`, which is hermetic by contract.
+* **Covered** — the eighteen-code reachability table (see the item above):
+  every code in `AisetErrorCode.all` is reached through a public surface, and the
+  baseline code→HTTP-status table is pinned from one recorded `errors.py`
+  read, so the earlier "the codes exist only in the remote codec" gap is closed.
 * **Planned** — two-process / two-context races beyond the file adapter.
   `aiset_storage_io` already proves this for the native
   file: `compare_and_swap_test.dart` spawns
@@ -450,18 +545,74 @@ now **placed** in the dev-only aggregator `packages/aiset_functional`
   where `SPEC.md` amendment 8 forbids an adapter from
   selling an in-isolate mutex as concurrency support.
 
-## 8. UI stage 3 (visual / alignment)
+## 8. Manual UI QA
 
-Manual visual QA of `examples/basic_editor` (the first uitester pass). Evidence artifacts go to `qa_evidence/` (untracked scratch).
+Manual visual, layout, accessibility and console sweep of the two examples.
+Evidence artifacts go to `qa_evidence/` (untracked scratch).
 
-### Web (Playwright MCP)
+The pass covers both hosts: `examples/basic_editor` (the quick-start shell)
+and `examples/showcase` (the operational surface — the Import, Export, Doctor and
+Last-known-good panels, the live subscription, the APP-01 pair).
+Protocol:
 
-1. Serve the current build: `flutter build web` in `examples/basic_editor`, then any static server on `$WEB_CONTAINER_PORT` (e.g. `python3 -m http.server` from `build/web`). Navigate the browser to `http://flutterdev:8080/`.
-2. **Enable accessibility before geometry checks**: click the `flt-semantics-placeholder` ("Enable accessibility") — Flutter web renders to canvas, so `browser_snapshot` only yields per-widget pixel boxes after semantics is on. The toggle resets on every navigation; re-enable after reloads.
-3. Screenshot with `browser_take_screenshot` `scale: css`, inline (no `filename`: the browser container cannot write `/workspace`).
-4. Sweep the three widths (no breakpoint logic exists in the widgets yet — everything is fluid): **360×740** (mobile-ish), **1024×900**, **1600×1000**+. At each: verify the app-bar title vs the toggle do not overlap, that descriptions/indicator chips align with their row's indent column (CLOSED 2026-11-19 by the alignment fix, verified by u2-align-verify; the check remains), that values wrap into the next `Wrap` run instead of clipping, and that the console shows no `RenderFlex overflowed` messages.
-5. Interaction smoke: Validate button (expect `Validate: ok` status line), a container toggle (expect the subtree to collapse — the container's type chip also shifts by ~4 px when the glyph swaps `-`→`+`), search field. **Known defect: the search `EditableText` publishes `enabled=false` on web only** — the DOM mirror is `<input disabled>`, so assistive tech and Playwright-by-role refuse it (canvas click + raw keyboard still work). The same field works fully on Android (`uiautomator`: focusable, accepts `input text`, shows live results).
-6. Console: expect exactly one app warning at startup — `Could not find a set of Noto fonts to display all missing characters` (the example ships no font manifest, `build/web/assets/FontManifest.json` is `[]` and `pubspec.yaml` lacks `uses-material-design: true`); the app-bar theme-toggle icon therefore renders as a missing-glyph tofu box on both platforms.
+1. Serve the **current** tree, not a stale build. In a container, start the web
+   server for each example from the working copy
+   (`flutter run -d web-server --web-hostname 0.0.0.0 --web-port <port>`) and confirm
+   HTTP 200 before navigating; a `build/web/` from an earlier
+   commit invalidates the whole pass.
+2. **Enable accessibility before any geometry check**: click the
+   `flt-semantics-placeholder` ("Enable accessibility") — Flutter web renders to
+   canvas, so `browser_snapshot` yields per-widget pixel boxes only after
+   semantics is on. The toggle resets on every navigation; re-enable after
+   reloads. The placeholder is a 1×1 offscreen element, so a role-based
+   click on it times out; evaluate `el.click()` on the element instead.
+3. Screenshot inline with `browser_take_screenshot` `scale: css` (no `filename`:
+   an isolated browser container cannot write the workspace filesystem).
+4. Sweep the widths — **375×812**, **768×1024**, **1920×1080**
+   (and 360×740 for the older stage-3 baseline). At each: verify
+   the app-bar title vs the toggle do not overlap, that descriptions and
+   indicator chips align with their row's indent column, that values wrap into
+   the next `Wrap` run instead of clipping, that no widget is placed
+   off-screen or clipped, and that the console shows no `RenderFlex overflowed`
+   message.
+5. **The four operation panels, one by one** (the stage-4 addition). Open
+   each through the `operations-*` overflow entries and verify its distinctive content renders and nothing clips:
+   * **Export** — the secrets checkbox, the array/secret caveat note, the commit
+     command, and on success the honest "copy written" line plus the
+     secret-stripped-ABSENT note.
+   * **Import** — the source line, the fixed merge note, every flag group
+     (`preference`, `arrayMode`, `loadPreference`, `preserveLocalSecrets`),
+     the affected pointers, the read-only merged candidate, and the
+     commit and Close commands.
+   * **Doctor** — the report, the three repair-class chips with their
+     selected/not-selected state, and "Apply selected repairs" correctly
+     **disabled** while no class is selected.
+   * **Last known good** — on `web_local_storage` the honest
+     "does not support last-known-good" line and the "nothing was changed" line; on a native build with a real `.back`
+     chain, the recovered/absent/all-invalid/storage-error outcomes.
+   * The **§D0 disabled state** in `basic_editor`: with no host seam, Import and
+     Export must be `[disabled]` and carry their honest hint strings,
+     while Doctor and Last known good stay enabled.
+   * A **live base move** (the subscription path): an open panel must
+     re-preview or close, and must never commit a candidate that
+     describes the superseded base.
+6. Interaction smoke: the Validate button (`Validate: ok` status line), a container toggle
+   (the subtree collapses; the container's type chip shifts a few px when the glyph swaps
+   `-`→`+`), the search field. **Known defect: the search `EditableText` publishes
+   `enabled=false` on web only** — the DOM mirror is `<input disabled>`, so assistive tech
+   and Playwright-by-role refuse it (canvas click + raw keyboard still work). The same
+   field works fully on Android (`uiautomator`: focusable, accepts `input text`, shows live results).
+7. Console: the only expected app-level message is the example's own startup
+   printout (the chosen adapter's declared guarantees and the runtime location) and
+   possibly the `Could not find a set of Noto fonts to display all missing
+   characters` fallback notice (recorded as UIT-FONT-01; the example ships no font
+   manifest, `build/web/assets/FontManifest.json` is `[]` and `pubspec.yaml` lacks
+   `uses-material-design: true`). Any **error** or **`RenderFlex overflowed`** warning
+   is a finding.
+8. Density: at 375×812 most controls are deliberately 14–23 px
+   tall (the dense settings-row design). That is an accepted
+   residual (UIT-TOUCH-01), not a defect — do not "fix" the chrome to hit 44 px in this
+   pass; record it and move on.
 
 ### Android (adb)
 
@@ -493,9 +644,19 @@ means what this environment can actually execute. The following are
   pkg-config) and no sudo, so the Linux/Windows/macOS desktop builds cannot be
   compiled or run here. The desktop claims stay unverified.
 * **Full device/browser matrix for `aiset_flutter`.** The package and its
-  widget tests exist and run on the VM (flutter_tester), and the demo
-  `basic_editor` runs on the Android emulator and as a Flutter Web build
-  (see §8); iOS/macOS/Windows and a real Chrome remain unavailable here
-  (D-06), so amendment 25's accessibility/localization scenarios are covered
-  only by the VM widget tests plus the manual §8 sweep, not on every
+  widget tests exist and run on the VM (flutter_tester), and the two
+  example hosts — `basic_editor` and `showcase` — run on the Android emulator and as
+  Flutter Web builds (see §8); iOS/macOS/Windows and a real Chrome remain
+  unavailable here (D-06), so amendment 25's accessibility/localization scenarios
+  are covered only by the VM widget tests plus the manual §8 sweep, not on every
   platform.
+* **Live remote parity.** `aiset_remote` is tested against fake transports and a
+  recorded envelope contract. No check runs against a live Python backend in
+  this environment, so `REM-01` and the tier-1 remote certification stay
+  unverified by design (stage 7).
+* **The upstream corpus refresh.** Regenerating
+  `fixtures/python_compat/` needs the reference clone and its own green test
+  suite (§5); a run without it replays the committed fixtures, which is the
+  supported and required state for a fresh clone. The
+  corpus's provenance and upstream attribution are recorded in
+  `fixtures/NOTICE.md`.

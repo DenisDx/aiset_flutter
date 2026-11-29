@@ -1,0 +1,8 @@
+# examples/showcase — the runtime state directory the
+# example creates under the working directory when
+# AISET_RUNTIME_DIR is not defined (see README.md). It is
+# user state produced by RUNNING the example, never
+# tracked content (`SPEC.md` 24a: examples keep
+# separate runtime storage; tracked fixtures stay
+# immutable).
+aiset_runtime/

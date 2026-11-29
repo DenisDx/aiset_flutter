@@ -1,8 +1,13 @@
-# Grammars: the accepted regex dialect and the bounded-integer policy
+# Grammars: the accepted regex dialect, the bounded-integer policy, and the array-merge rules
 
-This file fixes two decisions that every other layer depends on: which regular-expression
-syntax a descriptor may use, and how integers beyond the exactly representable range behave. Both are
-implementation decisions within the requirements of `SPEC.md` amendments 5, 25 and 26; neither changes them.
+This file fixes three decisions that every other layer depends on: which regular-expression
+syntax a descriptor may use, how integers beyond the exactly representable range behave, and
+which wire names and identity rule govern an array collision on a merged import.
+The first two are implementation decisions within the requirements of `SPEC.md` amendments 5, 25 and
+26; neither changes them. The third records the grammar of `SPEC_.md`
+amendment 49, which is the normative text for the merge behavior; §3 restates the
+wire vocabulary and the identity test so a reader of a descriptor or a settings file has
+them in one place.
 
 The JSON5 and placeholder grammar itself is not repeated here. It is pinned case by case by the
 compatibility corpus under `fixtures/python_compat/` and by the preservation fixtures under
@@ -211,10 +216,192 @@ than presented here as behavior that already holds.
 
 ---
 
+## 3. Array merge modes
+
+A merged import or a layered load collides two values under one key. `SPEC_.md`
+amendment 49 splits the resulting grammar into **two strictly independent layers**, and the
+separation is a normative obligation rather than a stylistic one.
+
+### 3.1 The wire names
+
+All four knobs are optional and defaulted, and the string spellings are the
+same on the JSON/HTTP surface as in Dart:
+
+| Knob | Type | Values | Default | Decides |
+|---|---|---|---|---|
+| `preference` | `MergePreference` | `base`, `update` | `base` | which side wins a same-key conflict |
+| `arrayMode` | `ArrayMergeMode` | `replace`, `both`, `object` | `replace` | how two **arrays** under one key combine |
+| `loadPreference` | `LoadPreference` | `loaded`, `existing` | `loaded` | which document is the `base`: `loaded` layers the incoming file as the `update` on the stored `base`; `existing` inverts it |
+| `preserveLocalSecrets` | `bool` | `true`, `false` | `false` | whether the Layer-2 secret pass runs on a merged import |
+
+`mergeLabeled` accepts the string forms and refuses an unknown value with `BAD_REQUEST`,
+matching how `preference` was already handled. `loadPreference` is a
+**direction** knob only: it changes which two inputs `preference` and `arrayMode`
+are deciding about, never what they mean.
+
+Every default reproduces the prior behavior exactly — the scalar/object/array conflict
+resolved by `preference`, arrays replaced whole, no secret pass —
+so no existing fixture, corpus row, or the amendment-38 immutability guarantee
+changes. The new behavior is reachable only when a caller opts in. An
+unknown value is a refusal, never a fallback to the default.
+
+### 3.2 Layer 1 — the three array modes
+
+Layer 1 applies at a collision where **both** values are arrays under the same key. It is purely
+syntactic: it reads the two values and the mode, and **must not** inspect a descriptor or know
+whether a node is a secret. (This is pinned structurally: the array-merge walker is a private
+function with no descriptor parameter.)
+
+| Mode | Behavior |
+|---|---|
+| `replace` | the whole array comes from the side `preference` selects; elements are never combined. The only mode that ignores element structure |
+| `both` | a **union** by the §3.3 identity rule: an element is kept when at least one input array has it. An element both inputs have is **not** duplicated, and the surviving copy of such a pair is the one `preference` names. Elements unique to either side appear exactly once |
+| `object` | the mode real configurations need: **non-object** elements (scalars, `null`, a placeholder, a nested array) come from the **update only**, regardless of `preference`; **object** elements union by the §3.3 rule exactly as in `both` |
+
+At an **array/object or object/array** type mismatch the mode is inert and the collision
+preference selects the whole value: `arrayMode` governs array↔array only.
+
+**Why `object` drops the base scalars.** A homogeneous list is the common
+case — either a list of objects (say, models) or a list of names — and the usual task is
+to **combine the object arrays and replace the scalar array**. Stating that as a bare rule would leave a
+mixed array ambiguous; `object` makes the mixed case unambiguous, which is why it is
+the mode applied as a rule rather than a heuristic. The consequence —
+in `object` mode the base's non-object elements are dropped, by design and not
+by accident — is part of the definition.
+
+### 3.3 The identity rule ("identical")
+
+`both` and `object` need a notion of "the same element". It is **not** Dart `==`, and it is
+not the existing tree-value comparison either; it is a dedicated rule, and both
+implementations must implement it directly.
+
+**Scalar identity is a canonical key.** Every non-`null` scalar reduces to one string key, and two
+scalars are identical iff their keys are equal — which makes the relation reflexive, symmetric and
+**transitive**, so a union is order-independent with no "which existing element matched first" effect.
+
+- `bool` → `true` is `"1"`, `false` is `"0"`.
+- number (`int`/`double`) → if the value is integer-valued **and** `|n| ≤ 9007199254740991` (the
+  safe-integer range of §2), emit the integer decimal form with no `.0` and no exponent. Otherwise emit
+  the shortest round-trip decimal **without a forced trailing `.0`**. The zero-fraction
+  strip is required: neither `1.0.toString()` in Dart nor `str(1.0)` in Python yields
+  `"1"` on its own, so the native conversion is not the key.
+- `String` → the string as-is, unquoted.
+- `null` and a resolved placeholder are **not** in the key space: each is identical only
+  to itself. A placeholder is never resolved, coerced, or compared field by field.
+
+Identity pairs pinned by the corpus: `1` ≡ `1.0` ≡ `"1"` ≡ `true` (all key `"1"`);
+`false` ≡ `0` ≡ `"0"`; `2.5` ≡ `"2.5"`; `null` ≡ `null`.
+
+**The derived consequence of transitivity.** Because a `String` is used as-is and `1 ≡ "1"`,
+while `1.0` has key `"1"`, the literal string `"1.0"` (key `"1.0"`) is **not** identical to
+the number `1.0` (key `"1"`) — only `"1"` is. That asymmetry is not an oversight: honoring
+both `1 ≡ "1"` and `1.0 ≢ "1"` at once is impossible for a transitive relation. Heterogeneous
+collisions of that kind are rare in real configurations, and the clean transitive rule was chosen
+over a same-type-only rule.
+
+**Arrays, as elements of an array being merged, are identical by membership, not position.** Two
+arrays are identical when every element of each has some identical element in the other, at any
+position. Order never breaks identity (`[1, 2]` and `[2, 1]` are identical), and
+counts are not compared (`[1, 1]` and `[1]` are identical). Element equality inside that
+membership test is recursive per this section.
+
+**Objects are identical structurally, key by key**, recursively per this rule — same key
+set, every value identical. Equivalent formulation: canonicalize both objects with keys sorted and each
+scalar rendered by the rule above, then compare character for character. Key order
+in the source never breaks identity.
+
+### 3.4 The result order (the partition rule)
+
+Order is observable, so it is pinned. A `both` or `object` result places
+**all non-object elements first, then all object elements**. Within each of those
+two groups the order is **base-then-unique-update**: that group's base elements come first in
+base order, and then each update element of the same group that is **not** identical to anything already
+in the result is appended, in update order. In `object` mode the **scalar group takes its
+elements from the update only** (the base's non-objects are dropped), while its
+object group follows the same base-then-unique-update rule.
+
+Worked example, with `a`, `b`, `c` standing for the objects `{name: "a"}` etc.:
+
+```text
+base   [10, a, b]
+update [20, a, c]
+
+both   → [10, 20, a, b, c]
+object → [20, a, b, c]      # the base scalar 10 is dropped only in `object`
+```
+
+For a **homogeneous** array the partition is invisible and the union reads the same either
+way: `[1,2] + [1,3]` and `[1,2] + [3,1]` both give `[1,2,3]`.
+
+Because a pair identical on both sides keeps one copy, `preference`
+selects **which** copy survives; that choice is observable precisely because
+identical does not mean the same value (`1` and `"1"` are identical but are
+different bytes in the source).
+
+### 3.5 Layer 2 — secret preservation
+
+Layer 2 is a separate pass, on a **merged import or load only**, computed
+**after** Layer 1, keyed only on the descriptor's `node.secret` (inherited at compile time,
+as elsewhere) at the matched pointer, plus array-element provenance under Layer 1.
+
+With `preserveLocalSecrets: true`, for every node where `secret` is `true`:
+
+- an **existing local** secret is kept: the imported value does not overwrite it, and an
+  import that **omits** the secret does not delete it. That is amendment 45's
+  "absence is not a write" principle extended to array elements — the case the element-wise array
+  merge had broken;
+- a secret that exists **only in the imported document** (the local document has no value at that
+  pointer) **is** imported and stored. Preservation protects an existing local secret; it
+  does not block a fresh secret arriving through a legitimate import.
+
+With the flag off the pass changes nothing, and nothing at all changes for a document with no
+secret nodes.
+
+The pass is **security** behavior and honors the existing permission model: it requires the
+secret read/write permissions of amendments 12 and 45 and is **inert under an
+unauthorized principal**. It is computed from the descriptor already loaded for the document
+being merged (an import is always descriptor-validated, and the descriptor itself is never a
+secret). It reads no secret the principal cannot see, and it never logs or echoes a secret value.
+
+**Why two layers instead of one.** `both` and `object` can legitimately combine or duplicate a
+secret-bearing array element when the flag is off — that is the documented consequence of an
+element-wise merge, and the reason secret preservation is a **separate opt-in** rather than a side
+effect of the array mode. Conflating them would also make a purely syntactic operation
+descriptor-aware, which Layer 1 is forbidden to be.
+
+**The UI obligation.** The import confirmation names the active
+`(arrayMode, preserveLocalSecrets)` combination verbatim — each enum's own wire label, and
+the on/off word for `preserveLocalSecrets` — so a user is never told a merged import preserved secrets
+when the flag was off.
+
+### 3.6 Compatibility status
+
+The tuple `(preference, arrayMode, loadPreference, preserveLocalSecrets)` and its merge
+outcome are **tier 1**: a merged import one implementation reads under a given tuple must yield
+the same tree in the other. That means the Python side has to adopt the same
+`arrayMode` and secret-preservation grammar, which is handoff item
+**F4** to the upstream team.
+
+Until upstream lands F4 these knobs are a **one-sided Flutter extension**: a document
+merged with `arrayMode != replace` or `preserveLocalSecrets == true` is not guaranteed
+to re-merge identically under the current upstream release. The compatibility corpus therefore keeps
+its present baseline pin, and the new modes' expectations are Dart-authored
+against the amendment, recorded with the divergence anchor the corpus
+grammar defines. Re-anchoring those cases to executed
+upstream ids happens on the normal re-baseline path after the upstream change — the F1/F3
+pattern, not an automatic refresh.
+
+---
+
 ## References
 
 - `SPEC.md` amendment 5 (portable descriptor constructs, `pattern`, `key_pattern`), amendment 25 (exact
   integer safety across native, Web and Python), amendment 26 (stable codes, the limits profile, the
-  regex-dialect restrictions), amendment 3 (source preservation, non-finite numbers).
-- `SPEC_.md` amendment 38: a baseline defect is corrected and reported, never reproduced.
+  regex-dialect restrictions), amendment 3 (source preservation, non-finite numbers), amendment 7
+  (the base/update merge), amendment 12 (Save As, export and import).
+- `SPEC_.md` amendment 38: a baseline defect is corrected and reported, never reproduced;
+  amendment 45 (secret omission on export, "absence is not a write"); **amendment 49**
+  (the array-merge layers, the identity rule, the secret pass, the wire names and the
+  requested acceptance IDs MRG-02..MRG-07).
 - `fixtures/BASELINE` and `fixtures/python_compat/`: the executed baseline that pins the behavior described here.
+  See `fixtures/NOTICE.md` for the corpus's provenance and upstream attribution.

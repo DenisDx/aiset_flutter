@@ -1,0 +1,31 @@
+{
+  // A SEPARATE tracked fixture the Import reader may load to
+  // MERGE into the running document (`SPEC.md` amendment 12's
+  // import; the array-merge modes of `SPEC_.md` 49). The working
+  // source is never this file: Import reads these bytes, merges them
+  // with the current document under the chosen
+  // flags, previews the diff, and commits only on the user's
+  // confirmation. It deliberately differs from the seed so every knob
+  // has something to decide:
+  //  * `tags` — `replace` takes `["gamma"]` whole; `both` unions it
+  //    with the stored `alpha`/`beta`; `object` is inert (scalars).
+  //  * `plugins` — `both` keeps the stored `theme` element AND the incoming
+  //    `search` one (two DIFFERENT canonical values, so both survive);
+  //    `replace` takes the update array whole and drops `theme`.
+  //  * `api.token` — a SECRET. An export with export-secrets OFF strips
+  //    it, so a re-imported file may LACK it; `preserveLocalSecrets` is what
+  //    keeps the stored secret in that case.
+  //  * `profiles` — a NEW dynamic key (`p9`) the merge can add.
+  player: {
+    volume: 8,
+    muted: false,
+  },
+  tags: ["gamma"],
+  plugins: [
+    { id: "search", enabled: false },
+  ],
+  api: {
+    endpoint: "https://inside.invalid",
+  },
+  profiles: { p1: 3, p9: 10 },
+}

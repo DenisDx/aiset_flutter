@@ -267,7 +267,11 @@ three-tier runtime-directory resolution order of *Run it*, all on the VM.
 - Remote HTTP backends (`aiset_service`, `document_api`): see `packages/aiset_remote`.
 - The host-bridge storage mode (`host_api`): see `packages/aiset_storage_host`.
 - The IndexedDB Web adapter: `AisetWebIndexedDbStorage` in `packages/aiset_storage_web`.
-- Raw-source editor, doctor, export/import: planned for stage 4.
+- Import and Export: the library renders both commands §D0-disabled until a host
+  wires an `AisetImportSourceReader` / `AisetExportSink`; this quick-start example deliberately
+  wires neither, so both stay disabled here. `examples/showcase` is the
+  example that wires them for real. (The raw-source editor, the Doctor and
+  the Last-known-good panel ARE available here — they need no host seam.)
 - Visual hover/long-press tooltips and chrome localization beyond English: the hint strings
   already exist and are published to the accessibility tree, the tooltip presentation and the
   other languages are stage 5 work.

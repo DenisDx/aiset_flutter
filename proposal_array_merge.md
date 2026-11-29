@@ -122,14 +122,37 @@ the mode in the warning; no new storage backend behavior.
       applies. `SPEC_.md` amendment 12 UI contract.
 - [ ] D2. Import/export **UI warning text** MUST name the active `(arrayMode +
       preserveLocalSecrets)` combination. Update ARB chrome strings (English only for now).
-- [ ] D3. Update `docs/grammars.md` (a new "Array merge" section, including the
+- [x] D3. Update `docs/grammars.md` (a new "Array merge" section, including the
       `arrayMode`/`preserveLocalSecrets`/`loadPreference` wire names and the identity rule).
+      > **DONE 2026-11-28 (documenter):** `docs/grammars.md` §3 "Array merge modes" now
+      > carries the four wire names and their defaults, the three Layer-1 modes, the §49.3
+      > canonical-key identity rule (with the transitivity consequence, the membership-not-position
+      > array rule and the structural object rule), the §49.3 **partition** result order
+      > with the worked example, the Layer-2 secret-preservation contract, and the tier-1
+      > / F4 compatibility status. No dedicated `spec_array_merge.md` was created —
+      > see D5.
 - [ ] D4. Update `ARCHITECTURE.md` §2 (merge row), §3 (data-flow import path) and any
       `spec_<name>.md` once the array-merge surface exists.
+      > **Progress 2026-11-28 (documenter):** the `ARCHITECTURE.md` half is DONE — the
+      > core/service row states the amendment-49 merge layers on the import path, and §3.2's
+      > Import/Export/LKG rows describe the landed host-seam flows. The
+      > `spec_<name>.md` half is the same blocked-on-user-request item as D5.
 - [ ] D5. Add `spec_array_merge.md` (scoped spec for the array-merge/import path once the grammar
       lands). The user asked to "record it where required" — `proposal_*` + `SPEC_.md` amendment + `docs/grammars.md` + a dedicated `spec_*.md` are the right places per `AGENTS.md`.
+      > **BLOCKED 2026-11-28 (documenter):** `AGENTS.md` ("Plans and assignments" /
+      > `spec_<name>.md`) permits creating that document type **only at the user's
+      > request**, and this assignment did not contain one. The grammar is recorded in
+      > `SPEC_.md` 49 (normative) and `docs/grammars.md` §3 (reference) in the meantime.
+      > Left unchecked; needs the user's go-ahead.
 - [ ] D6. Update `README.md` and the `examples/basic_editor` README with the
       new knobs (if the example demonstrates them; otherwise just reference them).
+      > **Progress 2026-11-28 (documenter):** the root `README.md` was created
+      > this pass and references the knobs; `examples/showcase/README.md`
+      > demonstrates the import panel with them. The
+      > `examples/basic_editor` README's "Not shown here" line still lists
+      > raw-source editor / doctor / export-import as future work — that sentence is
+      > **stale** (those shipped in stage 4), but it lives in the example's
+      > own README and belongs to whoever owns that example.
 
 ## Acceptance and verification
 - **MRG-02** default `replace`: the full current merge corpus (all merge areas) passes unchanged

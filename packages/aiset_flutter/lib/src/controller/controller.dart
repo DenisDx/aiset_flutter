@@ -22,7 +22,7 @@
 /// controller below IS the current public surface of this package.
 library;
 
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show unawaited;
 
 import 'package:aiset_core/aiset_core.dart';
 import 'package:flutter/foundation.dart';
@@ -264,17 +264,28 @@ class AisetEditorController extends ChangeNotifier {
   /// machinery — not a live reload — is the honest path for a
   /// dirty editor.
   ///
-  /// A refresh that IS needed is deferred with a
-  /// zero-duration [Timer] rather than run inline. A panel command
+  /// A refresh that IS needed is deferred to the next
+  /// microtask rather than run inline. A panel command
   /// (Doctor apply, Import commit) writes through the service
   /// directly and stays `!isDirty`, so it does reach here; if
   /// the reload ran inline it would notify the widget in the middle of the
-  /// panel's own `await` and trip its stale-generation guard. The timer runs
-  /// the refresh on the next event-loop turn, after the commit has fully
-  /// settled — the live update still lands before the next frame, so the
-  /// amendment-8 "no Reload tap" contract holds for the external case this
-  /// slice targets. By then a self-commit has already adopted [ChangeEvent.revision]
-  /// into its own snapshot, and [_adoptExternalChange] skips it.
+  /// panel's own `await` and trip its stale-generation guard. The microtask runs
+  /// the refresh after the current delivery chain has yielded,
+  /// before the next frame — so the amendment-8 "no Reload tap"
+  /// contract holds for the external case this slice targets. By then
+  /// a self-commit has already adopted [ChangeEvent.revision] into its
+  /// own snapshot, and [_adoptExternalChange] skips it.
+  ///
+  /// The deferral is a [Future.microtask], deliberately NOT a
+  /// `Timer`: a zero-duration `Timer` registers with the host's async
+  /// machinery and, being fire-and-forget with no field to
+  /// cancel it, survives the controller's disposal — which
+  /// trips the widget-test invariant "no Timer pending after
+  /// the tree is disposed" for any host with TWO controllers
+  /// over one service (the multi-window case this slice exists for).
+  /// A microtask cannot leak that way, and the [_disposed]
+  /// guards in the scheduled body make a post-teardown
+  /// continuation a no-op.
   ///
   /// It never lets anything escape: [reload] reports a refusal as an
   /// [AisetReloadResult] and does not throw by contract, and the refresh
@@ -283,7 +294,7 @@ class AisetEditorController extends ChangeNotifier {
   void _onExternalChange(ChangeEvent event) {
     if (_disposed) return;
     if (isDirty) return;
-    Timer(Duration.zero, () => _adoptExternalChange(event));
+    Future<void>.microtask(() => _adoptExternalChange(event));
   }
 
   /// The deferred half of [_onExternalChange].
@@ -299,11 +310,20 @@ class AisetEditorController extends ChangeNotifier {
     if (isDirty) return;
     if (_snapshot?.sourceRevision == event.revision) return;
     // `reload()` notifies and refreshes the capability map itself; a
-    // failure is a reported result, never a throw.
+    // service refusal is a reported result, never a throw. A
+    // refresh that fails OUTSIDE the reload contract (a
+    // dispose race on `_ensureOpen`, or a non-`AisetFailure` from the
+    // read — finding RV-03) is swallowed here: the live
+    // refresh is best-effort, the committed write of the other window
+    // still stands (amendment 9), and the next manual Reload recovers.
     unawaited(reload().then((_) {
       if (_disposed) return;
       if (_snapshot?.sourceRevision == event.revision) _externalRefreshCount++;
       _notify();
+    }).catchError((Object _) {
+      // No state to touch: the failure left the last
+      // snapshot in place, which is exactly what a best-effort
+      // refresh must degrade to. Nothing escapes into the delivery stack.
     }));
   }
 

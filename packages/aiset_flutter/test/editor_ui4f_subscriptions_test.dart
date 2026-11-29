@@ -16,6 +16,13 @@ import 'test_utils/l10n_goldens.dart';
 // is NOT "watch everything"). The widget already listens to the controller, so
 // a live refresh repaints the tree + status line WITHOUT any Reload tap.
 //
+// EXACTLY 4 tests. The fourth (4f-04) is here rather than in the
+// panel suites because the STALENESS IT PINS IS INTRODUCED BY THIS
+// SLICE: before 4f an open panel's revision could not move under it, and
+// 4f made the move spontaneous, so every panel buffer made at the old
+// revision became a buffer that can outlive its
+// revision (§D0's generation rule, finding T4-01).
+//
 // WHY `paths: ['']` AND NOT `paths: []` (verified against the code):
 // `SubscriptionRegistry.subscribe` THROWS `BAD_REQUEST` for an empty path
 // list ON PURPOSE ("an empty filter would mean everything and invite a host
@@ -268,6 +275,75 @@ void main() {
       expect(statusLineText(tester), AisetEditorStrings.actionReload,
           reason: 'and the same 4f affordance reports it');
       expect(tester.takeException(), isNull, reason: 'nor did it throw on the delivered path');
+
+      a.dispose();
+      b.dispose();
+    });
+
+    // 4f-04 (finding T4-01, CRITICAL). Slice 4f made the revision move
+    // SPONTANEOUSLY under an open panel — a live external commit is
+    // adopted, the revision bumps. An Import review holds a
+    // preview made against the OLD base, so committing it
+    // silently re-bases (the tester's probe Z1). §D0's rule for a
+    // RE-FETCHABLE buffer is to re-derive behind the
+    // generation guard, not to dismiss it. The
+    // Import panel's own controller listener
+    // (`_onEditorChanged`) re-runs the dry run against the fresh
+    // base whenever the revision moves while `reviewing`,
+    // while IGNORING the echo of its own commit (the panel is
+    // `committing`/`finished` then). The
+    // panel therefore STAYS OPEN and the
+    // shown candidate follows the base.
+    testWidgets('4f-04: a live external commit while the Import panel is open '
+        're-previews the review against the fresh base (§D0 re-fetch '
+        'rule) so the shown candidate never silently re-bases',
+        (tester) async {
+      final rt = newRuntime();
+      final a = await controllerFor(rt.service, Principal.demo());
+      final b = await controllerFor(rt.service, Principal.demo());
+
+      // A host reader that always answers a valid incoming copy.
+      await tester.pumpWidget(ensureHostBasics(AisetEditor(
+        controller: a,
+        importReader: () async =>
+            const AisetImportSourceResult(text: kDocument, displayName: 'in.json5'),
+      )));
+      await settle(tester);
+
+      // Open the Import review.
+      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
+      await settle(tester);
+      await tester.tap(key('operations-import'), warnIfMissed: false);
+      await settle(tester);
+      expect(key('import-panel'), findsOneWidget,
+          reason: 'precondition: the review body is open and settled');
+      expect(key('import-previewing'), findsNothing,
+          reason: 'precondition: the dry-run preview settled');
+
+      // The preview was made against the CURRENT base.
+      final baseBefore = a.snapshot!.sourceRevision;
+
+      // B — the other window — commits a change to the SAME shared service.
+      await b.stageOperation(setString('/voice', 'zed'));
+      expect((await b.applyPending()).status, AisetApplyStatus.applied,
+          reason: 'precondition: the external write committed');
+
+      // A adopts it live, which re-previews the open review.
+      await settle(tester);
+      expect(a.externalRefreshCount, greaterThan(0),
+          reason: 'precondition: A adopted the external commit live');
+      expect(a.snapshot!.sourceRevision, isNot(baseBefore),
+          reason: 'the base really moved underneath the panel');
+
+      // The panel is STILL OPEN and settled, but now on the
+      // fresh base: the buffer was re-fetched, not dropped.
+      expect(key('import-panel'), findsOneWidget,
+          reason: 'T4-01: the review re-previews in place — Import is '
+              're-fetchable (its source is held), so §D0 refetches rather '
+              'than dismisses');
+      expect(key('import-previewing'), findsNothing,
+          reason: 'the re-preview against the fresh base settled');
+      expect(tester.takeException(), isNull);
 
       a.dispose();
       b.dispose();

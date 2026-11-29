@@ -1,0 +1,23 @@
+{
+  // showcase seed settings (`SPEC.md` 24a, DEM-01). TRACKED asset:
+  // the running example never writes it — the bootstrap copies it into the
+  // runtime file ONCE, when the runtime file is confirmed absent. All
+  // values are in range so the seed loads VALID; the
+  // Doctor repair path is exercised at runtime (the user edits the volume
+  // past the bound, then Doctor clamps it back),
+  // never by shipping an invalid seed.
+  player: {
+    // the loudness knob
+    volume: 5,
+    muted: false,
+  },
+  tags: ["alpha", "beta"],
+  plugins: [
+    { id: "theme", enabled: true },
+  ],
+  api: {
+    endpoint: "https://inside.invalid",
+    token: "VkkTopSecret9",
+  },
+  profiles: { p1: 2 },
+}

@@ -529,9 +529,9 @@ void main() {
           reason: 'the affordance carries a semantic label');
     });
 
-    testWidgets('an external commit moves the revision, so the toggle\'s '
-        'next write is REFUSED with a conflict and the app '
-        're-reads the authoritative state instead of writing',
+    testWidgets('an external commit moves the revision, so the clean editor '
+        'LIVE-ADOPTS it (4f) and the toggle\'s next write lands on '
+        'the fresh base WITHOUT overwriting the external change (amendment 8)',
         (tester) async {
       setStage(tester);
       final seed = await connectSeed();
@@ -554,33 +554,40 @@ void main() {
       );
       expect(external.stored, isTrue, reason: '${external.failure}');
 
-      // The app still sits on the OLD snapshot, so the tap's
-      // write presents a stale pair: the pipeline refuses
-      // it and NOTHING is written — the stored mode
-      // stays `system` and the volume edit stands.
-      await tapToggle(tester);
+      // Slice 4f (`SPEC.md` amendment 8): the app's editor
+      // is CLEAN, so its subscription live-adopts the external
+      // commit on the next event-loop turn — no conflict, no
+      // stale-pair refusal. (The stale-pair REFUSAL this test used
+      // to pin is NOT lost: it is the amendment-8 answer for a
+      // DIRTY editor, pinned by the dirty sub-block of
+      // `editor_ui4f_subscriptions_test.dart` 4f-01 and by
+      // `controller_conflict_permissions_test.dart`. For a clean
+      // editor amendment 8 prefers adopting the external truth,
+      // which is exactly what 4f now does.) Settle so the live
+      // refresh lands before asserting.
+      await settle(tester);
+      expect(controller.snapshot!.sourceRevision, external.revision,
+          reason: 'the clean editor LIVE-ADOPTED the external commit '
+              '(4f): its snapshot moved to the external revision '
+              'with no Reload tap');
       expect(seed.store.text, contains('volume: 9'),
           reason: 'the external write stands');
-      expect(seed.store.text, isNot(contains('"light"')),
-          reason: 'a stale-pair cycle writes nothing at all');
-
-      // Amendment 8's answer to the conflict is the RE-READ:
-      // the refusal moved the app onto the authoritative state,
-      // so the UI paints the stored truth (still light) and the
-      // NEXT tap presents a fresh pair and lands.
-      final afterRefusal =
-          tester.widget<AisetSettingsPage>(find.byType(AisetSettingsPage))
-              .controller;
-      expect(afterRefusal.snapshot!.sourceRevision, external.revision,
-          reason: 'the conflict answer RE-READ: the app adopted the '
-              'external commit\'s revision rather than writing over it');
-      expect(readAppearanceMode(afterRefusal.snapshot), 'system',
-          reason: 'the UI keeps painting the stored truth on refusal');
+      expect(readAppearanceMode(controller.snapshot), 'system',
+          reason: 'the adoption paints the stored truth (still system)');
       expect(installedTheme(tester).brightness, Brightness.light);
+
+      // The adoption cleared the stale base: the FIRST tap now
+      // presents a FRESH pair, so it lands — and the external
+      // volume edit is preserved (amendment 8:
+      // the adopt reads the CURRENT bytes, so the toggle only
+      // changes /appearance/mode).
       await tapToggle(tester);
       expect(seed.store.text, contains('"light"'),
-          reason: 'the re-read cleared the stale base: the next tap '
-              'cycles from the fresh value');
+          reason: 'the live-adopted base is fresh, so the toggle '
+              'cycles system → light in ONE tap');
+      expect(seed.store.text, contains('volume: 9'),
+          reason: 'the adopted edit + the toggle coexist; the external '
+              'change was never written over');
     });
   });
 }

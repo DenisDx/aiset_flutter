@@ -542,6 +542,50 @@ void main() {
           reason: 'the whole stale cycle staged nothing');
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('UI4a-05: an incoming source that fails descriptor validation '
+        'is a refusal that STILL shows what was invalid '
+        '(finding T4-04, §D1 state 2): the stable code plus the validation '
+        'issue rows, no armed commit, storage untouched', (tester) async {
+      // A valid STORED document; the reader hands back a copy whose
+      // `/ui/volume` is 99, past the descriptor's `maximum: 10`.
+      final h = await harness(kSixLeafDocument);
+      final revisionBefore = h.controller.snapshot!.sourceRevision;
+      final invalidIncoming =
+          kSixLeafDocument.replaceFirst('volume: 0', 'volume: 99');
+
+      // The preview runs, the core refuses it with
+      // VALIDATION_ERROR, and the panel settles into the refusal rung.
+      await openImport(tester, h, text: invalidIncoming);
+
+      expect(tester.takeException(), isNull,
+          reason: 'a validation refusal is a value, never a throw (§D0)');
+      expect(
+          textOf(tester, 'import-refused'),
+          contains('${AisetEditorStrings.importRefused}: '
+              '${AisetErrorCode.validationError}'),
+          reason: 'the refusal names the stable code (amendment 26)');
+
+      // The DECISIVE part of T4-04: the issues the core reported are
+      // rendered, not dropped. The invalid field's pointer must
+      // appear, so the user sees WHAT was wrong.
+      expect(key('import-issue-0'), findsOneWidget,
+          reason: '§D1 state 2: the refusal carries the validation issue list');
+      expect(textOf(tester, 'import-issue-0'), contains('/ui/volume'),
+          reason: 'the issue row names the offending pointer (core data, '
+              'values-free)');
+
+      // A refused preview NEVER offers a commit (§D1: only a
+      // valid settled preview arms it).
+      expect(key('import-commit-button'), findsNothing,
+          reason: 'an invalid preview cannot be committed');
+
+      // IO-04: neither the current source nor any stored bytes moved.
+      expect(h.store.text, isNot(contains('volume: 99')),
+          reason: 'the invalid source was never stored');
+      expect(h.controller.snapshot!.sourceRevision, revisionBefore,
+          reason: 'the refusal left the editor on its old revision');
+    });
   });
 }
 

@@ -1,0 +1,75 @@
+name: showcase
+description: >-
+  Operational-surface example for Aiset (`SPEC.md` amendment 27;
+  acceptance APP-01). Unlike `basic_editor`'s zero-override shell,
+  this app wires the REAL host seams the library exposes:
+  a native file-import reader and a file/web export sink, the
+  Doctor repair panel, the Last-known-good view (with a real
+  backup chain on the native adapter), and a live change-event
+  subscription across two controllers over one service. It also
+  demonstrates the honest amendment-8/APP-01 surface: a stored
+  commit whose application step failed reports both halves.
+  No copied library sources, no Python, no AI.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # The example consumes the REAL packages only (LIB-01). The hosted
+  # constraints state the release contract; inside this
+  # repository the `dependency_overrides` below resolve them from
+  # `packages/`. A literal `path:` entry in `dependencies` would be an
+  # `invalid_dependency` analyzer warning, so the example carries the
+  # same hosted-constraint-plus-override pattern as every sibling.
+  # `aiset_core` is a direct dependency because the bootstrap contract
+  # of `SPEC.md` amendment 11 — the connection, the backup chain and
+  # the change-event subscription this example exercises — lives there.
+  # Both local adapters are direct dependencies: the conditional
+  # export in `lib/runtime_source.dart` binds the native-file one (a real
+  # `.back` backup chain, so LKG is genuinely available) where
+  # `dart:io` exists and the `web_local_storage` one (load_lkg false → the
+  # panel honestly reports "unavailable") in a browser build
+  # (`SPEC.md` amendments 10 and 11).
+  aiset_core: ^0.1.0
+  aiset_flutter: ^0.1.0
+  aiset_storage_io: ^0.1.0
+  aiset_storage_web: ^0.1.0
+  # `path_provider` is the example's writable-runtime-directory default
+  # (`SPEC_.md` amendment 48.3): on Android the process working directory is
+  # `/`, which an unprivileged app cannot write, so the native seam asks the
+  # platform for the app's own documents directory. ALLOWED HERE AND
+  # ONLY HERE — the library packages ban it (`SPEC.md` amendments 1 and 16,
+  # enforced by `packages/aiset_flutter/test/shells_test.dart`).
+  path_provider: ^2.1.6
+
+dependency_overrides:
+  aiset_core:
+    path: ../../packages/aiset_core
+  aiset_flutter:
+    path: ../../packages/aiset_flutter
+  aiset_storage_io:
+    path: ../../packages/aiset_storage_io
+  aiset_storage_web:
+    path: ../../packages/aiset_storage_web
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  lints: ^6.0.0
+
+flutter:
+  # The seed settings and their descriptor ship with the app as TRACKED,
+  # runtime-immutable assets. The bootstrap copies the seed into the runtime
+  # file only when that file is confirmed absent (`SPEC.md` 24a, DEM-01); a
+  # running example never writes these back. The sample import file is a
+  # SEPARATE tracked fixture the Import reader may load;
+  # it is never the working source.
+  assets:
+    - assets/settings.json5
+    - assets/settings_descriptor.json5
+    - assets/import_sample.json5

@@ -1,6 +1,11 @@
 # Stage 4 — service operations, raw source editor, doctor/LKG, Import/Save As
 
-Status: approved
+Status: in_progress
+<!-- Progress 2026-11-28 (documenter): 4a-4d, 4e-core-*, 4e-ui*, 4f and 4g are
+implemented and verified through the V1.0.0 reviewer/tester/uitester loop; 4h and
+the formal close remain the coordinator's §2.1.E gate. The status moved
+`approved` -> `in_progress` to record that verified progress only; it is NOT
+`completed`, and closing it is not the documenter's authority. -->
 Approval: user directives 2026-11-19 — «Выберите сами лучший план реализации
 всех задач», «не останавливайтесь, доведите всё до конца», and
 «запустите процесс выполнения задач и убедитесь что все работает».
@@ -415,6 +420,17 @@ Dart: `AisetNodeCapabilities` serializes through one `toMap()`; `key_options`/`k
   slice, may split preview/commit); **UI-5** LKG panel (D4) INCLUDING the "use as Import source" wiring, which
   depends on UI-4. UI-1 must land before the panel slices; UI-1b is independent of the panels and
   follows §A3's order; the example/showcase (4g) wires the real host seams.
+  > **[DONE 2026-11-28 (documenter), verified through the V1.0.0 loop]: UI-1b,
+  > UI-2b, UI-3 (Export + sink seam), UI-4a (Import + reader seam), UI-5 (LKG panel + the
+  > "use as Import source" hand-off) and UI-6/4g (`examples/showcase`) have all landed.
+  > All four operations entries are now LIVE per §D0 (Import/Export gated on their
+  > host seams being wired — disabled with the honest hint otherwise, verified
+  > semantically in `basic_editor`; Doctor and LKG are unconditional — so the
+  > UI-1-era "present but disabled" state is superseded). Finding T4-02
+  > (the §D3 conflict rung being unreachable) is CLOSED 2026-11-29: the
+  > delegated-write conflict detection shipped and the regression test
+  > UI2b-05 pins the rung plus its recovery (see the 4e-ui progress note).
+  > Current green counts: `aiset_flutter` 256, `basic_editor` 47, `showcase` 4.
 
   **D0 — Shared rules for all panels.** Inherited by D1–D5; a panel overrides them only where it says so.
   - **Placement and interaction model — inline, dialog-free.** Each operation gets one collapsible
@@ -841,16 +857,81 @@ Dart: `AisetNodeCapabilities` serializes through one `toMap()`; `key_options`/`k
       skipped reasons with per-item confirmation, and a "Load LKG" action gated by `settings_load_lkg`
       (the recovered copy is **presented**, not silently promoted). ARB chrome strings. Acceptance:
       DOC-01, LKG-01. Depends on 4e-core-lkg + 4e-core-doctor.
-- [ ] **4f. Subscriptions / change-event affordances (amendment 8).** Live update of the open
+  > **Progress 2026-11-28 (documenter, V1.0.0 doc pass):** the 4e-ui slice family HAS
+  > landed and is verified on the current tree — UI-1/1b (scaffold + capability-map
+  > consolidation), UI-2a/2b (Doctor report + the three class checkboxes with the
+  > per-item planned-repair confirmation list, i.e. §D3 as designed), UI-3 (Export +
+  > sink seam), UI-4a (Import + reader seam), UI-5 (LKG panel + Import hand-off).
+  > Box left UNCHECKED pending only the §2.1.E gate.
+  > Finding **T4-02** (the §D3 `REVISION_CONFLICT` "reload & re-diagnose" rung being
+  > unreachable in both real multi-writer shapes) is **CLOSED 2026-11-29**:
+  > the CODE half shipped (`aiset_editor.dart` — `kDoctorConflictSkipReason`
+  > names the core's delegated-write conflict reason verbatim, `_doctorApply` detects it in
+  > the skip rows and sets the conflict outcome, and the `doctor-reload-reread` control
+  > re-reads the authoritative base before re-diagnosing), and the TEST half is the shipped
+  > `editor_ui2b_doctor_conflict_test.dart` (**UI2b-05**: two `AisetService` runtimes
+  > over one memory store, the external commit landing between the diagnosis and the
+  > delegated apply, pinning both the rung render and the Validity flip after
+  > recovery; anti-vacuity verified — the single-line detection mutation `&& false` drove
+  > the test RED with the exact T4-02 symptom, restored byte-exact sha256
+  > 8dd80bf6…, coordinator 2026-11-29T08:4xZ). The earlier "accepted for V1.0.0 as a
+  > known gap" state is superseded. Suite with the new test:
+  > `aiset_flutter` **256** green, `basic_editor` **47**, `showcase` **4**
+  > (re-run by the documenter on 2026-11-29). The dated 255-count
+  > records in the 4f note and the 4h note's quoted 2026-11-28 matrix
+  > are history and stay as written.
+  > (Also: the "Load LKG action" wording in the line is superseded by the §D4 rule that
+  > LKG has NO restore action; the panel implements §D4, reviewed and accepted.)
+- [x] **4f. Subscriptions / change-event affordances (amendment 8).** Live update of the open
       editor from change events; SEC-01 secret-path suppression and the accepted mixed-batch
       pointer disclosure (T2C-SECR-02) must hold. Acceptance: REV-01.
-- [ ] **4g. `showcase` example (amendment 27).** A second example app exercising the
+      > **DONE 2026-11-28, verified through the full V1.0.0 loop.** Implemented in
+      > `AisetEditorController` (one `SubscriptionHandle` for the controller lifetime, root-pointer
+      > watch set, service-side per-principal secret filter as the ONLY gate — HUI-09);
+      > the dirty-draft isolation + `REVISION_CONFLICT` path is pinned (4f-01), disposal by
+      > `dispose()` (4f-02), SEC-01 mixed-batch suppression (4f-03), and the T4-01 panel
+      > re-preview on a live base move (4f-04). Reviewer anti-vacuity: mutations M-a (dirty-guard
+      > removal) and M-b (core-filter bypass) both drove the tests RED; M-c (dispose-cancel
+      > removal) stayed green by the documented defense-in-depth of the `_disposed` guard.
+      > Tester: the T4-01 CRITICAL (a stale Import review could commit over a moved base)
+      > found, fixed, re-tested (4f-04 + UI4a-05 regression pair). UITester
+      > (conditional pass): all four panels, §D0 gating, dark mode, console clean at
+      > 375/768/1920, no off-screen widgets; residuals UIT-CONTRAST-01 / UIT-FONT-01 / UIT-TOUCH-01 all
+  > triaged as accepted non-blocking. Suite: `aiset_flutter` **256** green (255 plus the
+  > T4-02 regression test UI2b-05, 2026-11-29), `basic_editor`
+  > **47**, `showcase` **4**, core **2094** with the baseline. The refresh deferral is a
+      > `Future.microtask`, deliberately NOT a `Timer` (an untracked zero-duration Timer survived disposal and
+      > broke the `!timersPending` widget-test invariant for two controllers over one service).
+- [x] **4g. `showcase` example (amendment 27).** A second example app exercising the
       operational surface (Import/Export with the flags, Doctor, LKG, subscriptions),
       README + tests. Acceptance: APP-01.
+      > **DONE 2026-11-28 (narrow scope per the user's 2026-11-27 decision), verified
+      > through the loop.** `examples/showcase/`: embeds `AisetEditor` DIRECTLY under a
+      > host `MaterialApp` (the shells do not thread the seams), wires the REAL
+      > `AisetImportSourceReader` (shipped `assets/import_sample.json5`) and `AisetExportSink`
+      > (file natively, a dedicated localStorage key on web), the LKG seam ONLY where the
+      > adapter declares the chain (`AisetNativeFileStorage.loadLkg`; web honestly reports
+      > `unavailable`), two controllers over one service for the live path, and a throwing
+      > `onApplication` sentinel so the APP-01 pair is real. Tests 4g-01..4g-04 green;
+      > `flutter build web` (release) success; `examples/showcase/README.md` documents the seams,
+      > the runtime tiers, the reset path, and the multi-service export-freshness
+      > limitation (T4-03's resolution). The broader SPEC 24a "declarative scenario harness +
+      > registry" remains an explicit post-V1.0.0 track.
 - [ ] **4h. Stage-4 gate.** Full re-run by the coordinator (all six packages + the
       two examples + analyze + hygiene scans + clone pristine), Playwright + Android
       smoke of the new surfaces (D-06 honesty: only Web + Android are verified),
       and a stage-4 exit report.
+      > **Progress 2026-11-28 (documenter):** the coordinator ran the full stage-4 exit
+      > gate at 2026-11-27T23:5xZ (all seven packages + both examples + analyze + hygiene +
+      > clone pristine + `_commit`=3 + ARB parity 228), and re-ran the whole matrix
+      > after the T4-01/T4-04 fixes at 2026-11-28T03:0xZ (the 255/47/4/2094/92/109/50/92/73
+      > counts, independently re-verified by the documenter on 2026-11-28). The Playwright web smoke of
+      > the new surfaces ran (uitester, conditional pass). Box left UNCHECKED because the
+      > recorded evidence does not include the **Android emulator smoke of
+      > the NEW surfaces on the current tree** (the stage-3/T-92 Android checks predate 4f/4g; no
+      > `showcase` APK run is on record), and because the formal stage-4 exit report lands with the
+      > §2.1.E V1.0.0 readiness report. Close this box at that gate.
+
 
 ## Acceptance and verification
 

@@ -1,0 +1,72 @@
+{
+  // showcase descriptor — `SPEC.md` amendment 24a / acceptance APP-01.
+  // Richer than `basic_editor`'s so the stage-4 operational surface is
+  // genuinely exercisable: an ARRAY (array-merge flags
+  // `replace`/`both`/`object` + a by-id object array), a SECRET leaf
+  // (export-secret stripping + preserveLocalSecrets +
+  // SEC-01 live-event suppression), a fixed declared object whose add is
+  // refused (the UI-1b capability map's authority), a dynamic-key object,
+  // and a bounded integer whose out-of-range stored value the
+  // Doctor clamps back (the DOC-01 repair path). Comments are the
+  // default-language source and are never translated (`SPEC_.md` 41/46).
+  descriptor_version: "1.0",
+  project: "aiset-showcase",
+  config_version: "1",
+  root: {
+    type: "object",
+    children: {
+      player: {
+        type: "object",
+        apply: "live",
+        children: {
+          volume: {
+            type: "int", default: 5, minimum: 0, maximum: 10, apply: "live",
+            title: "Volume",
+            description: "Playback volume; the Doctor clamps an out-of-range stored value back to this bound.",
+          },
+          muted: { type: "bool", default: false, apply: "live", title: "Muted" },
+        },
+      },
+      // An array of scalars: `replace` takes the whole update
+      // array, `both` is the order-independent union of membership.
+      tags: {
+        type: "array", apply: "live", title: "Tags",
+        children: { type: "string" },
+      },
+      // An array of objects. Merge identity is the canonical
+      // KEY-BY-KEY value of the whole element (`SPEC_.md` 49.3),
+      // NOT a named field: so in `both`/`object` an element the
+      // update ADDS (a different object) is kept alongside the
+      // stored one, and only a BYTE-IDENTICAL element collapses to one.
+      plugins: {
+        type: "array", apply: "restart", title: "Plugins",
+        children: {
+          type: "object",
+          children: {
+            id: { type: "string", apply: "restart" },
+            enabled: { type: "bool", default: true, apply: "restart" },
+          },
+        },
+      },
+      api: {
+        // A FIXED declared object: it accepts no new keys, so the map's
+        // `add_child` is false here even though the write permission is held.
+        type: "object",
+        apply: "restart",
+        title: "API",
+        children: {
+          endpoint: { type: "string", default: "https://inside.invalid", apply: "restart" },
+          token: { type: "string", secret: true, apply: "restart", title: "Token",
+                   description: "A secret: stripped from an export unless export-secrets is on, and preserved on import only with preserveLocalSecrets." },
+        },
+      },
+      // A dynamic-key object: any `^p` key is creatable and removable,
+      // so its `add_child`/`remove_child` are true.
+      profiles: {
+        type: "object", apply: "live", title: "Profiles",
+        key_pattern: "^p",
+        additional_children: { type: "int" },
+      },
+    }
+  }
+}

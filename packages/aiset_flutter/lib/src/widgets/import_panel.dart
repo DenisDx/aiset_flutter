@@ -257,6 +257,40 @@ class _ImportPanelState extends State<ImportPanel> {
   /// refusal never throws into the widget tree (§D0).
   AisetFailure? _failure;
 
+  /// Finding T4-01 (CRITICAL, `SPEC.md` §D0 generation rule): the
+  /// revision the CURRENT preview was computed against.
+  /// A preview is a function of (source text, flags,
+  /// the base at preview time). ANY path that moves
+  /// the base under this panel (external commit adopted
+  /// by the controller, a same-window toolbar Apply
+  /// of a staged draft while the review is open, a Doctor
+  /// Apply, or any future path) makes the shown
+  /// candidate and the pending commit DIFFER —
+  /// silently, because `importDocument` re-reads
+  /// the fresh base itself. The defense is a controller
+  /// listener that compares the CURRENT
+  /// snapshot revision to this field and re-runs the
+  /// preview when they differ.
+  ///
+  /// Why a listener on the panel and not only
+  /// the `externalRefreshCount` trigger in
+  /// `aiset_editor.dart:_trackExternalRefresh`:
+  /// that counter bumps ONLY on the external path (a
+  /// self-initiated commit is intentionally
+  /// not counted — the reviewer and the tester
+  /// both verified the amendment-8 draft-isolation
+  /// rules that make that correct). But the base move is
+  /// a fact for the panel's buffer REGARDLESS of which
+  /// path moved it. This is the §D0 "close or refetch" rule
+  /// applied to a panel that can REFETCH (its source is
+  /// already in `_source`, its flags are in local state, and
+  /// re-previewing is what `_flagChanged` already does when
+  /// the flags move). External moves additionally CLOSE
+  /// the panel (the editor's `_closeNonRefetchablePanels`
+  /// handles that path); this listener is the
+  /// SELF-MOVE half that the counter alone cannot see.
+  String? _previewedBaseRev;
+
   // -- the §49 merge flags (Layer 1 + Layer 2 knobs) -------------------------
 
   /// Who wins a collision: `base` (the default) or `update`.
@@ -282,16 +316,55 @@ class _ImportPanelState extends State<ImportPanel> {
     // may answer after the panel is gone, and the generation guard is
     // what makes that reply harmless.
     _phase = _ImportPhase.reading;
+    // Finding T4-01: listen for ANY base move. The editor's
+    // `_trackExternalRefresh` closes the panel on an EXTERNAL
+    // commit (the buffer is non-refetchable then);
+    // that path is unaffected here. What this
+    // listener catches is the move the counter CANNOT see — a
+    // same-window toolbar Apply, or a Doctor repair, that rewrites
+    // the document under an open review while `externalRefreshCount`
+    // stays put. Without this the review silently re-bases on commit
+    // (the tester's Z2a). `removeListener` runs in `dispose`.
+    _editor.addListener(_onEditorChanged);
     unawaited(_read(_generation));
   }
 
   @override
   void dispose() {
+    _editor.removeListener(_onEditorChanged);
     _generation++;
     super.dispose();
   }
 
   AisetEditorController get _editor => widget.controller;
+
+  /// Finding T4-01: a base move while the panel is in `reviewing`
+  /// SUPERSEDES the settled preview, exactly as a flag change
+  /// does (`_flagChanged` re-runs the dry run for the same
+  /// reason). The re-preview keeps the source and the
+  /// flags the user chose — §D1's "reload & review again
+  /// keeps the source" rule, applied to a base that moved rather
+  /// than a commit that lost a CAS. A
+  /// non-`reviewing` phase needs nothing: `committing` re-reads
+  /// under the core's own write gate, `finished`/`refused`
+  /// describe the answer at their revision and are not
+  /// silently re-run (that would be a surprise
+  /// re-commit). A move whose revision equals the
+  /// one the preview was taken at is a no-op, so the
+  /// self-echo of our own commit (which notifies) does not
+  /// loop.
+  void _onEditorChanged() {
+    if (!mounted) return;
+    if (_phase != _ImportPhase.reviewing) return;
+    final rev = _editor.snapshot?.sourceRevision;
+    if (rev == null || rev == _previewedBaseRev) return;
+    final generation = ++_generation;
+    setState(() {
+      _preview = null; // the buffer belongs to the superseded base
+      _failure = null;
+    });
+    unawaited(_runPreview(generation));
+  }
 
   /// Writes [update] only while this State is still mounted and [generation]
   /// is current (§D0's generation guard: a reply that raced a close is
@@ -394,6 +467,13 @@ class _ImportPanelState extends State<ImportPanel> {
   Future<void> _runPreview(int generation) async {
     final AisetImportSourceResult? source = _source;
     if (source == null) return;
+    // Finding T4-01: the base this preview is made against, captured
+    // BEFORE the await. If the base moves DURING the dry run, the
+    // controller notifies, `_onEditorChanged` bumps the generation and
+    // re-previews, and this reply is dropped by `_apply`'s guard — so
+    // `_previewedBaseRev` only ever records a base that was current
+    // for the whole measured preview.
+    final String? baseRev = _editor.snapshot?.sourceRevision;
     final AisetImportResult result = await _editor.service.importDocument(
       _editor.documentId,
       source.text,
@@ -406,6 +486,7 @@ class _ImportPanelState extends State<ImportPanel> {
     );
     _apply(generation, () {
       _preview = result;
+      _previewedBaseRev = baseRev;
       _failure = result.failure;
       // A settled valid preview STAYS in `reviewing` so the review body and
       // the commit offer are on screen; a refusal moves to `refused`.
@@ -479,6 +560,14 @@ class _ImportPanelState extends State<ImportPanel> {
   /// the `importPreviewing` line until the new dry run answers) and a
   /// fresh preview runs with the new one.
   void _flagChanged(void Function() update) {
+    // Finding RV-05: a flag change SUPERSEDES the in-flight preview
+    // exactly like §D0's generation rule elsewhere in this panel (the
+    // LKG `_retry`, this file's `dispose`). Bumping the epoch FIRST drops
+    // any reply to the PREVIOUS flag set, so two rapid changes can
+    // never let the older dry run paint over the newer one. Without the
+    // bump both dry runs share one generation and a late stale reply could
+    // show the wrong flags' diff/candidate.
+    final generation = ++_generation;
     setState(() {
       update();
       _preview = null;
@@ -486,7 +575,7 @@ class _ImportPanelState extends State<ImportPanel> {
       _failure = null;
       _phase = _ImportPhase.reviewing;
     });
-    unawaited(_runPreview(_generation));
+    unawaited(_runPreview(generation));
   }
 
   @override
@@ -667,11 +756,13 @@ class _ImportPanelState extends State<ImportPanel> {
 
   /// The §D0 refusal rung: `importRefused` with the stable code (core data,
   /// never chrome), plus §D1 state 3's stale-review pair when the code says
-  /// the document moved underneath the review.
+  /// the document moved underneath the review, plus §D1 state 2's issue
+  /// list when the source itself does not validate.
   List<Widget> _refusalBody(AppLocalizations chrome) {
     final AisetFailure? failure = _failure;
     if (failure == null) return const <Widget>[];
     final bool stale = failure.code == AisetErrorCode.revisionConflict;
+    final bool invalid = failure.code == AisetErrorCode.validationError;
     return [
       // The stable code is the pipeline's own value (amendment 26's
       // code-keyed channel), so it needs no chrome resource of its own.
@@ -696,6 +787,43 @@ class _ImportPanelState extends State<ImportPanel> {
           ),
         ),
       ],
+      if (invalid)
+        // Finding T4-04 (§D1 state 2): an invalid source is a refusal,
+        // and the refusal must carry WHAT was invalid — the preview's
+        // validation issues, which the dry run answers in
+        // `_preview.validation` (core data, values-free: rule names,
+        // pointers and the validator's own reason). One line per
+        // issue, the same chrome-free pattern as the `import-refused`
+        // line above. A source that fails to validate is NOT stale,
+        // so the reload pair above does not apply: the user picks
+        // another source (re-reading the document would change
+        // nothing about an invalid incoming copy).
+        ..._validationIssueLines(chrome),
+    ];
+  }
+
+  /// The refused validation's issue rows (finding T4-04): the
+  /// preview's own `AisetValidationResult.issues` — the
+  /// `validation` the core attaches even to a VALIDATION_ERROR
+  /// refusal — one `_ImportLine` per issue. The text is entirely
+  /// core data (`rule`, `path`, `message`), so no new ARB key is
+  /// needed, mirroring the `import-refused` line. An absent preview/validation
+  /// (e.g. the FORBIDDEN-shaped early refusals carry no
+  /// `validation` at all) honestly renders nothing here: the
+  /// `import-refused` code line above is the whole answer
+  /// for those.
+  List<Widget> _validationIssueLines(AppLocalizations chrome) {
+    final issues = _preview?.validation?.issues;
+    if (issues == null || issues.isEmpty) return const <Widget>[];
+    final paint = AisetPaint.of(context);
+    return [
+      for (final issue in issues.indexed)
+        _ImportLine(
+          keyName: 'import-issue-${issue.$1}',
+          text: '${issue.$2.path.isEmpty ? chrome.labelRoot : issue.$2.path} '
+              '${issue.$2.rule}: ${issue.$2.message}',
+          color: paint.error,
+        ),
     ];
   }
 

@@ -1,9 +1,10 @@
 # ARCHITECTURE.md — aiset-flutter
 
-Implementation status: **stage 1 and the stage-2 core are implemented and tested**
-(packages and rows below marked `implemented`). UI, AI, remote
-interop against a live backend and the wider platform matrix are not built;
-for those, this document records the approved target architecture from `SPEC.md`.
+Implementation status: **stage 1, the stage-2 core, the stage-3 editor vertical slice and the
+stage-4 operations surface are implemented and tested** (packages and rows below marked
+`implemented`). The AI layer, remote interop against a live backend and the wider platform
+matrix are not built; for those, this document records the approved target architecture
+from `SPEC.md`.
 Per `AGENTS.md` each section carries a status marker and MUST be rewritten to
 actual state as soon as the corresponding stage in `ROADMAP.md` lands; until then
 `Status: planned` means "not built", never "done".
@@ -35,8 +36,9 @@ aiset-flutter/
                                   merge, pointer, service pipeline, memory store, error codes.
     aiset_flutter/                Widgets, AisetEditorController, typed bindings, theme, ARB
                                   localization, standalone shell.
-    aiset_storage_io/             native_file and app_storage adapters, file lock,
-                                  backup chain, LKG.
+    aiset_storage_io/             the `local`/`native_file` adapter — file lock,
+                                  backup chain, LKG. Its `app_storage` flavor (`S:10`) is
+                                  this same adapter pointed at a private app directory.
     aiset_storage_web/            web_local_storage and web_indexed_db adapters.
     aiset_remote/                 HTTP clients for the aiset_service and document_api profiles.
     aiset_storage_host/           Bridge to a host-provided AisetHostStorage implementation.
@@ -47,29 +49,33 @@ aiset-flutter/
                                 publish_to: none, no lib/). Status: implemented 2026-11-13.
   examples/                       Runnable apps, also the product's living documentation.
     basic_editor/                   Zero-override quick start (S:24a).
-    showcase/                       Declarative scenario registry over a library test harness.
+    showcase/                       Stage-4 operational surface: wires the real
+                                    host seams (Import reader, Export sink) plus the LKG and
+                                    Doctor panels, the live-subscription path, and the honest APP-01
+                                    pair.
     ai_assistant/                   Real model; read, validate, stage only.
     remote_editor/                  Against a real Python aiset backend, both profiles.
     extension_host/                 Fragments, primary, and each customization level.
   fixtures/                       Versioned parity corpus, generated from the baseline.
     python_compat/                  Expected inputs and outputs extracted from Python behavior.
     preservation/                   Source-preservation fixtures (comments, BOM, CRLF, Unicode).
-    descriptors/                    Descriptor grammar and diagnostics fixtures.
   tool/                           Corpus generator and codegen utilities. Status: implemented
                                   (generate_corpus.dart, corpus_cases.dart, python/corpus_driver.py).
   local_tools/                    Operator-side helpers, e.g. the stall-retry wrapper. NOT project
                                   source and NOT versioned: the local_* ignore rule excludes it.
   docs/                           User documentation and technical records. Status: created.
-    overview.md                     Human-readable description of the system (`S:39`). Planned.
-    build-from-source.md            Clone, prerequisites and build steps with examples. Planned.
-    integration.md                  How to embed the library in a host project. Planned.
+    overview.md                     Human-readable description of the system (`S:39`). Implemented.
+    build-from-source.md            Clone, prerequisites and build steps with examples. Implemented.
+    integration.md                  How to embed the library in a host project. Implemented.
     grammars.md                     Accepted regex dialect and bounded-integer policy. Implemented.
     api/                            Generated API reference. Planned.
     compatibility-report.md         Tier 1 and tier 2 coverage and declared divergences. Planned.
 ```
 
-Not present and not yet created: `SPEC.md` (protected; consolidated by the user), `README.md`, `TEST.md`,
-`.gitignore`, and any `.dart` file. `ROADMAP.md` §3 lists them as deliverables.
+`README.md`, `TEST.md`, `.gitignore`, `docs/overview.md`, `docs/build-from-source.md`,
+`docs/integration.md`, the package `LICENSE` files and the whole implemented
+`.dart` tree all now exist. Still not created: `docs/api/` (generated API
+reference) and `docs/compatibility-report.md`; `ROADMAP.md` §3 lists the remaining deliverables.
 
 ## 2. Logical component structure
 
@@ -82,18 +88,18 @@ list. The Python project is a source of required behavior, not of structure (`S:
 
 | Boundary | Responsibility it encapsulates | Public surface | Must not know |
 |---|---|---|---|
-| core / json5 | Lossless JSON5 CST, byte-accurate splices, comment ownership, placeholder nodes. Status: implemented, corpus-verified against the baseline (1100-case generated corpus) | `parse`, `Json5Document.find` / `findParent` / `paths` / `sourceOf`, `applySet`, `applyAdd`, `applyRemove`, `applyMove`, `applyRename` | Flutter, files, HTTP |
-| core / descriptor | Compile envelope 1.0 plus `x_aiset_flutter`, typedefs, fragments, structural rules, diagnostics; resolve the two `description`/`title` forms with the stable `key` and open-standard tag lookup (`S:41`, `S:43`, `S:46`). Status: implemented 2026-11-13 | `compileDescriptor`, `validateDescriptor`, `nodeAt`, `revisionOf`, description resolution | Storage, rendering |
+| core / json5 | Lossless JSON5 CST, byte-accurate splices, comment ownership, placeholder nodes. Status: implemented, corpus-verified against the baseline (1126-case generated corpus) | `parse`, `Json5Document.find` / `findParent` / `paths`, `applySet`, `applyAdd`, `applyRemove`, `applyMove`, `applyRename` | Flutter, files, HTTP |
+| core / descriptor | Compile envelope 1.0 plus `x_aiset_flutter`, typedefs, fragments, structural rules, diagnostics; resolve the two `description`/`title` forms with the stable `key` and open-standard tag lookup (`S:41`, `S:43`, `S:46`). Status: implemented 2026-11-13 | `compileDescriptor`, `validateDescriptor`, `nodeAt`, `descriptorRevision`, description resolution | Storage, rendering |
 | core / resolver | `${VAR}` single-pass resolution, precedence chain, conversion, provenance. Status: implemented 2026-11-13 | `resolveValue`, `buildEffective`, injected `Resolver` sources | Process environment, secret stores |
 | core / validator | Type, constraint, limit, union and dynamic-key checks; the accepted regex dialect and bounded-integer policy of `docs/grammars.md`; structured issues. Status: implemented 2026-11-13 | `validateValue`, `validateDocument`, `Limits` | Presentation |
-| core / service + bootstrap | The one write path: authorize → revisions → candidate → resolve → validate → preserve → probe → recheck → commit → apply → audit (`S:8`), plus `AisetBootstrap` source selection deciding parameters before any storage call, seeding only on confirmed absence, honest LKG and first-run-blocked outcomes (`S:11`, A45). Status: implemented 2026-11-13 | `AisetService`, `AisetDocumentRegistration`, `openSession`, operations, doctor, rollback, subscribe | Transport details, widgets |
+| core / service + bootstrap | The one write path: authorize → revisions → candidate → resolve → validate → preserve → probe → recheck → commit → apply → audit (`S:8`), plus `AisetBootstrap` source selection deciding parameters before any storage call, seeding only on confirmed absence, honest LKG and first-run-blocked outcomes (`S:11`, A45). Status: implemented 2026-11-13 | `AisetService`, `AisetDocumentRegistration`, `runAisetBootstrap` / `AisetBootstrapSession` (the `S:14` session contract, refined names), operations, doctor, subscribe. The `S:14` `rollback` operation is the adapter-level `restoreBackup` on the io package's `AisetBackupChain`; no service-level rollback command exists (the deferred `4e-core-rollback` slice) | Transport details, widgets |
 | core / storage port | Abstract adapter contract plus capability flags (`S:10`, `S:11`). Status: implemented — four members: capabilities, read, compareAndSwap, createIfAbsent (ratified decision A) | `AisetStorage`, `AisetStorageCapabilities`, `AisetCommitStatus` incl. `alreadyExists` | Concrete backends |
-| `aiset_storage_io` | Native-file adapter: sidecar lock, atomic replace, backup `.back` chain (depth 5), LKG, conflicted copies, create-if-absent, and a pure-Dart FFI durability seam (ordered `syncFile`→rename→`syncDirectory`, honestly reported modes; TODO T-50/T-51 open). Status: implemented 2026-11-13 | `native_file`, `app_storage` adapters | Descriptor semantics |
+| `aiset_storage_io` | Native-file adapter: sidecar lock, atomic replace, backup `.back` chain (depth 5), LKG, conflicted copies, create-if-absent, and a pure-Dart FFI durability seam (ordered `syncFile`→rename→`syncDirectory`, honestly reported modes; TODO T-50/T-51 open). Status: implemented 2026-11-13 | the `local`/`native_file` adapter; `app_storage` (`S:10`) is this same adapter pointed at a private app directory, not a separate class — see `docs/integration.md` | Descriptor semantics |
 | `aiset_storage_web` | `web_local_storage` (honest: no conditional write, no cross-context claim; explicit single-writer opt-in gate) and `web_indexed_db` (single-transaction CAS; both claims true), quota/availability outcome classes, envelope codec. Status: implemented 2026-11-13 (fakes on VM; `dart compile js` proof for the real bindings) | same port | Cross-tab promises it cannot keep |
 | `aiset_remote` | HTTP clients for `aiset_service` and `document_api` profiles over an injectable transport: full 18-code envelope codec, timeout→uncertain on writes, A45 create-if-absent surfaced honestly as `UNSUPPORTED_CAPABILITY`. Status: implemented 2026-11-13 (fake transports; live-server parity is stage 7) | same port plus profile config | Server-side file paths |
-| `aiset_storage_host` | Bridge over a host-provided `AisetHostStorage` object: sealed read/commit/create outcome types keep absent/invalid/unavailable distinct; host capabilities forwarded verbatim (never upgraded); opaque revisions. Status: implemented 2026-11-13 | Host storage internals |
-| flutter / controller | Editor semantics: snapshots, staged operations, dirty state, validation, conflicts, permissions, search, reveal, commands. Proposal merge and the subform session are stage 5 / `aiset_ai` surface. Status: implemented 2026-11-15 (stage 3 slices 3a–3d) | `AisetEditorController` | Rendering; the not-yet-built `AisetSubformSession` is PLANNED |
-| flutter / presentation | Default UI, adaptive layout, theme tokens resolved through `Theme.of(context)` with `AisetTheme` as the fallback for aiset-only semantics; ARB resources for chrome strings; a hint on every interactive control via tooltip plus semantics (`S:40`). Slots, decorators, typed bindings and the assistant panel are PLANNED (stage 5). Status: implemented 2026-11-19 (stage 3 vertical slice, coordinator+uitester verified) | `AisetEditor`, `AisetSettingsPage`, `AisetSettingsApp` | Private core shortcuts (`S:16`); the AI layer as a hard dependency (`S:31`); descriptor content in library ARB (`S:41`); the not-yet-built `AisetBoundField`/`AisetGeneratedSubform`/`AisetSubformSession` are planned, do NOT treat as current entry points |
+| `aiset_storage_host` | Bridge over a host-provided `AisetHostStorage` object: sealed read/commit/create outcome types keep absent/invalid/unavailable distinct; host capabilities forwarded verbatim (never upgraded); opaque revisions. Status: implemented 2026-11-13 | `AisetHostBridgeStorage` over the host's `AisetHostStorage` | Host storage internals |
+| flutter / controller | Editor semantics: snapshots, staged operations, dirty state, validation, conflicts, permissions, search, reveal, commands. The stage-4f live subscription: `_activate()`→`_subscribe()` registers one root-path (`const <String>['']`) listener; on a delivered external event `_onExternalChange` defers via `Future.microtask` to `_adoptExternalChange`, which re-`reload()`s and notifies so an open editor shows another window's commit without a Reload tap (counter `externalRefreshCount`; self-echo filtered by the synchronous dirty check plus the revision guard; best-effort — a failed refresh leaves the last snapshot, per amendment 9; secret changes are filtered out by the service before delivery per SEC-01). Proposal merge and the subform session are stage 5 / `aiset_ai` surface. Status: implemented 2026-11-15 (stage 3 slices 3a–3d); live subscription 4f 2026-11-28 | `AisetEditorController`, `externalRefreshCount`, `reload()` | Rendering; the not-yet-built `AisetSubformSession` is PLANNED |
+| flutter / presentation | Default UI, adaptive layout, theme tokens resolved through `Theme.of(context)` with `AisetTheme` as the fallback for aiset-only semantics; ARB resources for chrome strings; every interactive control publishes its localized hint to the semantics tree — the overlay `Tooltip` presentation on hover/long-press is tracked for the later hint-coverage slice (`TODO(l10n-hints)` in `editor_toolbar.dart` / `editor_rows.dart`) (`S:40`). The stage-4 editor surface now mounts FOUR operation panels — Export (`ExportPanel`), Import (`ImportPanel`), LKG (`LkgPanel`) and Doctor (`aiset_editor.dart`) — all sharing the §D0 inline panel rules; Export and Import are gated on the host **seams** being wired (`AisetExportSink` / `AisetImportSourceReader`, exported from `aiset_flutter.dart`) and otherwise render disabled with the honest §D0 hint. Slots, decorators, typed bindings and the assistant panel are PLANNED (stage 5). Status: implemented 2026-11-19 (stage 3 vertical slice, coordinator+uitester verified); stage-4 panels 2026-11-19..28 | `AisetEditor`, `AisetSettingsPage`, `AisetSettingsApp` | Built-in file/network IO (the export/import are host seams, not library IO); private core shortcuts (`S:16`); the AI layer as a hard dependency (`S:31`); descriptor content in library ARB (`S:41`); the not-yet-built `AisetBoundField`/`AisetGeneratedSubform`/`AisetSubformSession` are planned, do NOT treat as current entry points |
 | `aiset_ai` | Bounded session, tool loop, proposals, approval binding, secret redaction; **the connection API that wires the assistant into the ready UI** (`S:31`) | `AisetAiProvider`, `AisetAiAssistant`, `AisetProposal`, `AisetAiPanel`, assistant connection entry point | Direct storage writes, which are forbidden (`S:21`) |
 | `aiset_mcp` | **Deferred** (`S:33`): MCP facade over the existing service, permissions, revisions and codes, to be built only after Python ships one | optional entry point | A second validation path; building it ahead of the baseline |
 
@@ -143,7 +149,8 @@ Nothing is registered by data arriving from a server (`S:18`).
 
 **User-facing text.** Two independent channels, deliberately not merged (`S:40`, `S:41`):
 library chrome — labels, buttons, hints, errors, confirmations — comes from the package's ARB
-resources in English, Chinese (Simplified), Cantonese and Russian; element descriptions come from the
+resources; today only the English resource (`app_en.arb`) ships, with the Chinese (Simplified),
+Cantonese and Russian resources planned post-V1.0.0; element descriptions come from the
 descriptor, either as a string used as a translation key or as a language-tagged object,
 optionally translated by a host-supplied translator. Locale selection is host parameter, then platform,
 then English, with a reported fallback rather than a silent one.
@@ -156,8 +163,9 @@ then English, with a reported fallback rather than a silent one.
 | Edit | User gesture or AI proposal | binding command → staged operation in the draft | none until Apply | Editor, validation |
 | Apply | Draft plus expected revision pair | the full pipeline of `S:8` | one write through the selected adapter | Storage, audit, subscribers, host application handler |
 | Remote read and write | Backend API | envelope mapping; for `document_api` the candidate is built and validated locally | backend storage | Same session contract as local |
-| Export | Current saved version or validated candidate | secret policy applied; no reformatting | user-chosen file or browser download | User |
-| Import | User-selected JSON5 file | size and encoding → parse → version → validate → diff review → confirm | revision-checked commit via the current adapter | Same as Apply |
+| Export | Current saved version | secret policy applied; no reformatting | delivered to the host `AisetExportSink` (a file or browser download) | User |
+| Import | A host `AisetImportSourceReader` JSON5 copy | size and encoding → parse → version → validate → dry-run diff review → confirm | revision-checked commit via the current adapter | Same as Apply |
+| Live adoption (4f) | An external `ChangeEvent` (service-filtered for secrets, SEC-01) | `microtask` → controller `reload()`; self-echo dropped by the dirty check and revision guard | none — read-only reread | Every open editor bound to the same document, no Reload tap |
 | Doctor | Current document plus descriptor | report; explicitly enabled repair classes produce operations | only if the repaired candidate is valid | User, host |
 | AI loop | Provider stream | tool calls limited to read, validate, stage | none — staging only | Proposal review UI, then Apply |
 
@@ -178,23 +186,37 @@ then English, with a reported fallback rather than a silent one.
 
 ```text
 AisetService
-  register(AisetDocumentRegistration) -> registration
-  openSession(documentId, principal)  -> AisetSession
+  register(AisetDocumentRegistration) -> void
   listDocuments / load / reread / loadLkg / get / getTree
-  validateValue / validateDocument / validateOperations / applyOperations
-  doctor / rollback / subscribe / descriptor diagnostics
-AisetSession            immutable per-load view plus the revision pair
+  validateValue / validateDocumentSource / validateOperations / applyOperations
+  doctor / subscribe / descriptorSourceOf / exportDocument / importDocument /
+  confirmApplied
+runAisetBootstrap(AisetBootstrap) -> AisetBootstrapResult (.session -> AisetBootstrapSession)
+AisetBootstrapSession   the service + registration + principal + initial snapshot,
+                        plus reread(); the per-load view the controller starts on
 AisetEditorController   stageOperations / getPendingOperations / validatePending / applyPending /
                         revert / reload / expandAll / collapseAll /
                         showAbsent / valuesAsText / search / revealPath
-AisetSubformSession     target / field / validate / buildPatch / accept / cancel / dispose
-Assistant connection    one library call or bootstrap parameter per controller or session attaches a
-                        provider and assistant, and the ready UI then surfaces it (S:31). Per-instance,
-                        never a process-wide singleton.
+AisetSubformSession     PLANNED (stage 5), not built: target / field / validate / buildPatch /
+                        accept / cancel / dispose
+Assistant connection    PLANNED (stage 6, `S:31`): one library call or bootstrap parameter per
+                        controller or session attaches a provider and assistant, and the ready UI
+                        then surfaces it. Per-instance, never a process-wide singleton.
 ```
 
-Ownership: the service owns adapters and registries; a session owns a snapshot; the controller owns the draft; a
-subform session owns an isolated child draft. Disposal rules and the host-versus-internal controller ownership
+`SPEC.md` `S:14` names the high-level contract `openSession(documentId, principal)` /
+`session.load()` / `AisetEditorController(session)` and lists a `rollback` operation; it also
+states the names "may be refined at API review; semantics are mandatory." The refined names
+actually shipped are `runAisetBootstrap` + `AisetBootstrapSession` (the session carries the
+service, registration, principal and initial snapshot), with the service's read path
+`load` / `reread`. The `rollback` of `S:14` is the destructive backup-slot restore
+that `aiset_storage_io` exposes as `restoreBackup` on the adapter's
+`AisetBackupChain`; there is NO service-level `rollback` command, and routing one through the
+write gate is the deferred `4e-core-rollback` slice (a third `_commit` site, needs explicit approval).
+
+Ownership: the service owns adapters and registries; a bootstrap session owns the
+registration and principal pairing; the controller owns the draft; a
+subform session (planned) would own an isolated child draft. Disposal rules and the host-versus-internal controller ownership
 split are normative in `S:14` and `S:18`.
 
 ## 5. Platform and toolchain constraints (verified 2026-11-10)
@@ -208,7 +230,7 @@ the tooling named below (`SPEC_.md` 37).
 |---|---|---|
 | Flutter 3.47.9 stable, Dart 3.13.7 | available | SDK floor for all packages |
 | `flutter test` on the VM | available | Primary gate for core and widget tests |
-| Android SDK 36, build-tools 36.0.0, an adb-managed AVD, adb, JDK 21 | available | Mobile target; `app_storage` and `native_file` verified on device |
+| Android SDK 36, build-tools 36.0.0, an adb-managed AVD, adb, JDK 21 | available | Mobile target; the `native_file` adapter is verified on device, including its `app_storage` flavor (`S:10`) under the app's own files directory |
 | pub.dev and pub storage | reachable | Third-party packages may be fetched |
 | Chrome, `--platform chrome` | absent | Web checks are compile-level here; browser runtime goes through the Playwright container only |
 | Linux desktop toolchain (clang, cmake, ninja, pkg-config) | absent, no sudo | Linux desktop build and run cannot be verified; `native_file` is verified on the Dart VM and Android instead |

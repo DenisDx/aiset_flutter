@@ -361,6 +361,19 @@ class _AisetEditorState extends State<AisetEditor> {
   /// UI-2a's refusal of the DIAGNOSIS itself.
   String? _doctorOutcomeErr;
 
+  /// Finding T4-02 (§D3): the core's verbatim REVISION_CONFLICT
+  /// reason — `service.dart`'s refused-commit message,
+  /// copied EXACTLY so that a future change to the core's wording
+  /// surfaces as a visible reference rather than a silently dead
+  /// comparison.
+  ///
+  /// Why a message string is load-bearing here at all: for a
+  /// DELEGATED WRITE the conflict is part of the batch's reported
+  /// skip rows, not a thrown [AisetFailure], so the `on AisetFailure`
+  /// catch of [_doctorApply] never runs for it (see that method).
+  static const String kDoctorConflictSkipReason =
+      'The document changed while the candidate was prepared; re-read before saving';
+
   /// The query buffer of the search field (slice 3d). Owned by the
   /// STATE — not the panel widget — so a controller
   /// notification (stage/validate) rebuilds the tree without
@@ -559,6 +572,16 @@ class _AisetEditorState extends State<AisetEditor> {
           unawaited(_fetchDoctor(generation));
         }
       }
+      // Finding T4-01 (CRITICAL) §D0's rule for the three panels that
+      // hold a NON-refetchable buffer. Unlike the two views above, Export,
+      // Import and LKG cannot re-fetch here: an Export copy is a
+      // one-shot product of the revision it was made at, and an Import
+      // source and an LKG recovered copy are host-provided hand-offs. §D0
+      // gives such a buffer exactly one honest treatment — close
+      // the panel, which drops it. The close runs from
+      // [_trackExternalRefresh], which is where the controller's own
+      // "another window moved this document" fact lands; see that
+      // method for why the decision cannot be made here.
     }
     setState(() {});
   }
@@ -588,11 +611,54 @@ class _AisetEditorState extends State<AisetEditor> {
   /// chrome names (the manual Reload command renders
   /// the same word for the same operation). No new ARB key is
   /// invented here, and nothing the user did not see is claimed.
+  ///
+  /// Finding T4-01 (CRITICAL, `proposal_stage4_service_operations.md`
+  /// §D0): the same counter is the one honest trigger for
+  /// closing the panels whose buffer a live move
+  /// makes stale. Slice 4f made the revision move SPONTANEOUSLY under an
+  /// open panel, so a preview, an Export copy or a handed recovered copy
+  /// made at the OLD revision can now sit on screen over a document
+  /// it no longer describes — and an armed Import commit would present a
+  /// stale base. §D0: a revision change while a panel is open bumps the
+  /// epoch, drops the buffers and REFETCHES behind the guard, OR closes the
+  /// panel when the buffer cannot be refetched. The Source and Doctor
+  /// views take the re-fetch branch in [_onControllerChanged] (their
+  /// body is re-derivable from the service). Export, Import and
+  /// LKG hold a NON-refetchable buffer: an Export
+  /// copy is a one-shot product of the revision it was made at, and an
+  /// Import source and an LKG recovered copy are host-provided
+  /// hand-offs. The honest treatment of such a buffer is to
+  /// close the panel, which drops it (each panel's own
+  /// `State.dispose()` clears its state and bumps its generation guard, so
+  /// an in-flight dry run or fetch is abandoned too). This mirrors
+  /// [_reload] and the controller-swap treatment exactly.
+  ///
+  /// WHY HERE AND NOT IN THE [_onControllerChanged] REVISION BRANCH:
+  /// that branch fires for EVERY revision move, including the ones the
+  /// user asked for — a stored Import commit, a Doctor Apply, the
+  /// stale rung's Reload & review, the Reload button. Closing there would
+  /// throw away the very panel the command in flight is
+  /// answering, destroying the §D1 state 4 outcome and
+  /// §D3's REVISION_CONFLICT rung (both pinned by UI4a-04 and the
+  /// UI-2b suite). Those self-initiated moves are exactly what the
+  /// controller does NOT count here: [externalRefreshCount]
+  /// bumps only on the other-window path. A dirty editor's
+  /// deferred refresh likewise leaves the counter alone, so
+  /// its panels stay open.
   void _trackExternalRefresh(AisetEditorController controller) {
     final count = controller.externalRefreshCount;
     if (count == _externalRefreshSeen) return;
     _externalRefreshSeen = count;
     _setStatus(chromeOf(context).actionReload, isError: false);
+    // Finding T4-01 (revised): the panel's OWN listener in
+    // `import_panel.dart` now re-previews (or the Export/LKG
+    // panel re-derives) on any base move while reviewing,
+    // and IGNORES the echo of its own commit by phase. Forcing a
+    // close here was the wrong tool: it dismissed the
+    // panel mid-`import-done` on the self-echo (breaking showcase
+    // 4g-03), and Import/Export/LKG are all re-derivable behind a
+    // guard, exactly like Source/Doctor. So the honest §D0 branch is
+    // REFETCH, and that lives with each panel.
   }
 
   Future<void> _loadInitial() async {
@@ -1471,10 +1537,31 @@ class _AisetEditorState extends State<AisetEditor> {
     // false`, whose skip rows name why nothing was written.
     // Nothing changed on disk, so the report is refreshed IN PLACE
     // and no reload is fired (§D3).
+    //
+    // Finding T4-02 (HIGH, §D3): one refused-batch shape is NOT an
+    // ordinary skip, and the `on AisetFailure` catch above can never see
+    // it. The diagnosis carries the revision it READ
+    // (`service.doctor` takes `_states[documentId]`, so a store that
+    // moved under this service's cache still answers the
+    // `expected` pair), and the conflict then surfaces INSIDE the
+    // doctor's own one delegated `applyOperations` — which
+    // reports a refusal as a VALUE. The skipped rows carry the core's
+    // REVISION_CONFLICT reason, and the panel would render
+    // them as just more skips: the §D3
+    // REVISION_CONFLICT→reload-and-re-diagnose rung sat
+    // UNREACHABLE, because the affordance is keyed on
+    // `_doctorOutcomeErr` and this path left it null. So name the
+    // conflict instead: the rows below say what was refused and
+    // the outcome line plus "Reload & re-diagnose"
+    // say how to recover. Nothing was written (DOC-01),
+    // so the report is still refreshed in place and no reload is fired here.
+    final conflict = result.skipped.any(
+            (skip) => skip.reason == kDoctorConflictSkipReason);
     setState(() {
       _doctorReport = result;
       _doctorOutcomeOk = null;
-      _doctorOutcomeErr = null;
+      _doctorOutcomeErr =
+          conflict ? AisetErrorCode.revisionConflict : null;
       _doctorApplying = false;
     });
   }
