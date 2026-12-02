@@ -65,9 +65,21 @@ void main() {
       tester.widget<Semantics>(key(keyName)).properties.selected;
 
   /// The merged-candidate buffer the panel shows read-only
-  /// (the `import-candidate-body` `EditableText`).
+  /// (the `import-candidate-body` `EditableText`). The review opens
+  /// with it COLLAPSED (`proposal_1.md` row 3), so a test that reads it
+  /// must reveal it first (see [showDetails]).
   String candidateText(WidgetTester tester) =>
       tester.widget<EditableText>(key('import-candidate-body')).controller.text;
+
+  /// Reveals the raw-JSON candidate through the labeled **Show
+  /// details** control (row 3) and settles, so a later [candidateText] read
+  /// works. Pure view action: it re-runs nothing and
+  /// leaves the settled preview in place.
+  Future<void> showDetails(WidgetTester tester) async {
+    await tester.ensureVisible(key('import-show-details-toggle'));
+    await tester.tap(key('import-show-details-toggle'), warnIfMissed: false);
+    await settle(tester);
+  }
 
   /// The stored document of the fixtures: [kSixLeafDocument] plus a value
   /// for the declared-but-absent `extra`, so an incoming copy with a
@@ -238,16 +250,29 @@ void main() {
           AisetEditorStrings.importFlagsTitle);
       expect(textUnder(tester, 'import-diff-title'),
           AisetEditorStrings.importDiffTitle);
-      expect(textUnder(tester, 'import-candidate-title'),
-          AisetEditorStrings.importCandidateTitle);
+      // `proposal_1.md` row 3: the raw JSON candidate is COLLAPSED
+      // by default, so neither its head nor its body is on the review's
+      // first screen.
+      expect(key('import-candidate-title'), findsNothing,
+          reason: 'row 3: the raw-candidate section is behind Show details');
+      expect(key('import-candidate-body'), findsNothing,
+          reason: 'and the raw merged text itself is not painted yet');
       expect(key('import-candidate-hidden'), findsNothing,
-          reason: 'a permitted actor reads the candidate back');
+          reason: 'the withheld-text line is part of the same collapsed section');
 
       // The empty diff of a source that decides nothing.
       expect(textOf(tester, 'import-diff-empty'),
           AisetEditorStrings.importDiffEmpty,
           reason: 'the empty diff renders the line, not rows (§D1)');
       expect(key('import-diff-row-0'), findsNothing);
+
+      // Revealing the details puts the candidate section back on screen — the
+      // SAME two assertions this test made when the body was always expanded.
+      await showDetails(tester);
+      expect(textUnder(tester, 'import-candidate-title'),
+          AisetEditorStrings.importCandidateTitle);
+      expect(key('import-candidate-hidden'), findsNothing,
+          reason: 'a permitted actor reads the candidate back');
 
       // The default flag display (§49.5's defaults): base / replace /
       // loaded / off, read through the chips' `selected` semantics.
@@ -304,6 +329,9 @@ void main() {
         'the §49.4 confirmation naming the new pair (§D1)', (tester) async {
       final h = await harness(docWith('old'));
       await openImport(tester, h, text: docWith('new'));
+      // The candidate reads in this test all happen with the raw
+      // JSON REVEALED (row 3 collapses it by default).
+      await showDetails(tester);
 
       // Default preference = base: the STORED value wins the collision —
       // the candidate carries "old", and because base reproduces the
@@ -398,7 +426,8 @@ void main() {
 
       // The preview itself is valid — the dry-run gate is `validate`,
       // which this principal holds — so the review body renders with
-      // the candidate. Only the ENABLEMENT differs (§D0).
+      // the candidate (revealed: row 3 collapses it by default).
+      await showDetails(tester);
       expect(candidateText(tester), contains('"old"'),
           reason: 'the base preview settled valid for this actor');
       expect(semanticsEnabled(tester, 'import-commit-button'), isFalse,

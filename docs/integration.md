@@ -5,7 +5,7 @@ the two examples: [`examples/basic_editor/`](../examples/basic_editor/) is the
 quick start with zero UI code of its own, and
 [`examples/showcase/`](../examples/showcase/) is the full operational surface with
 real host seams. How the system behaves is
-[`overview.md`](overview.md); the normative text is `SPEC.md` and `SPEC_.md`.
+[`overview.md`](overview.md); the normative text is `SPEC.md`.
 
 ## Contents
 
@@ -93,6 +93,33 @@ instance per document per process**. `SPEC.md` amendment 10 also lists an
 adapter above is the one shipped implementation — point it at a
 path inside that private directory, which is exactly what the examples do through
 their own platform glue.
+
+**If your audit sink throws.** The `audit:` sink of `AisetBootstrap` (§3) and
+`AisetService` (§10) is host code, and a host sink that throws must not turn a durable
+write into an exception. The service contains the throw at the single audit-delivery
+boundary — the commit result, the application state and the subscription delivery are
+unaffected — and reports the failure to the optional `onAuditSinkFailure` named
+parameter, available on both `AisetService` and `AisetBootstrap`:
+
+```dart
+import 'package:aiset_core/aiset_core.dart';   // AuditSinkFailureListener
+
+final result = await AisetBootstrap(
+  …
+  audit: myAuditSink,
+  onAuditSinkFailure: (event, error) => myLog.shout('aiset audit sink failed on $event'),
+).run();
+```
+
+The typedef is `void Function(String event, Object error)`. You receive the audit **event
+name** and the exception object; the event payload is never routed to this hook, and the
+diagnostic is never delivered back to the sink that threw. The library hands you the
+exception **raw** — it does not stringify or truncate it — so keeping your own diagnostic
+free of configuration values is your obligation, not something the library can do for
+you. A listener that itself throws is swallowed; it cannot break the write result. With
+no listener installed, a failing sink stays swallowed silently exactly as before. Note that
+the bootstrap's parameter configures the service the bootstrap **constructs**;
+if you pass an existing `service:`, install the listener on that service instead.
 
 ### `local` — the browser
 
@@ -215,6 +242,20 @@ Notes that matter for an integration:
 - Backups, history and last-known-good exist on a remote document **only if the API
   declares** them. A local cache never lends an LKG promise to a backend that
   has none.
+- **The response byte budget.** Every request carries an optional
+  `RemoteRequest.maxResponseBytes`, and the shipped native transport enforces it **while it
+  reads the stream**, so a chunked answer with no declared length cannot allocate
+  itself into memory first. The two profiles set it from their own `Limits`:
+  `maxFileSize` for the raw document route, `maxBodySize` for the envelope routes. The
+  transport itself stays policy-free — the budget is the caller's.
+  A breach stops the read and answers the value-free failed round trip
+  `RemoteResponse.failed(kRemoteResponseTooLarge)`: `transportCompleted` false, **no**
+  fabricated status, **no** response content. The profiles then map it the way they map
+  any unverified outcome — **UNCERTAIN** on a write (the state is re-read; the write
+  is never automatically repeated) and `STORAGE_ERROR` on a read (never "absent").
+  `AisetFakeTransport` and any host transport that ignores `maxResponseBytes` are
+  documented as **not** enforcing it: if your transport cannot bound the buffer, you
+  must not promise bounded memory.
 
 Live interop against a running Python backend is a **later stage** in this project's own
 plan: the client contract, the envelope codec and the 18 stable codes are implemented and
@@ -389,6 +430,37 @@ implementation — currently the single open content slot. Typed bindings, custo
 editors, subform sessions and the assistant panel are later stages; do
 not treat names for them in `ARCHITECTURE.md` as current entry points.
 
+**What the generated form looks like** (so you know what your theme has to
+supply, and what you may address from a test):
+
+- The tree is **centered in a width-capped column** (840 px), so on a wide desktop the
+  controls do not strand at the left edge while the dividers stretch across the viewport.
+- Every **top-level container** renders a visible **section heading** — the
+  descriptor's own resolved title for that node, published as
+  `Semantics(header: true)`. The root is not a section and gets no heading, and a
+  heading never appears twice for one container.
+- At wider widths a row is **two columns**: a fixed 260-px name column and an
+  expanded value/metadata group, so sibling values line up on one edge. Below that
+  threshold the row falls back to the content-aware wrap flow rather than a blanket stack.
+- A **technical-details disclosure** at the top of the tree (collapsed by default) reveals
+  the raw key token and the type chip. Security, read-only, required, const, pending and
+  invalid badges **always** render, collapsed or not. Opening or closing it resets
+  neither the draft nor the focus.
+- A **closed-set** `bool` or `enum` node is a labeled chip switch or
+  selector, and the raw text input is not offered for it; a template,
+  union or any other open-ended node keeps the raw JSON5 field. Choosing a chip and
+  pressing **Stage** only ever stages an operation — nothing is saved until Apply.
+- **Every tap affordance is keyboard-operable**: the row chips, the flat buttons and the
+  toolbar commands are focusable controls activated by ENTER or SPACE, each drawing a
+  focus ring in the **host theme's accent**. A disabled command is not a tab stop. No new palette
+  color and no icon-only control is introduced anywhere in this layout.
+- The toolbar gives **`Apply changes (N)`** the one primary treatment (accent outline, bold
+  label; `N` is the staged count appended to the localized label), **`Discard`** the
+  secondary treatment, and `Validate` / `Document tools` / `More` a neutral one. The
+  new **`Document tools`** overflow holds the `Source` and `Reload` commands under their
+  existing `toolbar-source` / `toolbar-reload` keys, so a host or a test that addresses them
+  still can; the revert button keeps its `toolbar-revert` key.
+
 **Panel rules you inherit** (worth knowing when you build your own chrome around
 the editor):
 
@@ -513,18 +585,68 @@ path. Every merge knob is the core's:
 | secret preservation | `bool preserveLocalSecrets` | `false`, `true` |
 
 Defaults reproduce whole-value replacement and no secret awareness, and the wire
-names are the same on the HTTP surface (`SPEC_.md` amendment 49). The
+names are the same on the HTTP surface (`SPEC.md` amendment 49). The
 identity rule `both` and `object` use is in [`grammars.md`](grammars.md).
 
-The panel passes **no** expected revision pair on purpose: `importDocument` re-reads
-the state under the write gate itself, so a `REVISION_CONFLICT` is a value the panel
-paints as a "your review is stale" rung with a reload-and-re-review affordance — and the
-source text your reader picked is kept, so the user does not pick the file again. There is no
-automatic re-commit anywhere in the import path.
+**The two import modes.** `importDocument` takes a named `mode:` (`ImportMode`,
+exported from `package:aiset_core/aiset_core.dart`):
 
-Whole-document **replacement** import is a different, already-warned operation
-(`SPEC.md` amendment 12) and is deliberately **not** part of this panel — there is no
-replace/merge mode switch.
+- `ImportMode.merge` — the default, and the only mode the shipped panel offers. The
+  incoming document is combined with the stored one by the four knobs above; a key the
+  incoming file omits is **retained**. Existing headless merge callers need no change:
+  the parameter is additive and defaults to `merge`.
+- `ImportMode.replaceDocument` — whole-document replacement per `SPEC.md` §12: the
+  validated incoming JSON5 source is stored **verbatim**, comments, placeholders
+  and CRLF included, and a key the incoming file omits is **removed**. The merge knobs are not
+  consulted (§12 keeps the array modes and the secret pass on merged imports only),
+  and passing `preserveLocalSecrets: true` with this mode is refused `BAD_REQUEST` rather
+  than silently ignored, because preservation cannot hold a secret a replacement drops.
+  The replacement runs the same permission checks, the same §12 boundary
+  checks (`secret`, `read_only`, `const`), the same host pre-commit probe and the
+  same revision-checked commit as any other confirmed write.
+
+`arrayMode: ArrayMergeMode.replace` is **not** document replacement — it is the
+Layer-1 rule for one colliding array inside a merge.
+
+**The review token.** A dry run answers an `AisetImportResult` whose `review` field is an
+`AisetImportReview`: the source/descriptor revision pair the **preview** read, the digest of
+the incoming bytes it parsed, the digest of the candidate bytes it produced, and the option
+set it merged under. Pass that token back on the confirmed call:
+
+```dart
+final preview = await service.importDocument(id, incomingText,
+    principal: p, arrayMode: ArrayMergeMode.object, dryRun: true);
+final review = preview.review;                       // null when nothing was reviewable
+// … the user reads the diff and confirms …
+final result = await service.importDocument(id, incomingText,
+    principal: p, arrayMode: ArrayMergeMode.object, review: review);
+```
+
+The commit then drives the conditional write from the **reviewed** pair, so a document
+that moved between the preview and the confirmation answers `REVISION_CONFLICT` and writes
+nothing instead of storing a candidate nobody reviewed. The token carries revisions, digests
+and option names only — never a configured value — so it is safe to hold
+in a client buffer or send on the wire. A commit with no `review:` keeps its previous
+one-shot behavior (it binds to the state read under the write gate), which is why existing
+callers do not have to change.
+
+What the shipped panel does with all of this: it previews, captures the settled
+preview's token, and passes it on the commit — so the panel's stale-review rung is enforced by
+the core, not only by the widget. The source text your reader picked is kept, so a user whose
+review went stale does not pick the file again; the panel offers a reload-and-re-review, and
+there is no automatic re-commit anywhere in the import path.
+
+The panel's review order leads with what a reviewer needs first: the source, the explicit
+"Merge into the saved document" action line, what will change, what happens to local secrets,
+the merge options next to their labels, then the raw candidate **collapsed** behind a
+**Show details** toggle, the active array/secret policy recap, and the commit command.
+Opening the details never resets the draft or steals the focus.
+
+Whole-document **replacement** is deliberately **not** selectable in the shipped
+panel: which of the two modes is the default, and whether the UI offers the choice, is a
+§12-level product decision that is still open (see `proposal_1.md`), not something a
+host should infer from library code. Hosts that build their own UI can call
+`importDocument` with `mode: ImportMode.replaceDocument` today.
 
 ### Your own UI instead of the panel
 
@@ -549,7 +671,7 @@ final preview = await controller.service.importDocument(
   dryRun: true,
 );
 // preview.diff.added / preview.diff.changed / preview.diff.removed (pointer lists),
-// preview.validation.issues, preview.candidateText,
+// preview.validation.issues, preview.candidateText, preview.review,
 // preview.stored, preview.write, preview.failure
 ```
 

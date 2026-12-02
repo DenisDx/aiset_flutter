@@ -5,7 +5,7 @@ How aiset-flutter is built and how it behaves, written for a person who is going
 requirements) and `ARCHITECTURE.md` (the internal structure); where they are exact,
 this document only points at them.
 
-- The binding requirements: `SPEC.md` and the approved-amendment overlay `SPEC_.md`.
+- The binding requirements: `SPEC.md` (the approved amendments are consolidated in it).
 - The internal map: `ARCHITECTURE.md`.
 - Embedding it in your app: [`integration.md`](integration.md).
 - Building this repository from a clone: [`build-from-source.md`](build-from-source.md).
@@ -89,8 +89,9 @@ user's real configuration file:
   not merged, not forced, not silently overwritten — and the draft is kept so the user can
   re-read and rebase.
 
-An **absent** value is not a write, either: an import or a merge that simply
-does not mention a key leaves that key standing.
+An **absent** value is not a write, either: a merged import or a merge that simply
+does not mention a key leaves that key standing. Whole-document **replacement** is the
+different action that does drop the keys the incoming file omits.
 
 ## Live updates, and unsaved work
 
@@ -147,10 +148,13 @@ disabled with a hint naming what is missing — never enabled and dead, never si
   dialog, a share sheet, a browser download). The library never opens a file or a
   download itself.
 - **Import** reads a source through a host-provided **reader**, then runs a real dry
-  run and shows a review before anything is written: the merge settings in effect, the
-  affected pointers, and the merged candidate. Committing goes through the same
-  revision-checked write path as an Apply. A cancelled picker is a cancel — nothing changes
-  and no error is reported.
+  run and shows a review before anything is written: what the incoming file is, what will
+  change, what happens to local secrets, and the merged candidate. The confirmation is bound
+  to **that reviewed candidate**, not to whatever the document happens to be when
+  the button is finally pressed: if the stored document moved since the preview, the
+  write is refused with `REVISION_CONFLICT` and nothing is overwritten. Committing goes
+  through the same revision-checked write path as an Apply. A cancelled picker is a cancel —
+  nothing changes and no error is reported.
 - **Doctor** reports what is wrong with the document and groups the fixable problems into
   three repair classes, each with the reasons any item was skipped. It applies only the
   classes the user selects, and only if the repaired candidate validates.

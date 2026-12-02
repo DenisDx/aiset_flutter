@@ -3,24 +3,42 @@
 // breakpoints)"): the automated half of the claim the manual Playwright
 // width sweep only covered by eye.
 //
-// The editor has NO width constant and no `LayoutBuilder`; it is FLUID.
-// Each line is a `Wrap` and the tree is a stretched `Column` inside a
-// vertical `SingleChildScrollView`, so what the two breakpoints prove is
-// that the SAME controller, descriptor and snapshot re-flow to the
-// surface instead of clipping:
+// THE SHIPPED SHAPE (`proposal_1.md` VISUAL row 2, all three sub-clauses):
 //
-//  * WIDE (1600 px, the desktop web window): title, key, value and trailing
-//    metadata share ONE horizontal line, and the four toolbar commands share
-//    one run.
-//  * NARROW (360 px, mobile-ish): the same row keeps the title/key
-//    line and wraps its trailing metadata; the toolbar drops its last
-//    command to a second run. The row block pays for it in HEIGHT.
+//  * The form is CENTERED and capped: the tree is
+//    `min(surface, 840)` wide (`_kAisetFormMaxWidth`), so
+//    dividers stop stretching across a desktop viewport.
+//  * A row's content is RESPONSIVE, and this file is where
+//    both halves of that are pinned. The row reads its own
+//    available width out of a `LayoutBuilder`:
+//      - WIDE (at least two name columns plus their gaps fit): a
+//        TWO-COLUMN row — the fixed-width name column
+//        (`kAisetNameColumnWidth`, title plus, while the technical
+//        details are open, the stored key underneath it) and the
+//        value group (value + indicator chips) in
+//        the remaining space. Every sibling therefore starts its
+//        value at the SAME x; that is "align names and values across
+//        siblings", pinned by `editor_row_alignment_test.dart`.
+//      - COMPACT (360 px): the content-aware `Wrap` flow —
+//        each part at its natural width, a part that does not fit moving
+//        to the next run. NOT a blanket stack: a short value
+//        still shares the title's line at 360 px (asserted
+//        below), and no control is ever shrunk.
+//  * The technical key/type text lives behind the global
+//    `details-technical-toggle` disclosure, so these
+//    row-level tests EXPAND it when they measure
+//    `row-key:`/`row-type:`. Collapsed (the shipped default) a row's
+//    first line is title + value + the security/state indicators, and
+//    `row-key:`/`row-type:` are ABSENT — pinned by
+//    `editor_details_disclosure_test.dart`.
 //
-// The description line is pinned as a stable INVARIANT instead of a
-// wrap: it is a `Column` child of the row block, so it sits below the first
-// line at BOTH widths (measured, 1600 and 360). Saying so
-// explicitly is honest about the shipped shape; the fluid reflow
-// UI-01 asks for is carried by the value chip and by the toolbar.
+// So the honest statement of the old "no width constant, no
+// `LayoutBuilder`, purely fluid" claim is now: the
+// form caps its width at 840 and centers, and a row switches
+// between a columnar and a wrapping shape from the width it
+// actually got. Nothing here clips, and the
+// description line stays a stable `Column` child of
+// the row block, below the first line at BOTH widths.
 //
 // Assertions read PAINTED GEOMETRY of the real rendered parts keyed by
 // their own `ValueKey` (the `editor_row_alignment_test.dart` pattern) and are
@@ -103,13 +121,27 @@ void main() {
         reason: 'content that overflows at ${width}px cannot be seen: $reported');
   }
 
+  /// proposal_1 VISUAL row 2 caps the form at a fixed
+  /// maximum width and centers it, so at a wide viewport the
+  /// tree is NO LONGER the full surface width — it is
+  /// `min(surface, cap)`. This mirrors the private
+  /// `_kAisetFormMaxWidth` in `aiset_editor.dart`; if the
+  /// cap changes there, this constant changes too.
+  const double kFormCap = 840;
+
   /// The "adapts, never clips" guard: the tree takes the SURFACE
-  /// width and every named part stays inside it horizontally.
+  /// width up to the form cap, and every named part stays inside it
+  /// horizontally.
   void expectInsideTree(WidgetTester tester, List<String> keyNames) {
     final tree = rectAt(tester, 'aiset-editor-tree');
-    expect(tree.width, closeTo(tester.view.physicalSize.width, 0.01),
-        reason: 'the tree fills the available width; a fixed layout '
-            'would not');
+    expect(tree.width,
+        closeTo(
+            tester.view.physicalSize.width < kFormCap
+                ? tester.view.physicalSize.width
+                : kFormCap,
+            0.01),
+        reason: 'the tree fills the available width up to the form cap; a '
+            'fixed layout that ignores the surface would not');
     for (final name in keyNames) {
       final part = rectAt(tester, name);
       expect(part.left, greaterThanOrEqualTo(tree.left),
@@ -119,23 +151,53 @@ void main() {
     }
   }
 
-  // -- the row line ---------------------------------------------------------
-
   // `/ui/voice` is the fixture row with EVERY part: a type chip, a title,
-  // a key caption, a value and a description.
+  // a key caption, a value and a description. It is also the row the
+  // disclosure probe reads (`row-key:` exists only while the
+  // details are open).
   const String row = '/ui/voice';
 
+  // `/api/token` is the row whose VALUE group cannot fit beside its title at
+  // 360 px: the secret value plus the `secret` indicator
+  // group is the widest trailing content in the fixture.
+  const String longGroupRow = '/api/token';
+
+  /// Drives the global technical-details disclosure to [open] and settles.
+  ///
+  /// Needed because the editor's own `State` SURVIVES a `pumpWidget` of a
+  /// new `AisetEditor` (same widget type and key → `Widget.canUpdate`), which
+  /// is exactly why `proposal_1.md` 119-121's "opening details must not
+  /// reset the draft or focus" holds. A test that pumps more than once
+  /// therefore cannot assume the disclosure starts closed: it names the
+  /// state it wants and this makes it so, then verifies the observable
+  /// consequence (`row-key:` on screen or not).
+  Future<void> setDetails(WidgetTester tester, {required bool open}) async {
+    final isExpanded = key('row-key:$row').evaluate().isNotEmpty;
+    if (isExpanded != open) {
+      await tester.tap(key('details-technical-toggle'), warnIfMissed: false);
+      await tester.pump();
+    }
+    expect(key('row-key:$row').evaluate().isNotEmpty, open,
+        reason: 'the disclosure is now ${open ? "OPEN" : "CLOSED"} for the '
+            'measurements below');
+  }
+
   group('UI-01 breakpoint: a settings row reflows its value line', () {
-    testWidgets('1600 px: type chip, title, key and value share one '
-        'horizontal line', (tester) async {
+    testWidgets('1600 px with the details open: title, value and '
+        'type share ONE horizontal line, and the key sits under the '
+        'title inside the fixed name column (VISUAL row 2: the technical '
+        'text is available, the value column is aligned)',
+        (tester) async {
       final controller = await openRenderController();
       final reported = await pumpEditor(tester, controller, kWideWidth);
       expectNoOverflow(reported, kWideWidth);
+      await setDetails(tester, open: true);
+      expect(tester.takeException(), isNull,
+          reason: 'expanding the details must not overflow anything at '
+              '${kWideWidth}px');
 
       final title = rectAt(tester, 'row-title:$row');
       expect(dyBetween(tester, 'row-type:$row', 'row-title:$row'),
-          lessThanOrEqualTo(1));
-      expect(dyBetween(tester, 'row-key:$row', 'row-title:$row'),
           lessThanOrEqualTo(1));
       expect(dyBetween(tester, 'row-value:$row', 'row-title:$row'),
           lessThanOrEqualTo(1),
@@ -143,10 +205,19 @@ void main() {
               'line instead of a run of its own');
       // They also genuinely FLOW left to right: sharing a center alone
       // would also be true of a stack.
-      expect(title.right, lessThan(rectAt(tester, 'row-key:$row').left));
-      expect(rectAt(tester, 'row-key:$row').right,
-          lessThan(rectAt(tester, 'row-value:$row').left));
-      expect(rectAt(tester, 'row-type:$row').left, greaterThan(rectAt(tester, 'row-value:$row').right));
+      expect(title.right, lessThan(rectAt(tester, 'row-value:$row').left));
+      expect(rectAt(tester, 'row-type:$row').left,
+          greaterThan(rectAt(tester, 'row-value:$row').right));
+      // The stored key is the SECOND line of the name column, not a
+      // competitor for the value's line (row 2's "repeated keys such as
+      // `Volume volume` compete with the human label" defect).
+      final keyRect = rectAt(tester, 'row-key:$row');
+      expect(keyRect.top, greaterThanOrEqualTo(title.bottom),
+          reason: 'the key sits below the title, so the title keeps its '
+              'own line');
+      expect(keyRect.left, closeTo(title.left, 0.01),
+          reason: 'title and key share the name column\'s left edge');
+      expect(keyRect.right, lessThan(rectAt(tester, 'row-value:$row').left));
       expectInsideTree(tester, [
         'row-type:$row',
         'row-title:$row',
@@ -156,16 +227,37 @@ void main() {
       ]);
     });
 
-    testWidgets('360 px: title and key stay together; trailing content wraps', (tester) async {
+    testWidgets('360 px with the details open: title and key stay together and '
+        'the value group moves to a run of its own (compact stacking happens '
+        'INSIDE the row, and the two-column threshold really '
+        'flips)', (tester) async {
       final controller = await openRenderController();
       final reported = await pumpEditor(tester, controller, kNarrowWidth);
       expectNoOverflow(reported, kNarrowWidth);
+      await setDetails(tester, open: true);
+      expect(tester.takeException(), isNull);
 
       final title = rectAt(tester, 'row-title:$row');
       expect(dyBetween(tester, 'row-key:$row', 'row-title:$row'),
           lessThanOrEqualTo(1));
       expect(rectAt(tester, 'row-type:$row').top, greaterThan(title.bottom),
           reason: 'the trailing metadata wraps rather than clipping the row');
+      // The compact shape starts the value back at the row's
+      // CONTENT edge (the token indent, not a 260 px name
+      // column), so no part is stranded past the surface.
+      final tree = rectAt(tester, 'aiset-editor-tree');
+      final fallback = AisetTheme.fallback;
+      final contentEdge = fallback.density.rowHorizontal +
+          fallback.spacing.indent * 2 +
+          fallback.spacing.toggleSlot;
+      expect(rectAt(tester, 'row-value:$row').left - tree.left,
+          closeTo(contentEdge, 0.01),
+          reason: 'at a compact width the value flows after the title '
+              'instead of being pinned to the wide name column');
+      expect(rectAt(tester, 'row-value:$row').left,
+          lessThan(rectAt(tester, 'row-title:$row').right + 200),
+          reason: 'non-vacuity: the value is NOT at the wide '
+              'layout\'s fixed 260px column x');
       expectInsideTree(tester, [
         'row-type:$row',
         'row-title:$row',
@@ -194,16 +286,18 @@ void main() {
     });
 
     testWidgets('the description stays below the first line at both widths, '
-        'and the row pays for the wrap in height, not width',
-        (tester) async {
+        'and opening the technical details is paid for in HEIGHT, not width '
+        '(VISUAL row 2: compact screens stack within a section instead of '
+        'shrinking the controls)', (tester) async {
       final controller = await openRenderController();
 
+      // COLLAPSED (the shipped default) at both widths.
       final wideReported = await pumpEditor(tester, controller, kWideWidth);
-      final wideRow = rectAt(tester, 'node-row:$row');
+      final wideCollapsed = rectAt(tester, 'node-row:$row');
       final wideTitle = rectAt(tester, 'row-title:$row');
       final wideDescription = rectAt(tester, 'row-description:$row');
       final narrowReported = await pumpEditor(tester, controller, kNarrowWidth);
-      final narrowRow = rectAt(tester, 'node-row:$row');
+      final narrowCollapsed = rectAt(tester, 'node-row:$row');
       final narrowTitle = rectAt(tester, 'row-title:$row');
       final narrowDescription = rectAt(tester, 'row-description:$row');
 
@@ -214,27 +308,137 @@ void main() {
       // first line at either width.
       expect(wideDescription.top, greaterThan(wideTitle.bottom));
       expect(narrowDescription.top, greaterThan(narrowTitle.bottom));
-      // Adaptivity: the block tracks the surface and grows taller
-      // when the content needs another run. A fixed-width layout would
-      // instead clip (guarded by `expectInsideTree`).
-      expect(wideRow.width, closeTo(kWideWidth, 0.01));
-      expect(narrowRow.width, closeTo(kNarrowWidth, 0.01));
-      expect(narrowRow.height, greaterThan(wideRow.height),
-          reason: 'the wrapped value adds a run to the same row');
-      expect(narrowDescription.left, closeTo(wideDescription.left, 0.01),
-          reason: 'wrapping must not move the depth indent of the '
+      // Adaptivity: the block tracks the surface up to the
+      // form cap. A fixed-width layout would instead clip (guarded
+      // by `expectInsideTree`). proposal_1 VISUAL row 2: at the
+      // WIDE viewport the row is now the capped, centered width
+      // (840), not the full surface; at the NARROW viewport the cap
+      // is not reached, so the row still tracks the surface.
+      expect(wideCollapsed.width, closeTo(kFormCap, 0.01));
+      expect(narrowCollapsed.width, closeTo(kNarrowWidth, 0.01));
+      // proposal_1 VISUAL row 2 centers the form, so at the
+      // wide (capped) viewport every row's absolute page-x is
+      // offset by (surface − cap)/2. The claim here is that
+      // the shape does not move the description's DEPTH INDENT —
+      // a within-tree relationship — so each side is anchored on
+      // its own row box (which stays full-bleed to the tree).
+      expect(narrowDescription.left - narrowCollapsed.left,
+          closeTo(wideDescription.left - wideCollapsed.left, 0.01),
+          reason: 'the layout shape must not move the depth indent of the '
               'description line');
+
+      // -- the same two surfaces, details OPEN --
+      // The key/type text has to go SOMEWHERE; row 2's rule is that a
+      // compact screen pays for it in another run and never
+      // shrinks or widens a control.
+      await setDetails(tester, open: true);
+      final narrowExpanded = rectAt(tester, 'node-row:$row');
+      expect(tester.takeException(), isNull,
+          reason: 'expanding the details at ${kNarrowWidth}px overflows nothing');
+      expect(narrowExpanded.width, closeTo(narrowCollapsed.width, 0.01),
+          reason: 'the row is the same width either way: the added '
+              'technical text never widens the block');
+      expect(narrowExpanded.height, greaterThan(narrowCollapsed.height),
+          reason: 'the key and the type add a run to the same row, '
+              'so the row grows DOWNWARD at a compact width');
+
+      await pumpEditor(tester, await openRenderController(), kWideWidth);
+      await setDetails(tester, open: true);
+      final wideExpanded = rectAt(tester, 'node-row:$row');
+      expect(tester.takeException(), isNull);
+      expect(wideExpanded.width, closeTo(kFormCap, 0.01),
+          reason: 'and the capped wide row keeps its width too');
+      expect(wideExpanded.height, greaterThan(wideCollapsed.height),
+          reason: 'the key line lands inside the fixed name column, so '
+              'the wide row also pays in height');
+      expect(wideExpanded.height, lessThan(narrowExpanded.height),
+          reason: 'the same content costs the narrow surface MORE '
+              'height, which is exactly what "stack within the '
+              'section instead of shrinking the controls" means');
+    });
+
+    testWidgets('a value group that does not fit at 360 px moves to runs of '
+        'its OWN and keeps every control\'s intrinsic width '
+        '(VISUAL row 2: "stack within a section instead of shrinking the '
+        'controls"; no blanket stack — see the short-value test above)',
+        (tester) async {
+      // `/api/token` is the fixture's widest trailing content: a masked
+      // secret value, its `Reveal` affordance, the
+      // type chip (details open) and the `secret`
+      // indicator. At 360 px none of that fits beside the
+      // title, and the row must grow DOWNWARD rather
+      // than squeeze a control.
+      final controller = await openRenderController();
+      final reported = await pumpEditor(tester, controller, kWideWidth);
+      expectNoOverflow(reported, kWideWidth);
+      await setDetails(tester, open: true);
+      // The SAME parts at the capped wide layout, as
+      // the reference for "intrinsic width did not change".
+      final wideChip = rectAt(tester, 'chip-secret:$longGroupRow');
+      final wideValue = rectAt(tester, 'row-value:$longGroupRow');
+
+      final narrowReported = await pumpEditor(tester, controller, kNarrowWidth);
+      expectNoOverflow(narrowReported, kNarrowWidth);
+      await setDetails(tester, open: true);
+      expect(tester.takeException(), isNull,
+          reason: 'stacking at ${kNarrowWidth}px overflows nothing');
+
+      final tree = rectAt(tester, 'aiset-editor-tree');
+      final fallback = AisetTheme.fallback;
+      final title = rectAt(tester, 'row-title:$longGroupRow');
+      final value = rectAt(tester, 'row-value:$longGroupRow');
+      final chip = rectAt(tester, 'chip-secret:$longGroupRow');
+
+      // The value group is on a run BELOW the title…
+      expect(value.top, greaterThan(title.bottom),
+          reason: 'the group that does not fit moved down instead of being '
+              'squeezed onto the title\'s line');
+      // …and it starts at the row's CONTENT edge, i.e. a wrapped
+      // run is not indented behind the title.
+      final contentEdge = fallback.density.rowHorizontal +
+          fallback.spacing.indent * 2 +
+          fallback.spacing.toggleSlot;
+      expect(value.left - tree.left, closeTo(contentEdge, 0.01),
+          reason: 'the wrapped run starts at the depth-2 content edge: '
+              'nothing is pushed or shrunk to make room');
+      // The controls kept their intrinsic size: the mask line
+      // and the `secret` indicator are exactly as
+      // wide as they are on the wide layout, where they had
+      // room. A layout that "shrank the controls" to
+      // fit the line would change one of these two.
+      expect(value.width, closeTo(wideValue.width, 0.01),
+          reason: 'the value line did not shrink to fit the title');
+      expect(chip.width, closeTo(wideChip.width, 0.01),
+          reason: 'the security indicator keeps its own width either way');
+      // The security indicator is STILL on screen with the details
+      // open, i.e. stacking never hid it.
+      expect(chip.top, greaterThan(value.bottom),
+          reason: 'the flag group took a third run below the value '
+              'instead of overlapping it');
+      expectInsideTree(tester, [
+        'row-title:$longGroupRow',
+        'row-key:$longGroupRow',
+        'row-value:$longGroupRow',
+        'row-type:$longGroupRow',
+        'chip-secret:$longGroupRow',
+        'row-reveal:$longGroupRow',
+      ]);
     });
   });
 
   // -- the toolbar line -----------------------------------------------------
 
   group('UI-01 breakpoint: the toolbar reflows its command run', () {
+    // The TOP-LEVEL commands. `proposal_1.md` VISUAL row 1 moved
+    // Source and Reload into the `toolbar-document` overflow, so the
+    // row's five commands are Validate, Apply
+    // changes (N), Discard and the two overflows.
     const List<String> buttons = [
       'toolbar-validate',
       'toolbar-apply',
       'toolbar-revert',
-      'toolbar-reload',
+      'toolbar-document',
+      'toolbar-operations',
     ];
 
     testWidgets('one run at 1600 px', (tester) async {
@@ -248,12 +452,12 @@ void main() {
       expectNoOverflow(reported, kWideWidth);
     });
 
-    testWidgets('two runs at 360 px, and the wrapped command stays inside '
-        'the surface', (tester) async {
+    testWidgets('the commands wrap below the first run at 360 px, and '
+        'the wrapped command stays inside the surface', (tester) async {
       final controller = await openRenderController();
       final reported = await pumpEditor(tester, controller, kNarrowWidth);
       final firstRun = rectAt(tester, buttons.first);
-      expect(centerY(tester, 'toolbar-reload'), greaterThan(firstRun.bottom),
+      expect(centerY(tester, 'toolbar-operations'), greaterThan(firstRun.bottom),
           reason: 'the command that does not fit must wrap BELOW the run '
               'instead of being clipped at the surface edge');
       expectInsideTree(tester, buttons);

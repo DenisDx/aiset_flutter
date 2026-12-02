@@ -5,8 +5,9 @@ How to build, run and verify the tests of `aiset-flutter`.
 This document describes the checks that exist today and what they cover. It
 deliberately contains no execution results: those are recorded in project
 history. The normative requirements behind what is tested
-are `SPEC.md` (amendment 25 is the test matrix) and the `SPEC_.md`
-overlay; the stage plans are in `proposal_stage2_core_pipeline.md`,
+are `SPEC.md` (amendment 25 is the test matrix); the former `SPEC_.md`
+overlay was consolidated into it by the user. The stage plans are in
+`proposal_stage2_core_pipeline.md`,
 `proposal_stage3_editor_vertical_slice.md`, `proposal_stage4_service_operations.md`
 and `proposal_array_merge.md`.
 
@@ -78,22 +79,44 @@ the `aiset_core` rows differ by one skip):
 
 | Suite | Command | Expected |
 |---|---|---|
-| `packages/aiset_core` | `dart test`, baseline unset | `+2093 ~1` |
-| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2094` |
-| `packages/aiset_core/test/functional` | `dart test test/functional` | `+521` |
+| `packages/aiset_core` | `dart test`, baseline unset | `+2176 ~1` |
+| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2176 -1` — see the note below |
+| `packages/aiset_core/test/functional` | `dart test test/functional` | `+604` |
 | `packages/aiset_functional` | `dart test` | `+92` |
 | `packages/aiset_storage_io` | `dart test` | `+92` |
 | `packages/aiset_storage_web` | `dart test` | `+73` |
 | `packages/aiset_storage_host` | `dart test` | `+50` |
-| `packages/aiset_remote` | `dart test` | `+109` |
-| `packages/aiset_flutter` | `flutter test` | `+256` |
+| `packages/aiset_remote` | `dart test` | `+141` |
+| `packages/aiset_flutter` | `flutter test` | `+407` |
 | `examples/basic_editor` | `flutter test` | `+47` |
-| `examples/showcase` | `flutter test` | `+4` |
+| `examples/showcase` | `flutter test` | `+9` |
 
 A run is green only at these counts with zero failures and no
 unexplained skip. A count that moved because a test was added is fine and belongs in
 this table; a count that moved because a test was weakened, skipped or deleted is a
-finding.
+finding. The one expected non-green cell is the with-baseline
+`aiset_core` row, and its cause is recorded, not open:
+
+* The failing test is `corpus_generator_test.dart`
+  "regenerating the corpus reproduces the committed fixtures byte-for-byte".
+  It compares `fixtures/` against a corpus **regenerated from the
+  reference clone**, and the local clone was moved `d4adb45` → `8876041` while
+  `fixtures/BASELINE` still pins `d4adb45` (a re-pin/regeneration is a separate
+  authorized change, not part of a feature gate). **24 paths** are reported different:
+  the `fixtures/BASELINE` record itself plus **23** case files — 19 under
+  `fixtures/python_compat/resolver_effective/` and 4 under
+  `fixtures/python_compat/pipeline_callbacks/` —
+  the upstream fixes for the items this project reported (A22–A29
+  provenance / union / governed-key / underscore / unicode-digit, A38–A41
+  probe / secret / authorization).
+* Consequence for the gate: the corpus run **with** the baseline
+  must be judged on everything **except** that one test. The parity the
+  suite is responsible for — Dart behavior against the **committed**
+  expectations — is green there: `compat_corpus_test.dart` answers `+303` with the
+  baseline set. Every other test in `aiset_core` passes with the baseline set, and
+  the whole suite passes with it unset (`+2176 ~1`).
+* A NEW corpus-file difference outside those 24 paths, or any second failing test with
+  the baseline set, is a regression and a finding.
 
 Single file or single case:
 
@@ -131,17 +154,22 @@ dart test test/compat_corpus_test.dart --name "operations produce the expected s
 | `aiset_storage_io` | atomic replace, cross-process compare-and-swap, lock timeout/contention, `.back` backup chain, last-known-good recovery, corrupt-document handling, durability ordering at each commit point, capability honesty, byte round-trip, two-writer race | `compare_and_swap_test.dart`, `lock_contention_test.dart`, `backup_chain_test.dart`, `corrupt_document_test.dart`, `durability_seam_test.dart`, `capabilities_test.dart`, `round_trip_test.dart`, `pipeline_integration_test.dart`, `race_worker.dart` (helper) |
 | `aiset_storage_web` | localStorage/IndexedDB adapters over fakes: persistence across adapter re-instantiation, CAS, absent-vs-corrupt, quota and availability, anti-inflation of declared guarantees, byte round-trip | `persistence_test.dart`, `compare_and_swap_test.dart`, `absent_vs_corrupt_test.dart`, `quota_and_availability_test.dart`, `anti_inflation_test.dart`, `capabilities_test.dart`, `round_trip_test.dart`, `pipeline_integration_test.dart` |
 | `aiset_storage_host` | host-bridge reads/writes, create-if-absent through the host callback, host failure mapping | `host_bridge_test.dart`, `host_create_test.dart` |
-| `aiset_remote` | the `aiset_service` and `document_api` profiles: envelope codec, operation planning, revision handling, remote pipeline integration | `envelope_codec_test.dart`, `operations_planner_test.dart`, `service_profile_test.dart`, `document_profile_test.dart`, `pipeline_integration_test.dart` |
+| `aiset_remote` | the `aiset_service` and `document_api` profiles: envelope codec, operation planning, revision handling, remote pipeline integration, and the per-request response byte budget enforced while the body is streamed (`proposal_1.md` item 4) | `envelope_codec_test.dart`, `operations_planner_test.dart`, `service_profile_test.dart`, `document_profile_test.dart`, `pipeline_integration_test.dart`, `transport_response_limit_test.dart` |
 
 ### What the `aiset_flutter` suites cover
 
 | Area | File(s) |
 |---|---|
-| Headless controller: the draft, epochs and validation stamping; conflicts and permission queries; the raw-source surfaces; search and reveal; the UI-1b `getTree` capability map and its compiled-descriptor fallback | `controller_draft_test.dart`, `controller_conflict_permissions_test.dart`, `controller_raw_source_test.dart`, `controller_search_reveal_test.dart`, `controller_ui1b_capability_map_test.dart` |
+| Headless controller: the draft, epochs and validation stamping; conflicts and permission queries; the raw-source surfaces; search and reveal; the UI-1b `getTree` capability map and its compiled-descriptor fallback. The `proposal_1.md` item-2 batch boundary: Apply retires only the **submitted** batch (by operation occurrence, with multiplicity), so an edit staged while a write is in flight survives, and an uncertain or refused write retires nothing | `controller_draft_test.dart`, `controller_conflict_permissions_test.dart`, `controller_raw_source_test.dart`, `controller_search_reveal_test.dart`, `controller_ui1b_capability_map_test.dart`, `controller_apply_retire_test.dart`, `controller_apply_retire_multiplicity_test.dart` |
 | The tree rendering, the six leaf states, indicator chips, the absent-keys view, row alignment, structural commands and their form accessibility, the UI-01 breakpoint behavior | `editor_tree_rendering_test.dart`, `editor_row_alignment_test.dart`, `editor_structural_commands_test.dart`, `editor_structural_form_a11y_test.dart`, `ui01_breakpoint_test.dart` |
+| The shipped form layout (`proposal_1.md` visual rows 2a/2b): the tree centered under the form width cap, one heading per top-level container in document order, the two-column name/value alignment at wide widths with the content-aware fallback at narrow ones, and the cap boundary itself | `editor_form_layout_test.dart`, `editor_form_layout_tb_test.dart` |
+| The technical-details disclosure: the single labeled toggle at the top of the tree body, the collapsed default that hides only the raw key and the type chip, the rule that a security / read-only / required / const / pending / invalid indicator is never hidden, and that opening details resets neither the draft nor the focus | `editor_details_disclosure_test.dart` |
+| Closed-set bool and enum presentation (visual row 1a): the labeled chip switch/selector, the hidden raw input for a closed set only, and the edge shapes — an explicit-null leaf, a read-only or const row that opens nothing, numeric enum chips, a union alternative that resolves to a bool/enum | `editor_row_bool_enum_visual_test.dart`, `editor_row_bool_enum_edge_tb_test.dart`, `editor_row_union_enum_tb_test.dart` |
+| The keyboard path and the theme/focus contracts of every tap affordance (visual rows 1b/2b): ENTER/SPACE activation of a chip, the disclosure and a toolbar command, tab traversal across row boundaries, the focus ring painted from the host accent, role resolution in light/dark and at 2× text scale | `editor_row_keyboard_test.dart`, `editor_row_focus_theme_test.dart`, `editor_toolbar_keyboard_tb_test.dart` |
 | Search and status chrome, including the withheld-secret-root posture | `editor_search_status_test.dart` |
-| The scaffold and the operations menu: the §D0 enablement rule (no seam ⇒ a disabled entry with the honest hint), the entry order, and the resource/goldens parity gate (UI1-ARB-01/02) | `editor_ui1_scaffold_test.dart` |
+| The scaffold and the operations menu: the §D0 enablement rule (no seam ⇒ a disabled entry with the honest hint), the entry order, the resource/goldens parity gate (UI1-ARB-01/02), and the toolbar emphasis of `proposal_1.md` visual row 1b — `Apply changes (N)` as the one PRIMARY action (the `(N)` count is data appended to the chrome label), `Discard` SECONDARY, everything else NEUTRAL, and the new `Document tools` overflow that carries `Source` and `Reload` under their existing `toolbar-source` / `toolbar-reload` keys | `editor_ui1_scaffold_test.dart` |
 | The four document-operation panels: Doctor report and repair (UI-2a/2b) including the §D3 delegated-write `REVISION_CONFLICT` rung and its "Reload & re-diagnose" recovery (UI2b-05, finding T4-02), Export with its secret ladder and sink outcomes (UI-3), Import with its dry-run review, merge flags, stale-review rung and validation-issue rendering (UI-4a), Last-known-good with its five distinct outcomes and the Import hand-off (UI-5) | `editor_ui2a_doctor_test.dart`, `editor_ui2b_doctor_test.dart`, `editor_ui2b_doctor_conflict_test.dart`, `editor_ui3_export_test.dart`, `editor_ui4a_import_test.dart`, `editor_ui5_lkg_test.dart` |
+| The Import review's shipped order and its review-token replay (`proposal_1.md` item 1 + visual row 3b): source → the explicit "Merge into the saved document" action indicator → what changes → what happens to local secrets → the merge flags next to their labels → the raw candidate collapsed behind **Show details** → the active `(arrayMode, preserveLocalSecrets)` recap → commit; and the commit passing the settled preview's `AisetImportReview` back so a base move cannot be silently committed | `editor_ui4a_import_review_order_test.dart`, `editor_ui4a_import_review_binding_test.dart`, `editor_import_and_details_tb_test.dart` |
 | The 4f live subscription: the dirty-editor isolation, the handle disposal, the SEC-01 mixed-batch suppression, and the T4-01 panel re-preview on a base move | `editor_ui4f_subscriptions_test.dart` |
 | The raw-source view | `editor_raw_source_test.dart` |
 | Localization: the chrome resources, the injected scope and the locale handling | `l10n_app_localizations_test.dart` |
@@ -152,7 +180,7 @@ dart test test/compat_corpus_test.dart --name "operations produce the expected s
 | Suite | Area | File(s) |
 |---|---|---|
 | `examples/basic_editor` | the quick-start host end to end: the real bootstrap over the platform seam, the demo config as a feature gallery, the style-precedence and D5 dark-variant rules, the day/night toggle's real write round trip including the conflict path and the 4f live adoption, and the three-tier runtime-directory resolution | `smoke_test.dart`, `web_demo_test.dart`, `demo_config_coverage_test.dart`, `style_integration_test.dart`, `appearance_test.dart`, `runtime_source_resolution_test.dart` |
-| `examples/showcase` | the operational surface through the **real** host seams: the boot over `AisetMemoryStorage`, the Import reader → preview → commit round trip that lands the sample's marker in the working store, the Export sink, and the honest APP-01 pair (a stored commit whose `onApplication` step threw reports **both** halves, and a clean commit still works afterwards) | `smoke_test.dart` (4g-01…4g-04) |
+| `examples/showcase` | the operational surface through the **real** host seams: the boot over `AisetMemoryStorage`, the Import reader → preview → commit round trip that lands the sample's marker in the working store, the Export sink, and the honest APP-01 pair (a stored commit whose `onApplication` step threw reports **both** halves, and a clean commit still works afterwards). The `Demo tools` grouping of visual row 3a — the heading, the equal-emphasis demo buttons, and the implementation notes kept out of the operational surface | `smoke_test.dart` (4g-01…4g-04), `demo_tools_layout_tb_test.dart` |
 
 ### Invariant gates
 
@@ -169,12 +197,12 @@ Report the actual outcome; never record an unchecked one as passing.
   No test asserts this today, so a run of `dart test` is not evidence for it.
   A proposed automated guard is tracked in `TODO.md` (T-40/T-41 class).
 * **The chrome-resource parity — an automated gate: the ARB file, the generated
-  getters and the golden table must be the SAME 228 keys.** Run
+  getters and the golden table must be the SAME 239 keys.** Run
   `cd packages/aiset_flutter && flutter test test/editor_ui1_scaffold_test.dart`
   (test UI1-ARB-01 derives all three sets from the files themselves and
   asserts the count and the set equality; UI1-ARB-02 additionally
   requires every operation-panel key to carry its `@`-description).
-  The current pinned count is **228**. Because `flutter test` does **not**
+  The current pinned count is **239**. Because `flutter test` does **not**
   invoke `flutter gen-l10n`, the generated `app_localizations*.dart` files are
   tracked build input: after editing any `.arb`, run `flutter gen-l10n`
   first, then this gate, and update the count here and in the
@@ -206,14 +234,23 @@ dart test test/functional     # cross-adapter suite; passes with
 | Stage-4 core operations: the Import primitive (merge commit, the `loadPreference` direction, IO-03/IO-04/REV-01), the Export primitive (secret omission default, CST deletion not re-encode, the separate export-secret permission), the Layer-2 `preserveLocalSecrets` pass (the OFF twin of every ON case), `doctor` (report-only writes nothing, the safe class set, a full three-class commit), `loadLkg` (the five outcome classes stay distinct, read-only), `getTree` (the tree shape, the two-permission view gate, the corrected secret rule), `descriptorSourceOf` (the raw-descriptor view and the `settings_descriptor_raw` binding), `validateOperations`, the eighteen-code reachability table, and the whole-document corpus sweep | `packages/aiset_core/test/functional/import_merge_test.dart`, `export_secret_omission_test.dart`, `preserve_secrets_import_test.dart`, `doctor_test.dart`, `load_lkg_test.dart`, `get_tree_test.dart`, `descriptor_source_test.dart`, `validate_operations_test.dart`, `error_codes_table_test.dart`, `corpus_sweep_test.dart` |
 | The notify-gate and post-write state invariants: delivery to subscriptions and post-commit observers runs AFTER the write gate is released (T-61/R2-05), and an uncertain or stale write re-reads and reports what the store actually holds rather than the cached snapshot (T-62/R2-06) | `packages/aiset_core/test/functional/notification_ordering_test.dart`, `pipeline_state_refresh_test.dart` |
 | The snapshot `loadedFrom` token stays the adapter's precise token and stable across the boot read, a post-commit rebuild, an adopted re-read and a later reload | `packages/aiset_core/test/functional/loaded_from_stability_test.dart` |
+| `proposal_1.md` item 1, the reviewed-candidate binding: the `AisetImportReview` token a dry run answers with (reviewed revision pair, incoming digest, candidate digest, option set) drives the confirmed conditional write, so a base move between preview and commit answers `REVISION_CONFLICT` and writes nothing; plus `SPEC.md` §12 whole-document `ImportMode.replaceDocument` next to the shipped `ImportMode.merge` — incoming comments/CRLF kept verbatim, an omitted key removed, merge options not consulted | `packages/aiset_core/test/functional/import_review_binding_test.dart` |
+| The §12 `read_only` import gate (finding R-P1-01): a `read_only` node cannot be overwritten by a merge or a replacement, and cannot be dropped by a replacement that omits it; the refusal is `FORBIDDEN` with a pointer-only detail (SEC-01) | `packages/aiset_core/test/functional/import_read_only_gate_test.dart` |
+| The §12 `const` import gate (finding F-A2-04): a `const`-declared key omitted by a replacement is refused rather than silently deleted, while a replacement that keeps the declared value commits, and a merge is untouched by the gate (amendment 45 retains what is omitted) | `packages/aiset_core/test/functional/import_const_gate_test.dart` |
+| Host pre-commit probe parity for a replacement (finding R-P1-02): `importDocument` in `replaceDocument` mode runs the same `_runProbes` rung as `applyOperations`, and a vetoing probe refuses the write before the commit site | `packages/aiset_core/test/functional/import_probe_parity_test.dart` |
+| The adversarial shapes of the two boundaries above: the `read_only` ARRAY branch (omission as deletion, positional rather than multiset equality, an item-level declaration caught only by index descent), value- versus source-text equality, the `secret`/`read_only` gate precedence, and the CONTENT of the probe parity contract — the exact `changedPaths` a probe sees versus what the commit reports, the immutability of the trees handed to a host callback, and each probe-failure shape | `packages/aiset_core/test/functional/import_read_only_and_probe_adversarial_test.dart` |
+| Audit-sink isolation (item 3): a host `audit` sink that throws after the CAS has landed still yields `stored: true` with the correct revision and application state, one write and one subscriber notification, and subscription delivery continues; a genuine pre-commit refusal stays a refusal | `packages/aiset_core/test/functional/audit_sink_isolation_test.dart` |
+| The `AuditSinkFailureListener` diagnostic that closes item 3's second half: the host hook receives the event **name** and the exception, never the payload, is not routed back to the failing sink, and a throwing listener itself cannot break the write result | `packages/aiset_core/test/functional/audit_sink_failure_diagnostic_test.dart` |
 
-Every functional test passes. The two full-`aiset_core` counts
-below differ by exactly one case: `corpus_generator_test.dart` skips
-with an explicit reason when `AISET_PYTHON_BASELINE` is unset
-(§1, §5). Expect `aiset_core test/functional` to end
-`+521` and `aiset_functional` to end `+92` with no failures, and the
+Every functional test passes. The two full-`aiset_core` results
+differ by exactly one case: `corpus_generator_test.dart`'s regeneration
+guard skips with an explicit reason when `AISET_PYTHON_BASELINE` is unset
+(§1, §5) and runs — currently failing on the recorded clone
+re-baseline — when it is set (§2). Expect `aiset_core test/functional` to end
+`+604` and `aiset_functional` to end `+92` with no failures, and the
 full `cd packages/aiset_core && dart test` to end
-`+2093 ~1` with the baseline unset and `+2094` with it.
+`+2176 ~1` with the baseline unset; with the baseline set it ends
+`+2176 -1` on that one recorded case alone (§2).
 
 The functional directory is described in
 `packages/aiset_core/test/functional/README.md`. The cross-adapter suite
@@ -580,10 +617,14 @@ Protocol:
    * **Export** — the secrets checkbox, the array/secret caveat note, the commit
      command, and on success the honest "copy written" line plus the
      secret-stripped-ABSENT note.
-   * **Import** — the source line, the fixed merge note, every flag group
-     (`preference`, `arrayMode`, `loadPreference`, `preserveLocalSecrets`),
-     the affected pointers, the read-only merged candidate, and the
-     commit and Close commands.
+   * **Import** — the source line, the "Merge into the saved document" action
+     indicator, the fixed merge note, what changes, what happens to local secrets,
+     every flag group (`preference`, `arrayMode`, `loadPreference`,
+     `preserveLocalSecrets`) next to its label, the affected pointers, the active
+     array/secret recap, and the commit and Close commands. The read-only merged
+     candidate is **collapsed by default**: tap **Show details** to reveal it (and
+     **Hide details** to fold it again) — revealing it must not reset the draft
+     or steal the focus.
    * **Doctor** — the report, the three repair-class chips with their
      selected/not-selected state, and "Apply selected repairs" correctly
      **disabled** while no class is selected.

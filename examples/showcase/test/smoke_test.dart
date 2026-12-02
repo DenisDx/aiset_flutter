@@ -211,6 +211,20 @@ void main() {
       // The example's own demo panel (host chrome, host prose).
       expect(key('showcase-demo-panel'), findsOneWidget);
       expect(find.textContaining('Aiset showcase'), findsOneWidget);
+      // Visual review row 3 (proposal_1.md): the panel is
+      // labelled as a Demo tools section, and its simulation
+      // controls carry equal (low) emphasis.
+      expect(key('showcase-demo-heading'), findsOneWidget,
+          reason: 'the demo panel has its own section heading');
+      expect(tester.widget<Text>(key('showcase-demo-heading')).data,
+          'Demo tools');
+      expect(tester.widget<TextButton>(key('showcase-simulate')),
+          isNotNull,
+          reason: 'the demo controls are TextButton, so neither '
+              'carries FilledButton emphasis');
+      expect(tester.widget<TextButton>(key('showcase-demo-fail')),
+          isNotNull,
+          reason: 'both demo controls share the same emphasis class');
       expect(tester.takeException(), isNull);
     });
 

@@ -88,7 +88,110 @@ typedef ChangeListener = FutureOr<void> Function(ChangeEvent event);
 ///
 /// [payload] never contains a configured value: names, pointers,
 /// revisions and the outcome of each step.
+///
+/// A sink is an OBSERVER and is called through [deliverAuditRecord],
+/// which contains whatever the host throws: a broken sink can
+/// neither undo a committed write nor turn a refused one into a
+/// success. A host that must react to its own sink failing catches
+/// inside its own sink.
 typedef AuditSink = void Function(String name, Map<String, Object?> payload);
+
+/// What the library reports to the host when its [AuditSink] threw.
+///
+/// [event] is the audit event name whose record was lost — `operations`,
+/// `bootstrap`, `rejected`, `callback_failed`, and so on. [error] is
+/// the raw exception the sink raised: the library does not
+/// stringify, truncate or re-shape it, and it does NOT decide what the
+/// host logs from it. Keeping the resulting diagnostic value-free is the
+/// host's own obligation, exactly as it is for every audit payload
+/// (`SPEC.md` amendment 26, SEC-01). The host should treat the event
+/// name as the actionable fact, because the
+/// payload that was lost is deliberately not passed here.
+///
+/// [payload] is NEVER part of this signature. A record the sink refused
+/// must not be re-delivered to that same sink (`proposal_1.md` item 3: "do not
+/// send that diagnostic to the failing sink again"), and handing the
+/// map to a different channel would make the
+/// library rather than the host decide whether the dropped record —
+/// which may name a pointer or a document id — ends up in a
+/// log line. So this callback reports the FAILURE and
+/// nothing of the record.
+typedef AuditSinkFailureListener = void Function(String event, Object error);
+
+/// Delivers one audit [payload] to [sink] and CONTAINS a host exception
+/// at that boundary.
+///
+/// [onSinkFailure] is the optional value-free diagnostic of `proposal_1.md`
+/// item 3: when the sink throws, it is invoked with the event name
+/// and the exception AFTER the exception is swallowed, outside the same
+/// `try`, so a diagnostic handler that itself throws cannot reach
+/// the caller's write result either. It is given no payload (see
+/// [AuditSinkFailureListener]) and is never routed back into
+/// [sink]. `null` keeps the shipped behavior: a lost record
+/// stays lost.
+///
+/// This is the ONE place aiset_core calls an [AuditSink]: the service
+/// routes every event through it, the bootstrap's own `bootstrap`
+/// record included, and a [CallbackRunner] reaches the
+/// host sink only through the service's routing. So one rule
+/// covers the `operations` record a write emits after a successful CAS
+/// exactly as it covers every other one.
+///
+/// An audit record describes a step whose outcome the pipeline has
+/// already established, so a sink that throws is a failure of
+/// OBSERVATION and must never become a failure of the WRITE: the
+/// exception is swallowed here and the caller's durable result
+/// (`stored`, its revision and application state) and the notification
+/// the caller goes on to deliver stand whatever the sink does
+/// (`proposal_1.md` item 3).
+///
+/// The containment decides nothing. A probe veto, a permission denial, a
+/// validation error, a secret refusal and a conditional-write
+/// conflict are refusal VALUES produced before any record is
+/// emitted, and they are handed back untouched — so a throwing sink
+/// cannot turn a genuine refusal into a success either.
+///
+/// A record lost this way is NOT re-delivered to the sink that just
+/// threw. DONE 2026-12-01 (p1-review-fixes): the failure now has a
+/// value-free host diagnostic to land in — the optional
+/// [AuditSinkFailureListener] of [deliverAuditRecord], installed as
+/// `AisetService(onAuditSinkFailure: …)` and
+/// `AisetBootstrap(onAuditSinkFailure: …)`. It is invoked with the
+/// event name and the raw exception only, never with the dropped
+/// payload, and a listener that itself throws is swallowed the same way
+/// the sink's throw is. A host that cannot afford to miss a record may of
+/// course still wrap its own sink in a `try`; the hook exists so it does
+/// not have to.
+void deliverAuditRecord(
+  AuditSink? sink,
+  String name,
+  Map<String, Object?> payload, {
+  AuditSinkFailureListener? onSinkFailure,
+}) {
+  if (sink == null) return;
+  Object? thrown;
+  var failed = false;
+  try {
+    sink(name, Map<String, Object?>.unmodifiable(payload));
+  } on Object catch (error) {
+    // The host's observer failed. The record is
+    // dropped and the caller's own answer — committed or refused,
+    // exactly as it was established — is still returned.
+    failed = true;
+    thrown = error;
+  }
+  if (!failed || onSinkFailure == null) return;
+  // OUTSIDE the try above, and itself contained: a diagnostic
+  // handler must not be able to corrupt the caller's write result any
+  // more than the sink could. The dropped payload is deliberately not
+  // handed over (see [AuditSinkFailureListener]).
+  try {
+    onSinkFailure(name, thrown!);
+  } on Object {
+    // The host's diagnostic failed too. Nothing is left to
+    // report it to, and the caller's answer still stands unchanged.
+  }
+}
 
 /// A host veto returned by a pre-commit probe.
 ///
@@ -224,7 +327,10 @@ final class CallbackRunner {
   }) async {
     final result = await call<Object?>(callback, name: name);
     if (result.outcome != CallbackOutcome.completed) {
-      audit?.call('callback_failed', {
+      // The same audit boundary as the service's own
+      // records: a sink that throws on this report must not
+      // turn the swallowed observer failure into a new one.
+      deliverAuditRecord(audit, 'callback_failed', {
         'callback': name,
         'outcome': result.outcome.name,
         if (result.error != null) 'error': '${result.error.runtimeType}',

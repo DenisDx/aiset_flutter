@@ -772,6 +772,22 @@
   "@importSourceLabel": {
     "description": "The label of the optional host-provided display name of the read source (§D1: the LABEL is shown, never a path — the library stores and displays no paths)."
   },
+  "importActionMerge": "Merge into the saved document",
+  "@importActionMerge": {
+    "description": "The mode indicator of the Import review (`proposal_1.md` visual review row 3): names the command the review commits — an amendment-49 MERGE into the saved document — so a reviewer is never left to guess whether the sample is merged or the whole document replaced. Literal text because the review offers exactly one mode; a second mode is a separate surface that must extend this line rather than hide behind it."
+  },
+  "importSecretsOutcome": "What happens to local secrets",
+  "@importSecretsOutcome": {
+    "description": "The section header of the promoted secret-preservation outcome in the Import review (`proposal_1.md` visual review row 3: the review tells WHAT HAPPENS TO LOCAL SECRETS before the raw JSON and before the commit). The line under it names the ACTIVE `preserveLocalSecrets` policy with the existing `importPreserveLabel = on/off` spelling, never a paraphrase."
+  },
+  "importShowDetails": "Show details",
+  "@importShowDetails": {
+    "description": "The collapsed state of the raw-JSON label toggle in the Import review (`proposal_1.md` visual review row 3: the raw merged candidate lives under Show details, after the source, the action, the diff and the secret outcome; `proposal_1.md` 119-120 forbids icon-only controls, so the toggle always carries this text). It is a pure panel-local view toggle: it never re-runs the preview, commits anything, or resets the draft or the focus."
+  },
+  "importHideDetails": "Hide details",
+  "@importHideDetails": {
+    "description": "The expanded state of the raw-JSON label toggle in the Import review: the label flips to this wording while the `import-candidate-title`/`import-candidate-body` (or `import-candidate-hidden`) section is on screen, so the control names what the next tap does (`proposal_1.md` visual review row 3)."
+  },
   "importFlagsTitle": "Merge flags",
   "@importFlagsTitle": {
     "description": "The section header of the active merge flags in the Import review (§D1: preference, arrayMode, loadPreference, preserveLocalSecrets shown with their values; the values are the core enum labels, not chrome text)."
@@ -911,5 +927,33 @@
   "lkgRetry": "Retry",
   "@lkgRetry": {
     "description": "The button the storageError outcome offers (§D4: re-issue the read-only query and nothing else)."
+  },
+  "actionApplyChanges": "Apply changes",
+  "@actionApplyChanges": {
+    "description": "The PRIMARY toolbar action (key `toolbar-apply`): commits the whole staged draft through the single write path of SPEC.md amendment 8 — one batch, saved by one write or not at all. The toolbar renders the staged-operation count after this label as 'Apply changes (N)', where N is the number of operations the draft holds; the count is data from the controller, never chrome text, so no ICU placeholder is introduced here. The label deliberately names the action ('changes') rather than the mechanics ('batch')."
+  },
+  "actionDiscard": "Discard",
+  "@actionDiscard": {
+    "description": "The SECONDARY toolbar action (key `toolbar-revert`, renamed from 'Revert'): drops the whole staged draft and leaves the stored document untouched. Deliberately quieter than the primary action so the emphasized pair reads Apply changes / Discard; the underlying command is unchanged (AisetEditorController.revert)."
+  },
+  "sectionDocumentTools": "Document tools",
+  "@sectionDocumentTools": {
+    "description": "The toolbar overflow that gathers the document-level read commands — the read-only raw source view and the reread (SPEC.md amendment 14, proposal_1.md VISUAL row 1: 'put source/reload with document tools'). The label is both the overflow button's label and the heading of its inline list; the rows themselves keep naming each command."
+  },
+  "hintDocumentTools": "Document tools: the raw source view and rereading the document",
+  "@hintDocumentTools": {
+    "description": "The hint of the `toolbar-document` overflow command: tapping it reveals the document-level read commands (Source, Reload) that no longer share the primary command run."
+  },
+  "detailsTechnicalShow": "Show technical details",
+  "@detailsTechnicalShow": {
+    "description": "The collapsed state of the editor's global technical-details disclosure (`proposal_1.md` VISUAL row 2: 'keep technical keys/types available in details'). The key `row-key:<pointer>` of every row and the `row-type:<pointer>` chip of every row are hidden while the disclosure is collapsed, and this wording names what the next tap does because `proposal_1.md` 119-120 forbids icon-only controls. It is a pure view toggle: it never resets the staged draft or the focus, and it never hides a security, read-only or error state (see `hintTechnicalDetails`)."
+  },
+  "detailsTechnicalHide": "Hide technical details",
+  "@detailsTechnicalHide": {
+    "description": "The expanded state of the editor's global technical-details disclosure: the wording flips to this while `row-key:`/`row-type:` are on screen, so the control always names the action the next tap performs (`proposal_1.md` VISUAL row 2, and 119-120's no-icon-only rule)."
+  },
+  "hintTechnicalDetails": "Technical details: the stored key and the type of each setting. Security, read-only, pending and error states stay visible either way.",
+  "@hintTechnicalDetails": {
+    "description": "The hint the technical-details disclosure publishes to semantics (the amendment-40 rule that every control carries one). It states both halves of `proposal_1.md` VISUAL row 2's acceptance: keys and types are available in details, while the security (`chip-secret`), read-only (`chip-readonly`), required/const (`chip-required`/`chip-const`), pending (`chip-pending`) and invalid (`chip-invalid`) indicators are NEVER part of the disclosure and never hidden by collapsing it."
   }
 }

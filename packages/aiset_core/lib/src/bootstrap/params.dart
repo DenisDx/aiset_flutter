@@ -97,6 +97,7 @@ final class AisetBootstrap {
     this.limits = Limits.defaultProfile,
     this.service,
     this.audit,
+    this.onAuditSinkFailure,
   });
 
   /// The chosen source: the mode plus the constructed adapter
@@ -182,6 +183,14 @@ final class AisetBootstrap {
   /// the outcome labels and stable codes — never paths or values
   /// (`SPEC.md` amendments 26 and 36).
   final AuditSink? audit;
+
+  /// The value-free diagnostic for a sink that threw
+  /// (`proposal_1.md` item 3), used for this run's own `bootstrap`
+  /// record and passed to the [AisetService] this run creates (so it is
+  /// ignored, exactly as [audit] is, when [service] is given — that
+  /// service carries its own hook). See [AuditSinkFailureListener]: the
+  /// dropped payload is never handed to it.
+  final AuditSinkFailureListener? onAuditSinkFailure;
 
   /// Executes amendment 11's order exactly. It NEVER
   /// throws for an outcome in the amendment's classes: a parameter

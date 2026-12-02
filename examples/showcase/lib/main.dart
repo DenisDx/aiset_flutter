@@ -223,6 +223,12 @@ class _ShowcaseAppState extends State<ShowcaseApp> {
   /// resources, and this example adds no keys). It names the wired
   /// host capabilities and carries the two demo controls of
   /// `SPEC.md` amendment 27 / APP-01.
+  ///
+  /// Visual review row 3 of `proposal_1.md`: the whole panel is a
+  /// clearly labelled **Demo tools** section, not a second app
+  /// title. The editor above stays the primary surface, so both demo
+  /// controls share ONE low emphasis class, and the implementation
+  /// notes sit under the same heading as subordinate detail.
   Widget _demoPanel() {
     final connected = widget.runtime.primary != null;
     final textTheme = Theme.of(context).textTheme;
@@ -232,8 +238,42 @@ class _ShowcaseAppState extends State<ShowcaseApp> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Aiset showcase — operational surface',
+          Text('Demo tools',
+              key: const ValueKey<String>('showcase-demo-heading'),
               style: textTheme.titleSmall),
+          // Which host this belongs to, said as a quiet caption rather
+          // than by giving the panel a competing title.
+          Text(
+            'Host chrome of the Aiset showcase example: demonstrations '
+            'and implementation notes, not editor commands.',
+            style: textTheme.bodySmall,
+          ),
+          const SizedBox(height: 6),
+          // DEMO controls, deliberately not primary actions: the
+          // editor's own command controls are bordered, so
+          // these use the quietest Material class (TextButton,
+          // borderless) and share it — no emphasis asymmetry
+          // between the two.
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              TextButton(
+                key: const ValueKey<String>('showcase-simulate'),
+                onPressed: connected ? () => _demoSetVolume(sentinel: false) : null,
+                child: const Text('Simulate external change'),
+              ),
+              TextButton(
+                key: const ValueKey<String>('showcase-demo-fail'),
+                onPressed: connected ? () => _demoSetVolume(sentinel: true) : null,
+                child: const Text('Demonstrate a failed apply'),
+              ),
+            ],
+          ),
+          const Divider(height: 16),
+          Text('Implementation notes', style: textTheme.labelSmall),
+          // The wired host capabilities, as detail inside the
+          // section.
           Text(
             connected
                 ? 'Import reader: assets/import_sample.json5 · Export sink: '
@@ -241,23 +281,6 @@ class _ShowcaseAppState extends State<ShowcaseApp> {
                     'Last-known-good: ${widget.runtime.lastKnownGood != null ? 'backup chain wired' : 'no chain on this platform — the panel says so'}'
                 : 'Not connected.',
             style: textTheme.bodySmall,
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              FilledButton(
-                key: const ValueKey<String>('showcase-simulate'),
-                onPressed: connected ? () => _demoSetVolume(sentinel: false) : null,
-                child: const Text('Simulate external change'),
-              ),
-              OutlinedButton(
-                key: const ValueKey<String>('showcase-demo-fail'),
-                onPressed: connected ? () => _demoSetVolume(sentinel: true) : null,
-                child: const Text('Demonstrate a failed apply'),
-              ),
-            ],
           ),
           // The honest on-screen label the design requires: this
           // failure is a DEMONSTRATION produced by the example's own

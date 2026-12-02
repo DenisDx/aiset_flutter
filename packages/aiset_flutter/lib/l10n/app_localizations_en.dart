@@ -614,6 +614,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importSourceLabel => 'Selected source';
 
   @override
+  String get importActionMerge => 'Merge into the saved document';
+
+  @override
+  String get importSecretsOutcome => 'What happens to local secrets';
+
+  @override
+  String get importShowDetails => 'Show details';
+
+  @override
+  String get importHideDetails => 'Hide details';
+
+  @override
   String get importFlagsTitle => 'Merge flags';
 
   @override
@@ -728,4 +740,27 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lkgRetry => 'Retry';
+
+  @override
+  String get actionApplyChanges => 'Apply changes';
+
+  @override
+  String get actionDiscard => 'Discard';
+
+  @override
+  String get sectionDocumentTools => 'Document tools';
+
+  @override
+  String get hintDocumentTools =>
+      'Document tools: the raw source view and rereading the document';
+
+  @override
+  String get detailsTechnicalShow => 'Show technical details';
+
+  @override
+  String get detailsTechnicalHide => 'Hide technical details';
+
+  @override
+  String get hintTechnicalDetails =>
+      'Technical details: the stored key and the type of each setting. Security, read-only, pending and error states stay visible either way.';
 }

@@ -306,6 +306,16 @@ final class AisetRemoteDocumentApiStorage implements AisetStorage {
   /// returned [RawAnswer] — no shared mutable
   /// channel, so concurrent adapter calls cannot
   /// cross their bodies.
+  ///
+  /// The answer is buffered under [Limits.maxFileSize], the
+  /// same budget [_preflightRefusal] applies to a candidate: the
+  /// stored document is what comes back, and an over-large
+  /// response stops the read instead of being allocated
+  /// first. A breach is the `response-too-large` failed
+  /// round trip, which [classifyRaw] reads as
+  /// [RawUncertain] — so an over-budget acknowledgement of a
+  /// conditional save is UNCERTAIN (re-read), never a refusal and
+  /// never a repeated write.
   Future<RawAnswer> _askRaw(
     String method,
     Map<String, String> headers, [
@@ -319,6 +329,7 @@ final class AisetRemoteDocumentApiStorage implements AisetStorage {
       bodyBytes: bodyText == null ? null : utf8Bytes(bodyText),
       contentType: 'application/octet-stream',
       extraHeaders: headers,
+      maxResponseBytes: config.limits.maxFileSize,
     );
     return classifyRaw(response);
   }

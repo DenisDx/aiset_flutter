@@ -58,6 +58,15 @@ void main() {
 
   Finder rowValue(String path) =>
       find.byKey(ValueKey<String>('row-value:$path'), skipOffstage: false);
+  // proposal_1 VISUAL row 2: a top-level container's human
+  // title now renders BOTH as the `section-heading:<path>`
+  // group header and as the container row's own `row-title`
+  // text, so a bare `find.text(title)` sees two. These
+  // assertions target the ROW, so scope them to the node-row
+  // subtree; the heading is covered by
+  // `editor_form_layout_test.dart`.
+  Finder nodeRow(String path) =>
+      find.byKey(ValueKey<String>('node-row:$path'), skipOffstage: false);
   Finder rowTitle(String path) =>
       find.byKey(ValueKey<String>('row-title:$path'), skipOffstage: false);
   Finder rowToggle(String path) =>
@@ -98,6 +107,19 @@ void main() {
     await tester.pump();
   }
 
+  /// Opens the global technical-details disclosure
+  /// (`proposal_1.md` VISUAL row 2 moved the stored `row-key:` text
+  /// and the `row-type:` chip behind it). Only the tests that
+  /// assert on a KEY or a TYPE need this; every indicator chip is
+  /// asserted in its shipped (collapsed) state.
+  Future<void> showTechnicalDetails(WidgetTester tester) async {
+    await tester.tap(
+        affordance('details-technical-toggle'), warnIfMissed: false);
+    await tester.pump();
+    expect(affordance('row-key:/ui/volume'), findsOneWidget,
+        reason: 'precondition: the disclosure really opened');
+  }
+
   /// Every rendered Text in the tree (offstage included) —
   /// the surface the SEC-01 scan reads.
   String renderedText(WidgetTester tester) {
@@ -116,15 +138,37 @@ void main() {
       await pumpEditor(tester);
       expect(find.text(AisetEditorStrings.labelRoot), findsOneWidget,
           reason: 'the root row');
-      expect(find.text('Interface'), findsOneWidget,
+      // proposal_1 VISUAL row 2: the container's
+      // human title now appears TWICE — once as
+      // the `section-heading:/ui` group header and once as
+      // this row's own `row-title:/ui` text. The pre-existing
+      // intent of THIS assertion is that the ROW renders its
+      // title, so scope the finder to the row subtree
+      // (the heading is separately tested by
+      // `editor_form_layout_test.dart`).
+      expect(
+          find.descendant(
+              of: nodeRow('/ui'), matching: find.text('Interface')),
+          findsOneWidget,
           reason: 'the object section renders its title');
       expect(find.text('Volume'), findsOneWidget);
-      expect(find.text('Connection'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: nodeRow('/api'), matching: find.text('Connection')),
+          findsOneWidget);
       expect(find.text('Host'), findsOneWidget);
       expect(find.text('Which voice speaks'), findsOneWidget,
           reason: 'the descriptor description renders as contextual mini-help');
-      // The pointer token shows next to a titled row too.
+      // The pointer token shows UNDER a titled row when the
+      // technical details are open (`proposal_1.md` VISUAL row 2:
+      // the key is available in details, and the disclosure is
+      // what keeps it off the ordinary line). Collapsed it is not
+      // painted at all — pinned by
+      // `editor_details_disclosure_test.dart`.
+      await showTechnicalDetails(tester);
       expect(find.text('volume'), findsOneWidget);
+      expect(rowTitle('/ui/volume'), findsOneWidget,
+          reason: 'and the title keeps its own line in the name column');
     });
 
     testWidgets('a titled object row collapses and reopens on tap',
@@ -134,7 +178,11 @@ void main() {
       await tapToggle(tester, '/ui');
       expect(find.text('Volume'), findsNothing, reason: 'the subtree is hidden');
       expect(find.text('Sound'), findsNothing);
-      expect(find.text('Connection'), findsOneWidget, reason: 'a sibling stays open');
+      expect(
+          find.descendant(
+              of: nodeRow('/api'), matching: find.text('Connection')),
+          findsOneWidget,
+          reason: 'a sibling stays open');
       await tapToggle(tester, '/ui');
       expect(find.text('Volume'), findsOneWidget, reason: 'the tap reopens it');
     });
@@ -149,7 +197,13 @@ void main() {
       // One tap in a collapsed tree reveals the tapped node AND
       // its ancestor chain, level by level.
       await tapToggle(tester, '');
-      expect(find.text('Interface'), findsOneWidget);
+      // proposal_1 VISUAL row 2: revealing the level renders
+      // BOTH the `section-heading:/ui` group header and the
+      // `row-title:/ui` text, so scope the row assertion to the row.
+      expect(
+          find.descendant(
+              of: nodeRow('/ui'), matching: find.text('Interface')),
+          findsOneWidget);
       expect(find.text('Volume'), findsNothing,
           reason: 'the first level opens without auto-expanding everything');
       await tapToggle(tester, '/ui');
@@ -307,15 +361,32 @@ void main() {
       expect(store.text, contains('"amy smith"'));
       expect(valueText(tester, '/ui/voice'), '"amy smith"');
 
-      // The enum leaf: choice buttons feed the buffer; the
-      // commit stages the chosen literal (quoted for a string node).
+      // The enum leaf: its declared values render as
+      // labeled selector chips (proposal_1 row 1) and the
+      // raw text field is NOT offered — the chip set is the
+      // closed vocabulary. Tapping a chip SELECTS it (the
+      // `selected` semantics flag, so the state is not
+      // color-only) and the commit stages the chosen
+      // literal (quoted for a string node).
+      // The `enum` TYPE label is technical data, so this
+      // assertion opens the disclosure first (row 2); the chip
+      // and commit behavior below it are unchanged.
+      await showTechnicalDetails(tester);
       await openEditor(tester, '/ui/mode');
       expect(find.text(AisetEditorStrings.typeEnum), findsWidgets);
       expect(affordance('editor-choice:/ui/mode:sport'), findsOneWidget);
+      expect(editorField('/ui/mode'), findsNothing,
+          reason: 'a closed enum set hides the raw text input');
       await tester.tap(affordance('editor-choice:/ui/mode:sport'), warnIfMissed: false);
       await tester.pump();
-      expect(tester.widget<EditableText>(editorField('/ui/mode')).controller.text,
-          'sport');
+      expect(
+          tester
+              .widget<Semantics>(
+                  affordance('editor-choice-label:/ui/mode:sport'))
+              .properties
+              .selected,
+          isTrue,
+          reason: 'the tapped chip is now the selected state');
       await tester.tap(editorButton('commit', '/ui/mode'), warnIfMissed: false);
       await tester.pump();
       expect(controller.pendingOperations.single.valueText, '"sport"');
@@ -521,7 +592,9 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byType(AisetEditor), findsOneWidget);
       expect(rowTitle(''), findsOneWidget);
-      expect(find.text('Interface'), findsOneWidget);
+      expect(nodeRow('/ui'), findsOneWidget);
+      expect(find.descendant(of: nodeRow('/ui'), matching: find.text('Interface')),
+          findsOneWidget);
     });
 
     testWidgets('the rowDecorator slot wraps the default content', (tester) async {
@@ -532,7 +605,9 @@ void main() {
             : content,
       );
       expect(affordance('decorated-ui'), findsOneWidget);
-      expect(find.text('Interface'), findsOneWidget,
+      expect(
+          find.descendant(of: nodeRow('/ui'), matching: find.text('Interface')),
+          findsOneWidget,
           reason: 'the default content still renders inside the decorator');
     });
   });

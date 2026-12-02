@@ -5,7 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'test_utils/render_fixtures.dart';
 
 // s4p-align: the geometry barrier for the two row-alignment defects
-// measured in `qa_evidence/u1_web1600_coords.txt`.
+// measured in `qa_evidence/u1_web1600_coords.txt`, EXTENDED by
+// `proposal_1.md` VISUAL row 2's cross-sibling value alignment.
 //
 //  * ALIGN-01: the tree-depth indent must apply to the WHOLE row block
 //    (first line + action line + description line + indicator chips),
@@ -13,7 +14,13 @@ import 'test_utils/render_fixtures.dart';
 //  * ALIGN-02: the leading slot must have ONE width for a container row
 //    (expand/collapse glyph) and a leaf row (spacer) alike, so every row
 //    at a given depth starts its chip/title/value columns at the
-//    same x.
+//    same x;
+//  * ALIGN-03 (row 2 "align names and values across siblings"): at a wide
+//    (capped 840) surface every row puts its VALUE group at one
+//    x — the fixed-width name column in front of it is what makes
+//    the columns line up. The alignment is the whole point of
+//    the name column, so it is measured across siblings
+//    with DIFFERENT title widths and at DIFFERENT depths.
 //
 // The assertions read PAINTED GEOMETRY (`getTopLeft` /
 // `getRect`) of the real rendered row parts, keyed by the row's own
@@ -24,6 +31,13 @@ import 'test_utils/render_fixtures.dart';
 // The row's decoration box (the separator hairline and
 // the reveal highlight) is asserted to stay full-bleed, because hoisting
 // the indent must not move it.
+//
+// Row 2 moved the technical `row-key:`/`row-type:` text behind the global
+// `details-technical-toggle` disclosure, so this file OPENS it before
+// measuring a type chip or a key line. The
+// SECURITY/STATE chips (`chip-*`) are asserted to be there
+// either way by `editor_details_disclosure_test.dart`, never here: those
+// assertions would pass collapsed and so prove nothing about the disclosure.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -34,6 +48,15 @@ void main() {
   /// padding plus one `indent` step per tree depth, applied ONCE.
   double contentLeft(int depth) =>
       density.rowHorizontal + spacing.indent * depth;
+
+  /// The name column's fixed width, mirrored from the private
+  /// `_kAisetNameColumnWidth` in `editor_rows.dart`. A layout
+  /// constant, not a theme token (see the doc there).
+  const double kNameColumnWidth = 260;
+
+  /// The gap between the name column and the value group, mirrored
+  /// from `_kAisetValueColumnGap`.
+  const double kValueColumnGap = 12;
 
   Future<void> pumpEditor(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1200, 4000);
@@ -48,8 +71,27 @@ void main() {
   Finder key(String keyName) =>
       find.byKey(ValueKey<String>(keyName), skipOffstage: false);
 
+  /// Opens the global technical-details disclosure so `row-key:`/`row-type:`
+  /// exist for the measurements that name them.
+  Future<void> showTechnicalDetails(WidgetTester tester) async {
+    await tester.tap(
+        key('details-technical-toggle'), warnIfMissed: false);
+    await tester.pump();
+    expect(key('row-type:/ui/volume'), findsOneWidget,
+        reason: 'precondition: the details really opened');
+  }
+
+  // proposal_1 VISUAL row 2 centers the form in a capped-width
+  // box, so the absolute page-x of every row shifts by
+  // (viewport − cap)/2. The ALIGN-01/02 contract is about the
+  // RELATIVE indentation of rows within the tree, so the
+  // measurement is anchored on the tree itself, not on the
+  // viewport. A centered form preserves every
+  // depth-indent and title/value/toggle-slot relationship inside the
+  // tree — that is exactly what these assertions are for.
   double leftOf(WidgetTester tester, String keyName) =>
-      tester.getTopLeft(key(keyName)).dx;
+      tester.getTopLeft(key(keyName)).dx -
+      tester.getTopLeft(key('aiset-editor-tree')).dx;
 
   // -- ALIGN-01: one depth indent for the whole row block ---------------------
 
@@ -97,14 +139,23 @@ void main() {
       // The SECOND affordance of the same line flows inside the
       // Wrap: it proves the action line is one indented row,
       // not one chip pinned to the page edge.
-      final removeBox = tester.getRect(key('row-action-remove:/profiles/p1'));
+      final removeBox =
+          tester.getRect(key('row-action-remove:/profiles/p1'));
       expect(leftOf(tester, 'row-action-rename:/profiles/p1'),
-          closeTo(removeBox.right + spacing.chipGap, 0.01));
+          closeTo(removeBox.right - tester.getRect(key('aiset-editor-tree')).left +
+              spacing.chipGap,
+              0.01));
     });
 
     testWidgets('types and constraints form one non-interactive group after the value',
         (tester) async {
       await pumpEditor(tester);
+      // The TYPE is technical data (`proposal_1.md` VISUAL
+      // row 2), so this group measures the disclosure OPEN.
+      // The flag chips need no such precondition —
+      // `editor_details_disclosure_test.dart` pins that they
+      // render either way.
+      await showTechnicalDetails(tester);
 
       for (final (path, flag) in [
         ('/pinned', 'const'), ('/api/token', 'secret'),
@@ -148,6 +199,83 @@ void main() {
     });
   });
 
+  // -- ALIGN-03: values align across siblings (row 2) ----------------------
+
+  group('ALIGN-03: the value column starts at one x across siblings', () {
+    testWidgets('sibling rows whose titles differ in width put '
+        'their `row-value` at the SAME left edge at the capped '
+        'wide width — in both disclosure states', (tester) async {
+      await pumpEditor(tester);
+
+      // The tree is the capped 840 form here (viewport
+      // 1200), so every row really is in the TWO-COLUMN shape:
+      // the content box is 840 - 2 * rowHorizontal =
+      // 824 wide, and after the toggle slot it hands the flow
+      // 824 - toggleSlot = 798 >= 2 * 260 + 6 + 2 * 12 =
+      // 550, which is the threshold.
+      final tree = tester.getRect(key('aiset-editor-tree'));
+      expect(tree.width, closeTo(840, 0.01),
+          reason: 'precondition: a capped, centered wide form');
+
+      // `/ui` is the depth-1 CONTAINER sibling (its value
+      // is the `{…}` marker); `/pinned`, `/locked` and `/must`
+      // are the depth-1 LEAF siblings. Four different title
+      // widths, one expected value x.
+      //
+      // COLLAPSED (the shipped default) first: the name column holds
+      // only the title, and the value group still starts
+      // at the same fixed x.
+      for (final path in ['/ui', '/pinned', '/locked', '/must']) {
+        expect(leftOf(tester, 'row-value:$path'),
+            closeTo(contentLeft(1) + spacing.toggleSlot + kNameColumnWidth + kValueColumnGap, 0.01),
+            reason: 'every sibling\'s value column starts at the name '
+                'column edge + the fixed name column + the '
+                'inter-column gap, whatever the title width '
+                '($path)');
+      }
+      // The point of the whole exercise, stated WITHOUT
+      // reference to the constant: the four values share one x.
+      final collapsedXs = [
+        for (final path in ['/ui', '/pinned', '/locked', '/must'])
+          leftOf(tester, 'row-value:$path'),
+      ];
+      expect(collapsedXs.toSet().length, 1,
+          reason: 'identical value x across siblings: $collapsedXs');
+
+      // EXPANDED: the key line joins the name column and
+      // the type chip joins the value group; the COLUMNS
+      // do not move.
+      await showTechnicalDetails(tester);
+      for (final path in ['/ui', '/pinned', '/locked', '/must']) {
+        expect(leftOf(tester, 'row-value:$path'),
+            closeTo(collapsedXs.first, 0.01),
+            reason: 'opening the details must not move the value column '
+                '($path)');
+      }
+
+      // Depth 2 is its own aligned set: the children of `/ui`
+      // and `/api` plus the array item all share one x that
+      // is exactly one `indent` step right of the depth-1 x.
+      final depth2 = [
+        '/ui/volume',
+        '/ui/voice',
+        '/ui/mode',
+        '/ui/sound',
+        '/api/token',
+        '/api/host',
+        '/tags/0',
+        '/profiles/p1',
+      ];
+      for (final path in depth2) {
+        expect(leftOf(tester, 'row-value:$path'),
+            closeTo(collapsedXs.first + spacing.indent, 0.01),
+            reason: 'a depth-2 sibling aligns one indent step from the '
+                'depth-1 column ($path)');
+      }
+    });
+
+  });
+
   // -- ALIGN-02: one leading slot for container AND leaf rows -------------
 
   group('ALIGN-02: the leading slot is one width for both row kinds', () {
@@ -185,7 +313,8 @@ void main() {
       // in the FIRST LINE's value slot, so its own hint line — the first
       // child of the editor column — begins exactly where the value text
       // was, and the field box adds only its own inner padding.
-      final valueLeft = tester.getRect(key('row-value:/ui/volume')).left;
+      final valueLeft = tester.getRect(key('row-value:/ui/volume')).left -
+          tester.getRect(key('aiset-editor-tree')).left;
       expect(leftOf(tester, 'row-title:/ui/volume'),
           closeTo(contentLeft(2) + spacing.toggleSlot, 0.01),
           reason: 'a leaf row reserves the token slot at its depth');

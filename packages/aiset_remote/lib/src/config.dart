@@ -89,6 +89,11 @@ final class RemoteCaller {
 
   /// Sends one request with the configured timeout/headers and
   /// decodes the answer.
+  ///
+  /// The response is buffered under
+  /// [Limits.maxBodySize]: an envelope answer is a service
+  /// body, and the budget is enforced WHILE the transport
+  /// reads, so an oversized answer never allocates itself first.
   Future<RemoteAnswer> ask(
     String method,
     String suffix, {
@@ -105,7 +110,8 @@ final class RemoteCaller {
         jsonBody: jsonBody,
         bodyBytes: bodyBytes,
         contentType: contentType,
-        cancel: cancel);
+        cancel: cancel,
+        maxResponseBytes: config.limits.maxBodySize);
     return decodeEnvelope(response);
   }
 
@@ -156,6 +162,15 @@ final class RemoteCaller {
 /// port. Lives here (not on the config) so
 /// both the JSON and raw document routes
 /// share it.
+///
+/// [maxResponseBytes] is the CALLER's byte budget for the answer
+/// (`proposal_1.md` #4): the transport enforces it while
+/// reading and reports a breach as the
+/// `kRemoteResponseTooLarge` failed round trip — never a
+/// status — so an over-budget WRITE acknowledgement keeps the
+/// profiles' existing uncertain-write mapping.
+/// `null` (the default) sets no bound for a host transport that has
+/// no budget to speak of.
 Future<RemoteResponse> sendGuarded(
   AisetRemoteConfig config, {
   required String method,
@@ -166,6 +181,7 @@ Future<RemoteResponse> sendGuarded(
   String contentType = 'application/json; charset=utf-8',
   Map<String, String>? extraHeaders,
   Future<void>? cancel,
+  int? maxResponseBytes,
 }) async {
   try {
     return await config.transport.send(RemoteRequest(
@@ -178,6 +194,7 @@ Future<RemoteResponse> sendGuarded(
       headers: {...config.headers, ...?extraHeaders},
       timeout: config.requestTimeout,
       cancel: cancel,
+      maxResponseBytes: maxResponseBytes,
     ));
   } on Object {
     return RemoteResponse.failed('transport-error');

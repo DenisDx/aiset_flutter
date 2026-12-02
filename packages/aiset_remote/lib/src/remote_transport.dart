@@ -38,6 +38,7 @@ final class RemoteRequest {
     this.headers = const {},
     this.timeout,
     this.cancel,
+    this.maxResponseBytes,
   });
 
   /// The HTTP method, upper case (`GET` / `POST` / `PUT` / `DELETE`).
@@ -85,9 +86,38 @@ final class RemoteRequest {
   /// the state is re-read, the write is not repeated).
   final Future<void>? cancel;
 
+  /// The largest response body this call may buffer, in bytes; `null`
+  /// means the request sets no bound.
+  ///
+  /// The budget is enforced WHILE READING, so a response of unknown
+  /// (chunked) length cannot make the transport allocate past
+  /// it: the moment the running total would cross the budget the
+  /// read stops and the answer is
+  /// `RemoteResponse.failed([kRemoteResponseTooLarge])`. That is a
+  /// FAILED ROUND TRIP like a timeout, never a fabricated status, so
+  /// a WRITE whose acknowledgement was too large to read stays in the
+  /// uncertain class of amendment 8 (re-read, do not repeat).
+  ///
+  /// DECISION(response-budget): the budget is the CALLER's policy, not
+  /// the transport's, so the transport stays policy-free. The two
+  /// profiles pass their own `Limits` byte bound: `maxFileSize` for
+  /// the raw document route, `maxBodySize` for the envelope routes. A
+  /// host transport that cannot enforce the bound says so by
+  /// ignoring it; it MUST NOT then promise bounded memory.
+  final int? maxResponseBytes;
+
   @override
   String toString() => 'RemoteRequest($method $path)';
 }
+
+/// The [RemoteResponse.transportFailure] name of a response body that
+/// crossed [RemoteRequest.maxResponseBytes] while it was read.
+///
+/// It is a stable, value-free token: it names no byte count, no URL, no
+/// header and never any part of the response, so it can
+/// travel into an audit payload or a failure `detail` unchanged
+/// (`SPEC.md` amendment 26: diagnostics carry no content or credentials).
+const String kRemoteResponseTooLarge = 'response-too-large';
 
 /// One remote answer, in transport-neutral form.
 ///
@@ -100,39 +130,46 @@ final class RemoteRequest {
 /// [status].
 final class RemoteResponse {
   /// Creates a transport-neutral answer.
-  const RemoteResponse._({
+  RemoteResponse._({
     required this.transportCompleted,
     this.status = 0,
-    this.bodyText = '',
+    String? text,
     this.bodyBytes,
     this.headers = const {},
     this.transportFailure = '',
-  });
+  }) : _bodyText = text;
 
-  /// A server answered with [status] and this text body.
-  /// [bodyBytes] SHOULD carry the same bytes verbatim
+  /// A server answered with [status] and this body.
+  ///
+  /// [bodyBytes] SHOULD carry the response bytes verbatim
   /// (the `document_api` routes need them for the
   /// BOM-exact revision, `SPEC.md` amendment 3); a transport that
   /// cannot provide them leaves it `null` and the
   /// raw-text routes then fail honestly rather than
   /// hashing a possibly-BOM-stripped string.
+  ///
+  /// [bodyText] is the decoded form for a transport that has it
+  /// already; leaving it out means "derive it from
+  /// [bodyBytes] on first use", which is what the native leaf does so
+  /// that a raw byte response costs no second buffer and no
+  /// unrequested UTF-8 decode.
   factory RemoteResponse.http(
     int status, {
-    String bodyText = '',
+    String? bodyText,
     List<int>? bodyBytes,
     Map<String, String> headers = const {},
   }) =>
       RemoteResponse._(
         transportCompleted: true,
         status: status,
-        bodyText: bodyText,
+        text: bodyText,
         bodyBytes: bodyBytes,
         headers: headers,
       );
 
   /// No server answered: [reason] names it (`timeout`,
-  /// `connection-failed`, `cancelled`, …). It never contains
-  /// response content or credentials.
+  /// `connection-failed`, `cancelled`, `response-too-large`, …). It never
+  /// contains response content or credentials.
   factory RemoteResponse.failed(String reason) =>
       RemoteResponse._(transportCompleted: false, transportFailure: reason);
 
@@ -148,10 +185,22 @@ final class RemoteResponse {
   /// baseline's JSON answers never begin with a BOM, and
   /// BOM-prefixed DOCUMENT text travels inside JSON string
   /// values, where the character is an ordinary one.
-  final String bodyText;
+  ///
+  /// Decoded LAZILY from [bodyBytes] on first access when the
+  /// transport did not decode it itself, so a consumer that only
+  /// needs the bytes (the raw document route) never pays for a
+  /// decoded copy of the whole body. `''` when there is neither text
+  /// nor bytes. A malformed byte sequence becomes U+FFFD rather than
+  /// throwing — reading text out of a body that is not valid
+  /// UTF-8 is the caller's business, and the codec classifies it.
+  String get bodyText =>
+      _bodyText ??= bodyBytes == null ? '' : utf8.decode(bodyBytes!, allowMalformed: true);
+
+  String? _bodyText;
 
   /// The exact response bytes, when the transport kept them.
   final List<int>? bodyBytes;
+
 
   /// Response headers, lowercase keys. The `document_api`
   /// conditional contract reads `ETag` from here

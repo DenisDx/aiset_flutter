@@ -160,7 +160,7 @@ the host's to document.
 | `resolver` / `typedefSources` / `fragments` / `layers` | The `${VAR}` value layers, descriptor typedefs, mounted descriptor fragments and mounted data layers. |
 | `allowSingleWriterStorage` | Your explicit acceptance of an adapter with no conditional write. |
 | `limits` | The resource-limit profile (lengths, ranges, the pattern budget). |
-| `service` / `audit` | Register this document into an existing `AisetService`, and receive its audit events. |
+| `service` / `audit` | Register this document into an existing `AisetService`, and receive its audit events. A sink is host code, so an optional `onAuditSinkFailure` listener reports a sink that throws; the durable write result of that commit is never corrupted by it. |
 
 **Visual style** is configuration too, not a fork: `AisetStyleTokens.fromMap` /
 `aisetThemeFromTokens` accept a flat token document (colors, font sizes, spacing, radius,
@@ -176,19 +176,29 @@ The generated editor renders the whole descriptor tree: sections and nodes, per-
 are drawn distinctly), validation chips per path, the absent-keys view, search and reveal,
 and inline edit / add / rename / move commands. Each row starts with the setting name and
 value; the quieter group beside them shows the type and flags such as *read-only* or
-*protected*. These labels are informational. **Every command goes back through the service
-pipeline** — the UI advises with permission and capability checks, and the service decides.
+*protected*, and the raw key and type live under a **technical details** toggle —
+security and error states are never hidden by it. A plain `bool` or `enum` is a
+labeled switch or selector rather than a text field, and every tap control — row
+chips and toolbar commands alike — also has an ENTER/SPACE keyboard path.
+These labels are informational. **Every command goes back through the
+service pipeline** — the UI advises with permission and capability checks, and the service
+decides.
 
 Day-to-day loop: edit → the draft accumulates staged operations → **Validate** previews the
-candidate → **Apply** commits the whole batch as one conditional write or not at all. A
-`REVISION_CONFLICT` preserves your draft untouched so you can re-read and rebase.
+candidate → **Apply changes (N)** commits the whole batch as one conditional write or not at
+all. A `REVISION_CONFLICT` preserves your draft untouched so you can re-read and
+rebase; an edit you stage while a write is in flight is not swept up by that write.
 
 The overflow **operations** menu holds the four document operations. Their availability
 is honest (§ "no seam, no command"):
 
 - **Import JSON5** — enabled only when you pass `importReader`. Reads a source through
-  your seam, runs a real dry run, shows the merge flags, the affected pointers and the merged
-  candidate, and commits only on your confirmation.
+  your seam, runs a real dry run, and reviews it in the order a reader needs: the file,
+  what will change, what happens to local secrets, the merge options, the resulting
+  candidate under **Show details**. The commit is bound to the candidate that was
+  actually reviewed, and it goes through the same permission, boundary and
+  revision-checked write checks as any other commit. The shipped panel merges; whole-document
+  replacement is available from the core API (`ImportMode.replaceDocument`).
 - **Export JSON5** — enabled only when you pass `exportSink`. Exports the saved version through
   `exportDocument`; secret values are omitted unless you explicitly turn
   secret export on, which needs both secret permissions plus a separate confirmation tick.

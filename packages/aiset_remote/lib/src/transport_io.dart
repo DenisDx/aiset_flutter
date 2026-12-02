@@ -26,14 +26,23 @@
 /// fresh connection for later requests on this instance — the
 /// honest trade for a deadline that never leaves a
 /// half-read socket behind.
+///
+/// A `RemoteRequest.maxResponseBytes` is enforced WHILE the
+/// body is read (see `response_buffer.dart`): the moment the
+/// budget would be crossed the subscription is cancelled and the
+/// answer is the failed round trip `response-too-large`. It is a
+/// transport failure, NOT an invented status, precisely so that a
+/// WRITE whose acknowledgement was too large to read stays in the
+/// uncertain class of amendment 8 (the state is re-read, the write is
+/// not repeated).
 library;
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'remote_transport.dart';
+import 'response_buffer.dart';
 
 /// Builds the platform HTTP transport for [endpoint], the full
 /// base URL of the backend API, e.g.
@@ -65,7 +74,7 @@ class _IoHttpTransport implements RemoteTransport {
     }
     final timeout = request.timeout;
     final deadline = timeout == null ? null : DateTime.now().add(timeout);
-    StreamSubscription<List<int>>? bodySubscription;
+    BoundedBodyRead? bodyRead;
     try {
       final outgoing = await _race(client.openUrl(request.method, uri), request.cancel, deadline);      outgoing.headers.contentType = ContentType.parse(request.contentType);
       request.headers.forEach(outgoing.headers.set);
@@ -78,26 +87,33 @@ class _IoHttpTransport implements RemoteTransport {
         outgoing.write(jsonEncode(json));
       }
       final response = await _race(outgoing.close(), request.cancel, deadline);
-      final collected = <int>[];
-      final done = Completer<void>();
-      bodySubscription = response.listen(
-        collected.addAll,
-        onDone: () {
-          if (!done.isCompleted) done.complete();
-        },
-        onError: (Object error, StackTrace stack) {
-          if (!done.isCompleted) done.completeError(error, stack);
-        },
-        cancelOnError: true,
+      // ONE bounded accumulation of the raw bytes; the budget is
+      // checked as each chunk arrives, so a chunked response of
+      // unknown length cannot grow the buffer past it.
+      bodyRead = BoundedBodyRead(
+        response,
+        maxResponseBytes: request.maxResponseBytes,
+        declaredContentLength: response.contentLength,
       );
-      await _race(done.future, request.cancel, deadline);
-      final raw = Uint8List.fromList(collected);
+      final body = await _race(bodyRead.future, request.cancel, deadline);
+      if (body case ResponseBodyTooLarge()) {
+        // The round trip demonstrably did not complete:
+        // no status is reported, and neither the byte count
+        // nor any content enters the reason. The socket is
+        // half-read exactly like a timed-out one, so it is
+        // released rather than reused for the next request.
+        await _breakConnection();
+        return RemoteResponse.failed(kRemoteResponseTooLarge);
+      }
       final headers = <String, String>{};
       response.headers.forEach((name, values) => headers[name.toLowerCase()] = values.join(','));
+      // The exact bytes are the single authoritative buffer; the
+      // text form is decoded LAZILY by RemoteResponse only for a
+      // consumer that asks for it, so a raw-document read costs no
+      // second allocation and no unrequested UTF-8 decode.
       return RemoteResponse.http(
         response.statusCode,
-        bodyText: utf8.decode(raw, allowMalformed: true),
-        bodyBytes: raw,
+        bodyBytes: (body as ResponseBodyOk).bytes,
         headers: headers,
       );
     } on TimeoutException {
@@ -117,7 +133,7 @@ class _IoHttpTransport implements RemoteTransport {
       // answer", never a fabricated status.
       return RemoteResponse.failed('transport-error');
     } finally {
-      await bodySubscription?.cancel();
+      await bodyRead?.cancel();
     }
   }
 

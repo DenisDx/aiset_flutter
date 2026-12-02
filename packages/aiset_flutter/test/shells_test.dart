@@ -120,7 +120,9 @@ void main() {
     expect(rowTitle(''), findsOneWidget);
     expect(rowValue('/ui/volume'), findsOneWidget);
     expect(key('toolbar-apply'), findsOneWidget);
-    expect(find.text('Interface'), findsOneWidget);
+    expect(find.descendant(
+        of: key('node-row:/ui'), matching: find.text('Interface')),
+        findsOneWidget);
     expect(controller.isDisposed, isFalse,
         reason: 'the shell never disposes a controller it was handed');
   });

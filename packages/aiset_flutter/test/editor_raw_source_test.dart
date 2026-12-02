@@ -112,10 +112,29 @@ void main() {
     return buffer.toString();
   }
 
-  /// Opens the raw source panel and settles its fetch.
+  /// Opens the `toolbar-document` overflow (VISUAL row 1 moved
+  /// Source/Reload off the top level) and settles.
+  Future<void> openDocumentTools(WidgetTester tester) async {
+    await tester.tap(key('toolbar-document'), warnIfMissed: false);
+    await settle(tester);
+  }
+
+  /// Opens the raw source panel and settles its fetch. Selecting
+  /// the entry closes the overflow (§D0's shape), so the
+  /// panel is the only thing left open.
   Future<void> openPanel(WidgetTester tester) async {
+    await openDocumentTools(tester);
     await tester.tap(key('toolbar-source'), warnIfMissed: false);
     await settle(tester);
+  }
+
+  /// Closes the raw source panel the same way a user now
+  /// reaches the command: the `toolbar-document` overflow first,
+  /// then the Source entry, which TOGGLES the panel off.
+  Future<void> closePanel(WidgetTester tester) async {
+    await openDocumentTools(tester);
+    await tester.tap(key('toolbar-source'), warnIfMissed: false);
+    await tester.pump();
   }
 
   group('the raw source panel (amendment 14, read-only)', () {
@@ -124,7 +143,12 @@ void main() {
         'sub-section, while typing into the read-only body changes nothing',
         (tester) async {
       await pumpEditor(tester);
-      expect(key('toolbar-source'), findsOneWidget);
+      // VISUAL row 1: Source is an entry of the
+      // `toolbar-document` overflow, so it renders only while
+      // that list is open.
+      expect(key('toolbar-document'), findsOneWidget);
+      expect(key('toolbar-source'), findsNothing,
+          reason: 'the document-tools list starts closed');
       expect(key('source-panel'), findsNothing,
           reason: 'the panel starts closed');
 
@@ -175,8 +199,7 @@ void main() {
       expect(key('descriptor-body'), findsNothing);
       expect(key('descriptor-title'), findsOneWidget);
 
-      await tester.tap(key('toolbar-source'), warnIfMissed: false);
-      await tester.pump();
+      await closePanel(tester);
       expect(key('source-panel'), findsNothing);
     });
 
@@ -247,6 +270,8 @@ void main() {
           kSixLeafDocument);
 
       store.writeExternally(kSixLeafDocument.replaceFirst('"alpha"', '"omega"'));
+      // Reload is the second document tool (VISUAL row 1).
+      await openDocumentTools(tester);
       await tester.tap(key('toolbar-reload'), warnIfMissed: false);
       await settle(tester);
 
@@ -263,14 +288,15 @@ void main() {
 
   group('the raw source panel on fluid surfaces (amendment 16)', () {
     /// The 360/1600 sweep of `ui01_breakpoint_test.dart`
-    /// with the panel OPEN: the toolbar gains the Source
-    /// command and the panel must fit the surface — its body
+    /// with the panel OPEN: the toolbar keeps the
+    /// `toolbar-document` overflow (whose entry opens this
+    /// panel) and the panel must fit the surface — its body
     /// has a bounded height and scrolls inside, so
     /// nothing overflows horizontally and the source rect stays
     /// within the surface edges.
     Future<void> expectFits(WidgetTester tester, double width) async {
       final body = tester.getRect(key('source-body'));
-      final toggle = tester.getRect(key('toolbar-source'));
+      final toggle = tester.getRect(key('toolbar-document'));
       expect(body.left, greaterThanOrEqualTo(0));
       expect(body.right, lessThanOrEqualTo(width));
       expect(toggle.right, lessThanOrEqualTo(width),
@@ -281,29 +307,31 @@ void main() {
       expect(tester.takeException(), isNull);
     }
 
-    testWidgets('360 px: the Source command wraps and the open panel '
-        'fits the surface', (tester) async {
+    testWidgets('360 px: the Document tools command wraps and the open '
+        'panel fits the surface', (tester) async {
       await pumpEditor(tester,
           stage: const Size(360, 8000));
       final firstRunBottom =
           tester.getRect(key('toolbar-validate')).bottom;
       await openPanel(tester);
       expect(key('source-body'), findsOneWidget);
-      expect(tester.getRect(key('toolbar-source')).top,
+      expect(tester.getRect(key('toolbar-document')).top,
           greaterThanOrEqualTo(firstRunBottom - 1),
-          reason: 'at the narrow breakpoint the extra command flows to '
-              'its own run instead of clipping');
+          reason: 'at the narrow breakpoint the command row flows to its '
+              'own runs instead of clipping (VISUAL row 1: the '
+              'top-level row is Validate / Apply changes (N) / Discard / '
+              'Document tools / More)');
       await expectFits(tester, 360);
     });
 
-    testWidgets('1600 px: the command row and the panel share one run and '
-        'fit the surface', (tester) async {
+    testWidgets('1600 px: the command row and the panel share one run '
+        'and fit the surface', (tester) async {
       await pumpEditor(tester, stage: const Size(1600, 8000));
       await openPanel(tester);
       expect(key('source-body'), findsOneWidget);
       final validate = tester.getRect(key('toolbar-validate'));
-      final source = tester.getRect(key('toolbar-source'));
-      expect((source.center.dy - validate.center.dy).abs(),
+      final document = tester.getRect(key('toolbar-document'));
+      expect((document.center.dy - validate.center.dy).abs(),
           lessThanOrEqualTo(1),
           reason: 'a wide toolbar fits every command on one line');
       await expectFits(tester, 1600);

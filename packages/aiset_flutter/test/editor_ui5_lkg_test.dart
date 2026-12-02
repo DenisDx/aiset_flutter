@@ -492,6 +492,14 @@ void main() {
       // not the current document: `kLkgMarker` exists only in [kLkgDoc].
       expect(key('import-previewing'), findsNothing,
           reason: 'the review ran its own dry-run preview to completion');
+      // `proposal_1.md` row 3 collapses the raw JSON behind
+      // **Show details**, so the candidate read below is made on
+      // the REVEALED section — the same coverage, via the new control.
+      expect(key('import-candidate-body'), findsNothing,
+          reason: 'the review opens with the raw candidate collapsed (row 3)');
+      await tester.ensureVisible(key('import-show-details-toggle'));
+      await tester.tap(key('import-show-details-toggle'), warnIfMissed: false);
+      await settle(tester);
       expect(key('import-candidate-hidden'), findsNothing,
           reason: 'the permitted demo actor reads the candidate back');
       expect(candidateText(tester), contains('"$kLkgMarker"'),

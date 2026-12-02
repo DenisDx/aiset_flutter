@@ -730,6 +730,14 @@ abstract final class AisetEditorStrings {
   static const String importMergeNote = "The selected file is merged into the saved document; whole-document replacement is not offered here.";
   /// (importSourceLabel) — the §D1 import chrome.
   static const String importSourceLabel = "Selected source";
+  /// (importActionMerge) — the `proposal_1.md` row-3 merge-mode indicator.
+  static const String importActionMerge = "Merge into the saved document";
+  /// (importSecretsOutcome) — the row-3 promoted secret-policy section head.
+  static const String importSecretsOutcome = "What happens to local secrets";
+  /// (importShowDetails) — the row-3 raw-JSON collapse toggle.
+  static const String importShowDetails = "Show details";
+  /// (importHideDetails) — the row-3 toggle's expanded-state label.
+  static const String importHideDetails = "Hide details";
   /// (importFlagsTitle) — the §D1 import chrome.
   static const String importFlagsTitle = "Merge flags";
   /// (importPrefLabel) — the §D1 import chrome.
@@ -800,4 +808,28 @@ abstract final class AisetEditorStrings {
   static const String lkgCurrentUntouched = "Nothing was changed: the current document is untouched.";
   /// (lkgRetry) — the §D4 LKG chrome.
   static const String lkgRetry = "Retry";
+  /// (actionApplyChanges) — the `proposal_1.md` VISUAL row 1 toolbar
+  /// emphasis: the PRIMARY action label. The rendered toolbar label
+  /// appends the staged-operation count as data, e.g. `Apply changes (1)`.
+  static const String actionApplyChanges = "Apply changes";
+  /// (actionDiscard) — VISUAL row 1: the SECONDARY action label that
+  /// replaces "Revert" on the `toolbar-revert` button (key unchanged).
+  static const String actionDiscard = "Discard";
+  /// (sectionDocumentTools) — VISUAL row 1: the `toolbar-document`
+  /// overflow label and its inline-list heading ("put source/reload
+  /// with document tools").
+  static const String sectionDocumentTools = "Document tools";
+  /// (hintDocumentTools) — the hint of the `toolbar-document` overflow.
+  static const String hintDocumentTools =
+      "Document tools: the raw source view and rereading the document";
+  /// (detailsTechnicalShow) — VISUAL row 2: the collapsed label of the
+  /// editor's global technical-details disclosure (`details-technical-toggle`).
+  static const String detailsTechnicalShow = "Show technical details";
+  /// (detailsTechnicalHide) — VISUAL row 2: the expanded label of the same
+  /// disclosure, so the control always names what its next tap does.
+  static const String detailsTechnicalHide = "Hide technical details";
+  /// (hintTechnicalDetails) — the disclosure's semantics hint: keys/types
+  /// live in the details, security/read-only/pending/error chips never do.
+  static const String hintTechnicalDetails =
+      "Technical details: the stored key and the type of each setting. Security, read-only, pending and error states stay visible either way.";
 }

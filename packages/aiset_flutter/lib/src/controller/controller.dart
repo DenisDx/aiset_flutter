@@ -49,7 +49,10 @@ part 'search.dart';
 ///   atomicity is the service's own batch vocabulary; the controller
 ///   invents no transaction concept of its own.
 /// * [isDirty] — whether the draft holds at least one operation.
-///   Staging, clearing and a committed apply drive it; nothing else does.
+///   Staging, clearing and a committed apply drive it; nothing else
+///   does. An apply retires ONLY the batch it submitted, so an edit
+///   staged while that call was in flight stays pending and keeps
+///   the editor dirty (`proposal_1.md` item #2).
 /// * [lastValidation] — the most recent [validatePending] answer,
 ///   stamped with the draft epoch and the revision it was checked
 ///   against ([validationIsCurrent]).
@@ -342,7 +345,27 @@ class AisetEditorController extends ChangeNotifier {
   int _treeCacheGeneration = 0;
 
   final List<AisetOperation> _staged = [];
+
+  // The batches the [applyPending] calls that are IN FLIGHT right now
+  // submitted, each the unmodifiable COPY the call handed to
+  // the service. An entry exists exactly while that write is
+  // unsettled: the call adds its copy before the await and
+  // removes it in its `finally`. Because `stageOperations` only
+  // APPENDS to the tail and the draft commands below refuse to
+  // touch a submitted slot, a batch stays the leading
+  // `batch.length` slots of [_staged] for the whole flight.
+  // These are the operations the draft commands must NOT
+  // discard while their outcome is unknown
+  // (`proposal_1.md` item #2's "same boundary for Revert/remove during
+  // Apply").
+  final List<List<AisetOperation>> _inFlightBatches = [];
+
   AisetConflictState? _conflict;
+  // Counts how many times a conflict has been ARMED. An
+  // `applyPending` call records it on entry and only
+  // clears `_conflict` on success if the count is unchanged, so a
+  // concurrent call's freshly armed conflict is never erased (TB-F2).
+  int _conflictArmedGen = 0;
   AisetPendingValidation? _lastValidation;
   int _draftEpoch = 0;
   bool _allExpanded = false;
@@ -516,12 +539,25 @@ class AisetEditorController extends ChangeNotifier {
   /// without changing this command.
   ///
   /// Throws the stable `BAD_REQUEST` failure for an out-of-range
-  /// index — a caller error, stated explicitly.
+  /// index — a caller error, stated explicitly — and the same failure
+  /// for the position of an operation an [applyPending] call has
+  /// ALREADY SUBMITTED and is still awaiting (the batch protection
+  /// [_submittedPrefixLength] documents; the same boundary
+  /// [clearStaged] applies to Revert): dropping it here would lose an
+  /// edit whose outcome is not established yet, possibly already
+  /// committed.
   void removeStaged(int index) {
     _ensureOpen();
     if (index < 0 || index >= _staged.length) {
       throw AisetFailure(
           AisetErrorCode.badRequest, 'No staged operation at index $index');
+    }
+    if (index < _submittedPrefixLength) {
+      throw AisetFailure(
+        AisetErrorCode.badRequest,
+        'Staged operation $index is part of an Apply in flight; it cannot be '
+            'removed until that write settles',
+      );
     }
     _staged.removeAt(index);
     _draftEpoch++;
@@ -531,10 +567,24 @@ class AisetEditorController extends ChangeNotifier {
 
   /// Empties the draft. The dirty flag drops with it; the snapshot,
   /// the conflict state and the view hints are untouched.
+  ///
+  /// THE RULE FOR A CONCURRENT APPLY (`proposal_1.md` item #2,
+  /// pinned by `test/controller_apply_retire_test.dart`): Revert drops
+  /// ONLY the operations no in-flight Apply has submitted. The
+  /// submitted prefix stays — its write is not established, so
+  /// discarding it here could throw away an edit the store
+  /// already holds, and its own Apply settles it (a
+  /// stored batch retires, a refusal keeps it for
+  /// retry). Nothing this command drops was ever handed to
+  /// the service, which is exactly what "revert my UNSAVED
+  /// draft" asks for. A draft consisting only of submitted
+  /// operations is left untouched, and an
+  /// unchanged draft notifies nobody.
   void clearStaged() {
     _ensureOpen();
-    if (_staged.isEmpty) return;
-    _staged.clear();
+    final protectedCount = _submittedPrefixLength;
+    if (_staged.length == protectedCount) return; // empty, or only in-flight slots
+    _staged.removeRange(protectedCount, _staged.length);
     _draftEpoch++;
     _lastValidation = null;
     _notify();
@@ -624,94 +674,146 @@ class AisetEditorController extends ChangeNotifier {
   /// audit (`SPEC.md` amendments 8 and 16; HUI-09: the service
   /// re-checks everything the widgets allowed).
   ///
-  /// On success the draft is cleared, the snapshot advances to the
-  /// freshly loaded authorized copy (the revision moved), and
-  /// [conflict] clears. On any refusal the draft is PRESERVED —
+  /// What is submitted is a SNAPSHOT of the draft taken up front; an
+  /// operation staged WHILE this call is in flight joins the draft
+  /// later and is NOT part of this batch. On success ONLY THE
+  /// SUBMITTED BATCH retires from the draft (`proposal_1.md` item #2):
+  /// an edit staged during the await stays visible and keeps the
+  /// editor dirty for its own Apply — never a blind `_staged.clear()`
+  /// and never a prefix count of a list other code may
+  /// have appended to or removed from. On a full success the
+  /// snapshot advances to the freshly loaded authorized copy (the
+  /// revision moved) and [conflict] clears. On
+  /// any refusal the draft is PRESERVED —
   /// including the `REVISION_CONFLICT` case, which sets [conflict]
   /// for the user's reread/diff/rebase/cancel choice. There is no
   /// automatic retry and no blind re-write: an uncertain
-  /// outcome is RE-READ (`SPEC.md` amendment 8). An empty draft is
+  /// outcome is RE-READ (`SPEC.md` amendment 8). Because the base moved
+  /// under it, a surviving later edit is NOT silently rewritten onto
+  /// the committed result (`SPEC.md` amendment 8, the same rule [reload]
+  /// states for a kept draft): it stays pending as the user
+  /// staged it, and the next [validatePending]/[applyPending]
+  /// re-checks it through the service against the fresh revision, where
+  /// a batch that no longer applies is refused and preserved for explicit
+  /// review. An empty draft is
   /// refused exactly as the service refuses an empty batch
   /// (`BAD_REQUEST`), with nothing written.
   Future<AisetApplyOutcome> applyPending() async {
     _ensureOpen();
+    // TB-F2: the conflict generation armed by the CALL that
+    // entered here; see the scoped clear in the success path.
+    final armedOnEntry = _conflictArmedGen;
     final snapshot = _snapshot ?? await load();
     final operations = List<AisetOperation>.unmodifiable(_staged);
-    final AisetWriteResult write;
+    // The batch this call submitted. It is protected from the
+    // draft commands for the WHOLE unsettled period —
+    // the service call, the post-commit reload and the retirement
+    // below — which is why the `finally` wraps the whole body
+    // rather than only the await. Protection is positional
+    // (see [_submittedPrefixLength]); RETIREMENT is by
+    // occurrence identity (see
+    // [_retireSubmittedBatch]), so an edit staged during the
+    // await never goes with this batch.
+    _inFlightBatches.add(operations);
     try {
-      write = await service.applyOperations(
-        documentId,
-        operations,
-        expected: snapshot.revisionPair,
-        principal: principal,
-      );
-    } on AisetFailure catch (failure) {
-      // A caller error before the pipeline ran (an unregistered id).
-      // Nothing was written; the draft stands.
-      return AisetApplyOutcome._(status: AisetApplyStatus.refused, failure: failure);
-    }
-    final failure = write.failure;
-    final code = failure?.code;
-
-    if (write.commit?.uncertain == true ||
-        (code == AisetErrorCode.storageError &&
-            (failure!.message.contains('could not be established')))) {
-      // The service already re-read the state internally
-      // (amendment 8); the editor aligns its snapshot with the
-      // established reality and KEEPS the draft. The write
-      // is never repeated blindly.
-      await _adoptCurrent();
-      return AisetApplyOutcome._(
-          status: AisetApplyStatus.uncertain, write: write, failure: failure);
-    }
-    if (code == AisetErrorCode.revisionConflict) {
-      _conflict = AisetConflictState._(
-        failure: failure!,
-        editorRevision: snapshot.sourceRevision,
-        storedRevision: _revisionTokenFromDetail(failure.detail),
-      );
-      _lastValidation = null;
-      _notify();
-      return AisetApplyOutcome._(
-          status: AisetApplyStatus.conflict, write: write, failure: failure);
-    }
-    if (write.stored) {
+      final AisetWriteResult write;
       try {
-        _snapshot = await service.load(documentId, principal: principal);
-        // The snapshot moved: the capability map is refreshed
-        // with it (UI-1b). On the failed load above the
-        // kept snapshot stays the editor's view, so the kept cache
-        // stays its map; nothing stale is adopted either way.
-        await _refreshTreeCache();
-      } on AisetFailure {
-        // A principal with `write` but no effective read cannot
-        // refresh the view: the commit still stands, so the
-        // previous snapshot is kept and the draft is cleared. The
-        // next command re-checks against the service either way.
+        write = await service.applyOperations(
+          documentId,
+          operations,
+          expected: snapshot.revisionPair,
+          principal: principal,
+        );
+      } on AisetFailure catch (failure) {
+        // A caller error before the pipeline ran (an unregistered id).
+        // Nothing was written; the draft stands.
+        return AisetApplyOutcome._(status: AisetApplyStatus.refused, failure: failure);
       }
-      _staged.clear();
-      _draftEpoch++;
-      _conflict = null;
+      final failure = write.failure;
+      final code = failure?.code;
+
+      if (write.commit?.uncertain == true ||
+          (code == AisetErrorCode.storageError &&
+              (failure!.message.contains('could not be established')))) {
+        // The service already re-read the state internally
+        // (amendment 8); the editor aligns its snapshot with the
+        // established reality and KEEPS the draft. The write
+        // is never repeated blindly. NOTHING retires
+        // here, the submitted batch included: its outcome is exactly
+        // what could not be established, so dropping it
+        // could lose an edit the store already holds.
+        await _adoptCurrent();
+        return AisetApplyOutcome._(
+            status: AisetApplyStatus.uncertain, write: write, failure: failure);
+      }
+      if (code == AisetErrorCode.revisionConflict) {
+        _conflictArmedGen++;
+        _conflict = AisetConflictState._(
+          failure: failure!,
+          editorRevision: snapshot.sourceRevision,
+          storedRevision: _revisionTokenFromDetail(failure.detail),
+        );
+        _lastValidation = null;
+        _notify();
+        return AisetApplyOutcome._(
+            status: AisetApplyStatus.conflict, write: write, failure: failure);
+      }
+      if (write.stored) {
+        try {
+          _snapshot = await service.load(documentId, principal: principal);
+          // The snapshot moved: the capability map is refreshed
+          // with it (UI-1b). On the failed load above the
+          // kept snapshot stays the editor's view, so the kept cache
+          // stays its map; nothing stale is adopted either way.
+          await _refreshTreeCache();
+        } on AisetFailure {
+          // A principal with `write` but no effective read cannot
+          // refresh the view: the commit still stands, so the
+          // previous snapshot is kept and only the submitted batch is
+          // retired. The next command re-checks against
+          // the service either way.
+        }
+        _retireSubmittedBatch(operations);
+        _draftEpoch++;
+        // TB-F2: another concurrent `applyPending` may have armed
+        // its OWN conflict since we entered; clearing it here would
+        // erase that unrelated state. The clear is therefore scoped
+        // to the generation this call saw on entry. The
+        // single-apply contract test
+        // `controller_conflict_permissions_test.dart` still passes:
+        // a lone Apply never mismatches the counter at the clear
+        // point.
+        if (_conflictArmedGen == armedOnEntry) _conflict = null;
+        _lastValidation = null;
+        _notify();
+        // `apply_failed` is STILL `stored: true`
+        // (amendment 8/APP-01): the batch is on disk and retires
+        // exactly once, here. The status tells the host that
+        // applying the committed change failed; a later retry
+        // re-stages from the draft, it never re-submits this
+        // batch from a draft that still holds it.
+        return AisetApplyOutcome._(
+          status: write.applicationState == ApplicationState.applyFailed
+              ? AisetApplyStatus.applyFailed
+              : AisetApplyStatus.applied,
+          write: write,
+        );
+      }
+      // Any other refusal: FORBIDDEN, SECRET_ACCESS_DENIED,
+      // VALIDATION_ERROR, BAD_REQUEST (an empty batch),
+      // COMMENT_PRESERVATION_CONFLICT, REVISION_REQUIRED, or a
+      // rejected storage outcome. Nothing was written (every refusal
+      // precedes the commit, service contract); the draft and the
+      // conflict state stay as they were, and the validation stamp is
+      // cleared because the candidate it described is no
+      // longer known-current.
       _lastValidation = null;
       _notify();
       return AisetApplyOutcome._(
-        status: write.applicationState == ApplicationState.applyFailed
-            ? AisetApplyStatus.applyFailed
-            : AisetApplyStatus.applied,
-        write: write,
-      );
+          status: AisetApplyStatus.refused, write: write, failure: failure);
+    } finally {
+      _inFlightBatches.remove(operations);
     }
-    // Any other refusal: FORBIDDEN, SECRET_ACCESS_DENIED,
-    // VALIDATION_ERROR, BAD_REQUEST (an empty batch),
-    // COMMENT_PRESERVATION_CONFLICT, REVISION_REQUIRED, or a
-    // rejected storage outcome. Nothing was written (every refusal
-    // precedes the commit, service contract); the draft and the
-    // conflict state stay as they were, and the validation stamp is
-    // cleared because the candidate it described is no
-    // longer known-current.
-    _lastValidation = null;
-    _notify();
-    return AisetApplyOutcome._(status: AisetApplyStatus.refused, write: write, failure: failure);
   }
 
   /// Reload: reread the authoritative source through the service and
@@ -1150,6 +1252,10 @@ class AisetEditorController extends ChangeNotifier {
     _disposed = true;
     _snapshot = null;
     _treeCache = null;
+    // Unlike [clearStaged] this drops EVERY staged operation,
+    // submitted batches included: disposal releases the whole editor
+    // state, it is not the user's Revert command, and no draft
+    // command survives [_ensureOpen] to observe the difference.
     _staged.clear();
     _conflict = null;
     _lastValidation = null;
@@ -1157,6 +1263,68 @@ class AisetEditorController extends ChangeNotifier {
   }
 
   // -- internals -------------------------------------------------------------------
+
+  /// The number of LEADING draft slots an [applyPending] call has
+  /// submitted and not yet settled — the protection the draft
+  /// commands (`removeStaged`, `clearStaged`) apply while an Apply is
+  /// in flight (`proposal_1.md` item #2's "same boundary for
+  /// Revert/remove during Apply").
+  ///
+  /// Each in-flight batch is a copy of the WHOLE draft taken at its
+  /// submit time, and it stays the leading `batch.length` slots for
+  /// the whole flight: [stageOperations] appends at the tail only,
+  /// and both draft commands below refuse to touch a protected
+  /// slot, so nothing before an unprotected slot ever
+  /// shifts. The protected range is the union over the batches, the
+  /// WIDEST submitted prefix (the batches nest: a later submitter
+  /// copied every earlier slot too).
+  ///
+  /// Concurrent in-flight Applies are the rare shape here —
+  /// the default editor's `_busy` gate blocks a second Apply tap,
+  /// and the union is the conservative bound for a
+  /// headless host that does not have that button.
+  int get _submittedPrefixLength {
+    var top = 0;
+    for (final batch in _inFlightBatches) {
+      if (batch.length > top) top = batch.length;
+    }
+    return top > _staged.length ? _staged.length : top;
+  }
+
+  /// Retires [submitted] — the batch one [applyPending] call stored —
+  /// from the draft, and NOTHING else: an operation an edit staged
+  /// during the await contributed stays pending, so [isDirty]
+  /// and [stagedOperations] still report it (`proposal_1.md`
+  /// item #2).
+  ///
+  /// Matching is by OCCURRENCE IDENTITY WITH MULTIPLICITY,
+  /// never a positional prefix count of the live list and never a
+  /// plain `remove` (`AisetOperation` has no value equality,
+  /// and two const edits of the same value ARE one
+  /// canonical instance): the batch copy holds the very
+  /// element references the draft had at submit time, so the
+  /// first `k` occurrences of each submitted instance — `k`
+  /// the batch's own count of it — are exactly the batch's
+  /// share of the draft, and any further occurrence of
+  /// the same instance is a later edit that survives.
+  void _retireSubmittedBatch(List<AisetOperation> submitted) {
+    final outstanding = <AisetOperation, int>{};
+    for (final operation in submitted) {
+      outstanding[operation] = (outstanding[operation] ?? 0) + 1;
+    }
+    final kept = <AisetOperation>[];
+    for (final operation in _staged) {
+      final count = outstanding[operation] ?? 0;
+      if (count > 0) {
+        outstanding[operation] = count - 1;
+        continue; // this occurrence was submitted: it retires with the batch
+      }
+      kept.add(operation);
+    }
+    _staged
+      ..clear()
+      ..addAll(kept);
+  }
 
   /// The descriptor node at [path], or `null` for a malformed
   /// pointer. The core's own lookups THROW the typed failures

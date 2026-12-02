@@ -21,9 +21,22 @@ part of 'aiset_editor.dart';
 
 // -- the toolbar ------------------------------------------------------------
 
-/// The header bar: Validate / Apply / Revert / Reload, the
-/// `toolbar-operations` document-operations overflow (slice UI-1),
+/// The header bar: the PRIMARY `toolbar-apply` action ("Apply changes
+/// (N)", N being the staged-operation count), the SECONDARY
+/// `toolbar-revert` action ("Discard"), the neutral
+/// `toolbar-validate` command, the two overflows
+/// (`toolbar-document` since `proposal_1.md` VISUAL row 1, and the
+/// `toolbar-operations` document-operations overflow of slice UI-1),
 /// the dirty indicator and the class of the last apply result.
+///
+/// `proposal_1.md` VISUAL row 1 (second half) is what orders and
+/// weights this row: the routine decisions — check the draft,
+/// apply it, or throw it away — sit on the top level, and the
+/// document-level READ tools (Source, Reload) move into the
+/// `toolbar-document` overflow with them. Emphasis is carried by the
+/// theme's own tokens (see [_ToolbarEmphasis]): no new palette color,
+/// no Material leaf control (amendments 17 and 47), no icon-only
+/// affordance.
 ///
 /// TODO(l10n-hints): stage-5 acceptance for amendments
 /// 40/44 — every control this file
@@ -40,16 +53,19 @@ part of 'aiset_editor.dart';
 /// the controller's documented permission conjunctions):
 ///
 ///  * Validate — [AisetEditorController.canValidate];
-///  * Apply — a non-empty draft AND [AisetEditorController.canWrite];
-///  * Revert — a non-empty draft;
+///  * Apply changes — a non-empty draft AND
+///    [AisetEditorController.canWrite];
+///  * Discard (key `toolbar-revert`) — a non-empty draft;
 ///  * Reload — always (a read command; the service answers for a
-///    principal that may not reread).
+///    principal that may not reread);
+///  * Source — always (a read command; the view grants nothing
+///    the principal's permissions do not already give).
 ///
 /// The result chip carries the outcome CLASS
 /// (`applied`/`apply_failed`/`uncertain`/`conflict`/`refused`) plus the
 /// stable `SPEC.md` amendment 26 code of the failure whenever the
 /// service reported one — never a configured value.
-class _DraftToolbar extends StatelessWidget {
+class _DraftToolbar extends StatefulWidget {
   const _DraftToolbar({
     required this.controller,
     required this.onApply,
@@ -75,11 +91,9 @@ class _DraftToolbar extends StatelessWidget {
   final VoidCallback onReload;
 
   /// Opens/closes the read-only raw source panel (slice 4d,
-  /// `SPEC.md` amendment 14). Kept in the run exactly where 4d
-  /// placed it — only the toolbar's LAST-child rule moved to
-  /// [onOperationsToggle] (slice UI-1), and the Wrap still lays out this
-  /// button at the same position because a `Wrap` places earlier
-  /// children without regard to later ones.
+  /// `SPEC.md` amendment 14). Since `proposal_1.md` VISUAL row 1 the
+  /// button is an entry of the `toolbar-document` overflow rather
+  /// than a top-level command; its own behavior is unchanged.
   ///
   /// Always enabled: the view grants nothing the
   /// principal's permissions do not already give (the
@@ -92,16 +106,22 @@ class _DraftToolbar extends StatelessWidget {
   /// (slice UI-1, `proposal_stage4_service_operations.md` §D0). The
   /// state lives in the editor `State` (not here) so a
   /// reload, a controller swap and a tree-body tap can all
-  /// reset it — the existing lifecycle pattern.
+  /// reset it — the existing lifecycle pattern. The
+  /// `toolbar-document` overflow's own open bit is
+  /// deliberately the toolbar's (see [_DraftToolbarState]): that
+  /// state is pure presentation and the editor's
+  /// §D0 close hooks (reload, body tap-outside) belong to the
+  /// operations list alone.
   final bool operationsExpanded;
 
   /// Toggles the `toolbar-operations` overflow (the four
   /// document operations: Import/Export/Doctor/Last known good).
-  /// Listed LAST so the existing command run — Validate/Apply/
-  /// Revert/Reload/Source — and its pinned narrow-surface
-  /// wrap keep their placement (this supersedes the 4d
-  /// "Source is last" rule; the Source button's own behavior is
-  /// unchanged).
+  /// Listed LAST so the routine command run — Validate /
+  /// Apply changes (N) / Discard / Document tools — and its
+  /// pinned narrow-surface wrap keep their placement. The
+  /// 4d "Source is last" rule went first to slice UI-1 and then
+  /// to the `toolbar-document` overflow; the Source and Reload
+  /// buttons' own behavior is unchanged.
   final VoidCallback onOperationsToggle;
 
   /// Opens/closes the read-only Doctor diagnosis panel (slice UI-2a,
@@ -130,10 +150,62 @@ class _DraftToolbar extends StatelessWidget {
   final VoidCallback? onLkg;
 
   @override
+  State<_DraftToolbar> createState() => _DraftToolbarState();
+}
+
+/// The state of the toolbar: the one open/closed bit of
+/// the `toolbar-document` overflow — no such bit lived
+/// here while the row had a single overflow, because that one is
+/// editor-owned.
+class _DraftToolbarState extends State<_DraftToolbar> {
+  /// Whether the `toolbar-document` overflow list is open.
+  bool _documentToolsExpanded = false;
+
+  /// The staged-operation count the primary action renders.
+  int get _stagedCount => widget.controller.stagedOperations.length;
+
+  /// Toggles the `toolbar-document` inline list. Opening is pure
+  /// presentation — both entries are always-enabled read commands
+  /// with no seam and no fetch — so this owns exactly one bit.
+  void _toggleDocumentTools() {
+    setState(() => _documentToolsExpanded = !_documentToolsExpanded);
+  }
+
+  /// Selecting a document tool closes the list it came from (§D0's
+  /// rule for the operations list, applied to the new one): the
+  /// panel the entry opens is a body-slot sibling of the toolbar,
+  /// so an open list under it would be stale chrome.
+  void _closeDocumentTools() {
+    if (!_documentToolsExpanded) return;
+    setState(() => _documentToolsExpanded = false);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DraftToolbar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A controller swap is a different document: the open list is
+    // per-document presentation state and closes with everything
+    // else, exactly the editor's own rule for the operations
+    // overflow (which it owns and therefore resets itself).
+    if (oldWidget.controller != widget.controller) _closeDocumentTools();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
     final paint = AisetPaint.of(context);
+    final controller = widget.controller;
     final dirty = controller.isDirty;
+    // The primary action's COUNT is data from the controller, not
+    // chrome text: the ARB carries the bare label and the
+    // toolbar appends `(N)` — so no message in the table needs
+    // an ICU placeholder (`proposal_1.md` VISUAL row 1's
+    // "Apply changes (1)"). The count renders at 0 too, so the
+    // disabled primary action still reads as the same label with
+    // the same shape (pinned by `editor_ui1_scaffold_test`
+    // UI1-EMP-02).
+    final applyLabel =
+        '${chrome.actionApplyChanges} ($_stagedCount)';
     return Padding(
       padding: EdgeInsets.symmetric(
           horizontal: paint.spacing.edge, vertical: paint.spacing.rowGap),
@@ -149,41 +221,42 @@ class _DraftToolbar extends StatelessWidget {
             runSpacing: paint.spacing.rowGap,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              _FlatButton(
+              _ToolbarButton(
                 label: chrome.actionValidate,
                 keyName: 'toolbar-validate',
                 hint: chrome.hintValidate,
-                onTap: controller.canValidate ? onValidate : null,
+                onTap: controller.canValidate ? widget.onValidate : null,
               ),
-              _FlatButton(
-                label: chrome.actionApply,
+              // VISUAL row 1: the one action that saves is the one
+              // action that stands out.
+              _ToolbarButton(
+                label: applyLabel,
                 keyName: 'toolbar-apply',
                 hint: chrome.hintApply,
-                onTap: dirty && controller.canWrite ? onApply : null,
+                emphasis: _ToolbarEmphasis.primary,
+                onTap: dirty && controller.canWrite ? widget.onApply : null,
               ),
-              _FlatButton(
-                label: chrome.actionRevert,
+              // ... and the one action that throws work away is
+              // deliberately quieter, never a second thing that
+              // looks like the default.
+              _ToolbarButton(
+                label: chrome.actionDiscard,
                 keyName: 'toolbar-revert',
                 hint: chrome.hintRevert,
+                emphasis: _ToolbarEmphasis.secondary,
                 onTap: dirty ? controller.revert : null,
               ),
-              _FlatButton(
-                label: chrome.actionReload,
-                keyName: 'toolbar-reload',
-                hint: chrome.hintReload,
-                onTap: onReload,
+              _ToolbarButton(
+                label: chrome.sectionDocumentTools,
+                keyName: 'toolbar-document',
+                hint: chrome.hintDocumentTools,
+                onTap: _toggleDocumentTools,
               ),
-              _FlatButton(
-                label: chrome.actionShowSource,
-                keyName: 'toolbar-source',
-                hint: chrome.hintSourceToggle,
-                onTap: onSourceToggle,
-              ),
-              _FlatButton(
+              _ToolbarButton(
                 label: chrome.actionOperations,
                 keyName: 'toolbar-operations',
                 hint: chrome.hintOperations,
-                onTap: onOperationsToggle,
+                onTap: widget.onOperationsToggle,
               ),
               if (dirty)
                 _ChipBox(
@@ -201,15 +274,320 @@ class _DraftToolbar extends StatelessWidget {
           // It renders ONLY while expanded,
           // and it is deliberately NOT a `Wrap` child: an open
           // list must not re-place the pinned command run.
-          if (operationsExpanded)
+          if (widget.operationsExpanded)
             _OperationsMenu(
-              onDoctor: onDoctor,
-              onExport: onExport,
-              onImport: onImport,
-              onLkg: onLkg,
-              onOperationsToggle: onOperationsToggle,
+              onDoctor: widget.onDoctor,
+              onExport: widget.onExport,
+              onImport: widget.onImport,
+              onLkg: widget.onLkg,
+              onOperationsToggle: widget.onOperationsToggle,
+            ),
+          // The document tools: the two read commands that no
+          // longer share the top level
+          // (`proposal_1.md` VISUAL row 1). Same inline-list
+          // shape as the operations overflow, its own open bit, and
+          // the SAME entry keys (`toolbar-source`,
+          // `toolbar-reload`) so a test or a host that addresses
+          // those commands by key addresses the same buttons.
+          if (_documentToolsExpanded)
+            _DocumentToolsMenu(
+              onSourceToggle: widget.onSourceToggle,
+              onReload: widget.onReload,
+              onClose: _closeDocumentTools,
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// How much visual weight a top-level toolbar command carries
+/// (`proposal_1.md` VISUAL row 1: one primary action, one secondary,
+/// the rest plain). Every value is painted from theme
+/// roles that already exist — no new palette color,
+/// no Material leaf control (amendments 17, 47 and 48.1).
+enum _ToolbarEmphasis {
+  /// The one action that saves the user's work: the accent as both
+  /// the outline and the label, at the heaviest control weight.
+  primary,
+
+  /// An ordinary command — exactly what [_FlatButton]
+  /// has always painted, which is why the row's
+  /// unchanged members keep their look.
+  neutral,
+
+  /// A command whose effect is to throw something away:
+  /// secondary text and the hairline outline, so it never
+  /// competes with the primary action.
+  secondary,
+}
+
+/// The top-level toolbar button: [_FlatButton]'s exact
+/// widgets-layer shape (a bordered label, a hover cursor, a
+/// `Semantics` node carrying the hint and the stable key,
+/// `null` `onTap` = a greyed-out affordance that does nothing)
+/// with one addition — the [emphasis] the
+/// `proposal_1.md` VISUAL row 1 asks for.
+///
+/// This is deliberately a sibling of [_FlatButton] rather than a new
+/// parameter on it: [_FlatButton] is the whole library's
+/// button and lives in `editor_rows.dart`, and the
+/// emphasis is a TOOLBAR concern — every other
+/// surface of the editor keeps its current quiet
+/// buttons, which is what makes the primary action readable as the
+/// one emphasized thing on the screen.
+///
+/// KEYBOARD (tester-B finding `TB-F1`): VISUAL row 1b moved
+/// the command run onto this button and silently lost the
+/// row-2b keyboard path every other control keeps. `SPEC.md` §20
+/// ("usable with mouse, KEYBOARD and touch") and row 1's acceptance
+/// ("…then apply or discard") are about THIS surface, so the command
+/// carries exactly the treatment `_TapArea`/[_FlatButton] carry: an
+/// ENABLED command owns a `FocusNode`, is a member of the default
+/// traversal, fires `onTap` on `Enter`/`Space` through [_activateOnKey],
+/// and wears the `paint.accent` ring while focused — no new palette
+/// token. A DISABLED command asks for no focus at all, so the
+/// keyboard can never land on a command with no callback (the same
+/// rule `editor_rows.dart:1571` gives [_FlatButton]).
+class _ToolbarButton extends StatefulWidget {
+  const _ToolbarButton({
+    required this.label,
+    required this.keyName,
+    required this.onTap,
+    this.hint,
+    this.emphasis = _ToolbarEmphasis.neutral,
+  });
+
+  final String label;
+  final String keyName;
+  final VoidCallback? onTap;
+  final String? hint;
+
+  /// The visual weight; `neutral` is the default so a command that
+  /// says nothing about emphasis is exactly the button it
+  /// was before.
+  final _ToolbarEmphasis emphasis;
+
+  @override
+  State<_ToolbarButton> createState() => _ToolbarButtonState();
+}
+
+class _ToolbarButtonState extends State<_ToolbarButton> {
+  /// The command's OWN focus node, exactly as [_TapArea] and
+  /// [_FlatButton] own one: the ring follows it and it is
+  /// disposed with the command.
+  late final FocusNode _focusNode;
+
+  /// Whether [_focusNode] (or a descendant) holds the focus right
+  /// now — the only thing that makes the ring get painted.
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode(debugLabel: widget.keyName);
+  }
+
+  @override
+  void didUpdateWidget(_ToolbarButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.keyName != widget.keyName) {
+      _focusNode.debugLabel = widget.keyName;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final paint = AisetPaint.of(context);
+    final onTap = widget.onTap;
+    final enabled = onTap != null;
+    // A disabled command is never a focus candidate
+    // (`canRequestFocus: false` below), so it never reaches the
+    // ring branch; guarding anyway keeps the paint rule honest
+    // for a mid-frame enable/disable.
+    final ringShown = enabled && _focused;
+    // The three levels differ ONLY in which existing theme roles
+    // outline the box and set the label, plus the label weight.
+    // Disabled always wins, so an emphasized action never
+    // looks MORE available when it is not (HUI-09: the enabled
+    // state is a render hint and this hint is the same hint
+    // `_FlatButton` gives). The focus ring then overrides the
+    // emphasis outline: the SAME `paint.accent` at the
+    // SAME 2 px [_kAisetFocusRingWidth] the row controls use,
+    // which is what makes a focused command locatable by a keyboard
+    // user without inventing a token.
+    final outline = !enabled
+        ? paint.disabledText
+        : ringShown
+            ? paint.accent
+            : switch (widget.emphasis) {
+                _ToolbarEmphasis.primary => paint.accent,
+                _ToolbarEmphasis.neutral => paint.border,
+                _ToolbarEmphasis.secondary => paint.border,
+              };
+    final labelColor = !enabled
+        ? paint.disabledText
+        : switch (widget.emphasis) {
+            _ToolbarEmphasis.primary => paint.accent,
+            _ToolbarEmphasis.neutral => paint.primaryText,
+            _ToolbarEmphasis.secondary => paint.secondaryText,
+          };
+    // `null` means "say nothing about the weight" — what
+    // `_FlatButton` has always done — so a neutral command
+    // merges the identical style it merged before.
+    final labelWeight = widget.emphasis == _ToolbarEmphasis.primary
+        ? FontWeight.w700
+        : null;
+    // The primary action's emphasis border and the focus ring
+    // are the SAME width, so the ring never moves
+    // a pixel of the geometry the UI1 paint barrier measures.
+    final outlineWidth =
+        (widget.emphasis == _ToolbarEmphasis.primary && enabled) || ringShown
+            ? _kAisetFocusRingWidth
+            : 1.0;
+    final button = DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: outline, width: outlineWidth),
+        borderRadius: BorderRadius.circular(paint.radii.button),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+            horizontal: paint.spacing.buttonGap,
+            vertical: paint.spacing.fieldVertical),
+        child: Text(
+          widget.label,
+          style: paint.typography.control.merge(TextStyle(
+              color: labelColor, fontWeight: labelWeight)),
+        ),
+      ),
+    );
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      child: Focus(
+        focusNode: _focusNode,
+        // A command with no callback is not a tab stop at all,
+        // the same rule [_FlatButton] gives at
+        // `editor_rows.dart:1571`.
+        canRequestFocus: enabled,
+        onFocusChange: (hasFocus) {
+          if (!mounted) return;
+          // The focus change is only a paint change: a rebuild
+          // must not fire a callback the user did not ask for.
+          setState(() => _focused = hasFocus);
+        },
+        onKeyEvent: (node, event) => _activateOnKey(node, event, onTap),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Semantics(
+            key: ValueKey<String>(widget.keyName),
+            button: true,
+            enabled: enabled,
+            label: widget.hint ?? widget.label,
+            child: button,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The inline `toolbar-document` command list
+/// (`proposal_1.md` VISUAL row 1, "put source/reload with document
+/// tools"): the two read commands of `SPEC.md`
+/// amendment 14 that a routine edit does not
+/// need — the read-only raw source view and the reread.
+///
+/// Both entries are ALWAYS enabled: neither is a write, neither
+/// needs a host seam, and the service answers for a principal that
+/// may not use one (HUI-09 — the chrome grants nothing). The
+/// heading is the SAME resource as the overflow
+/// button's label, so the open list is unmistakably the
+/// button the user just pressed.
+class _DocumentToolsMenu extends StatelessWidget {
+  const _DocumentToolsMenu({
+    required this.onSourceToggle,
+    required this.onReload,
+    required this.onClose,
+  });
+
+  /// Opens/closes the read-only raw source panel (slice 4d).
+  final VoidCallback onSourceToggle;
+
+  /// Rereads the document through the controller.
+  final VoidCallback onReload;
+
+  /// Closes the list itself — an enabled entry selects a command,
+  /// so the list must not stay open under the panel it just
+  /// opened (§D0, the operations list's rule).
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    final paint = AisetPaint.of(context);
+    // Source then Reload: the command that SHOWS
+    // the document comes before the one that DISCARDS the visible
+    // view by rereading it.
+    final entries = <_OperationEntry>[
+      (
+        label: chrome.actionShowSource,
+        keyName: 'toolbar-source',
+        hint: chrome.hintSourceToggle,
+        onTap: () {
+          onClose();
+          onSourceToggle();
+        },
+      ),
+      (
+        label: chrome.actionReload,
+        keyName: 'toolbar-reload',
+        hint: chrome.hintReload,
+        onTap: () {
+          onClose();
+          onReload();
+        },
+      ),
+    ];
+    return Padding(
+      padding: EdgeInsets.only(top: paint.spacing.rowGap),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(color: paint.border),
+          borderRadius: BorderRadius.circular(paint.radii.button),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+              horizontal: paint.spacing.inset,
+              vertical: paint.spacing.micro),
+          child: Column(
+            key: const ValueKey<String>('document-menu'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                chrome.sectionDocumentTools,
+                key: const ValueKey<String>('document-menu-title'),
+                // A section header is PRIMARY text of its
+                // section, exactly the draft-panel title's rule (S4f).
+                style: paint.typography.sectionHeader
+                    .merge(TextStyle(color: paint.primaryText)),
+              ),
+              for (final entry in entries)
+                _FlatButton(
+                  label: entry.label,
+                  keyName: entry.keyName,
+                  hint: entry.hint,
+                  onTap: entry.onTap,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

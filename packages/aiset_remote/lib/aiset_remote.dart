@@ -80,5 +80,10 @@ export 'src/fake_transport.dart' show AisetFakeTransport, FakeRoute, HangControl
 export 'src/http_transport.dart' show createAisetHttpTransport;
 export 'src/operations_planner.dart'
     show OperationsPlan, OperationsBatch, OperationsUnsupported, planOperations;
-export 'src/remote_transport.dart' show RemoteRequest, RemoteResponse, RemoteTransport;
+export 'src/remote_transport.dart'
+    show
+        RemoteRequest,
+        RemoteResponse,
+        RemoteTransport,
+        kRemoteResponseTooLarge;
 export 'src/service_profile_storage.dart' show AisetRemoteServiceStorage;

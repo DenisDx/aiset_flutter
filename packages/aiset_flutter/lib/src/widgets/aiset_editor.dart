@@ -66,7 +66,8 @@ import 'dart:async' show Timer, unawaited;
 import 'dart:convert' show jsonDecode, jsonEncode;
 
 import 'package:aiset_core/aiset_core.dart';
-import 'package:flutter/services.dart' show TextInputFormatter;
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyEvent, LogicalKeyboardKey, TextInputFormatter;
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -84,6 +85,18 @@ part 'editor_toolbar.dart';
 part 'editor_status.dart';
 part 'editor_search.dart';
 part 'editor_panel.dart';
+
+/// The widest the editor's FORM may get (`proposal_1.md` VISUAL
+/// row 2: "use a centered, width-limited form").
+///
+/// A MAXIMUM, never a fixed width: a surface narrower than this
+/// still gives the tree its full width, so the fluid
+/// reflow UI-01 asserts keeps holding. The value is a plain
+/// layout constant, not a theme token: the
+/// shipped `AisetSpacing` has no "form width" role and inventing
+/// one would be a palette/typography change the proposal forbids
+/// ("use the host's existing theme... rather than a new palette").
+const double _kAisetFormMaxWidth = 840;
 
 /// The default editor: the mandatory-usable tree of the document
 /// with the minimal editable scalar path.
@@ -219,6 +232,30 @@ class _AisetEditorState extends State<AisetEditor> {
 
   /// Whether the pending-draft panel is expanded (slice 3c).
   bool _draftExpanded = true;
+
+  /// Whether the GLOBAL technical-details disclosure is open
+  /// (`proposal_1.md` VISUAL row 2: "keep technical keys/types available
+  /// in details without hiding security, read-only or error states").
+  ///
+  /// ONE flag for the whole tree, default CLOSED so the first thing a
+  /// reader sees is the human label and its value rather than
+  /// `Volume volume 0 int`. Open, every row also renders
+  /// `row-key:<pointer>` in its name column and `row-type:<pointer>` in
+  /// its indicator group — the same widgets and the same keys as before,
+  /// so nothing is renamed and nothing is reachable only
+  /// one way.
+  ///
+  /// Deliberately NOT the state the security/visibility gate lives in:
+  /// a secret, read-only, required, const, pending or invalid indicator
+  /// renders whatever this says (see
+  /// `_NodeRow._metadata`), and the descriptor's own help line is not
+  /// technical data either.
+  ///
+  /// A view preference like [_draftExpanded]: it is
+  /// reset by no reload, no controller swap and no apply, and toggling it
+  /// touches no draft and no focus — the row subtree is rebuilt in
+  /// place under the same `node-row:` keys.
+  bool _technicalDetails = false;
 
   /// Whether the search-results panel is expanded (slice 3d).
   bool _searchExpanded = true;
@@ -853,7 +890,46 @@ class _AisetEditorState extends State<AisetEditor> {
           onReveal: _reveal,
         ),
       if (bannerShowsInvalid) _DocumentBanner(reason: snapshot.invalidReason),
-      for (final path in order)
+      // `proposal_1.md` VISUAL row 2: the technical keys/types live in a
+      // global disclosure. The line sits at the TOP of
+      // the tree body — after the status/search/draft/diagnostics
+      // panels, before the first section heading and before the
+      // root row — so the reader decides about technical data once,
+      // before reading any row, and the control is found by
+      // label AND by key like everything else here.
+      _TechnicalDetailsToggle(
+        expanded: _technicalDetails,
+        onToggle: () => setState(() => _technicalDetails = !_technicalDetails),
+      ),
+      // `proposal_1.md` VISUAL row 2: the tree reads as a form with
+      // clear section headings, so every TOP-LEVEL CONTAINER's
+      // own descriptor title sits above its first (own) row.
+      //
+      // The heading is keyed to the container ROW
+      // itself — `_topLevelContainerPath(path) == path` is true
+      // only for the container, never for its descendants — so a
+      // descriptor with N top-level containers renders EXACTLY N
+      // headings, in the containers' own document order.
+      //
+      // DECISION(root-and-root-level-leaves-get-no-heading): the root
+      // row (`''`) and a bare root-level LEAF (e.g. a
+      // `pinned` string) get no heading. The root's resolved
+      // title IS the chrome `labelRoot` ("configuration") — a
+      // heading there is a document-label duplicate, not a section
+      // name — and row 2 asks for the human SECTION names
+      // ("Player", "Profile", "Appearance"), which are the
+      // containers. A root-level leaf stays addressable by
+      // its existing `node-row:` key; only a container's subtree
+      // needs the visible group header.
+      for (final path in order) ...[
+        if (path.isNotEmpty &&
+            _topLevelContainerPath(path) == path &&
+            (model[path]?.isContainer ?? false))
+          _SectionHeading(
+            controller: controller,
+            model: model,
+            sectionPath: path,
+          ),
         _NodeRow(
           key: ValueKey<String>('node-row:$path'),
           controller: controller,
@@ -868,6 +944,7 @@ class _AisetEditorState extends State<AisetEditor> {
           isRenaming: _renamingPath == path,
           isRevealed: _revealed.contains(path),
           isHighlighted: _highlightPath == path,
+          showTechnicalDetails: _technicalDetails,
           canAddChild: _offersAdd(path, model),
           canRemoveRow: _offersRemove(path, model),
           canRenameRow: _offersRename(path, model),
@@ -900,6 +977,7 @@ class _AisetEditorState extends State<AisetEditor> {
             if (!_revealed.remove(path)) _revealed.add(path);
           }),
         ),
+      ],
     ];
 
     return ensureHostBasics(
@@ -916,31 +994,68 @@ class _AisetEditorState extends State<AisetEditor> {
           context,
           SingleChildScrollView(
             key: const ValueKey<String>('aiset-editor-scroll'),
-            child: Column(
-              key: const ValueKey<String>('aiset-editor-tree'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                toolbar,
-                // Slice UI-1: the tree BODY is the
-                // `toolbar-operations` tap-outside region. A
-                // translucent pointer-down capture fires for
-                // every down inside it — including one that a row's
-                // own gesture wins — and changes no hit test of its own
-                // (the toolbar and the open list are OUTSIDE
-                // this subtree, so tapping `More` toggles instead
-                // of close-then-reopen). The Column keeps its key and
-                // its stretched width: nothing about the pinned
-                // tree geometry moves.
-                Listener(
-                  behavior: HitTestBehavior.translucent,
-                  onPointerDown: _onBodyPointerDown,
+            // `proposal_1.md` VISUAL row 2, first half: "use a
+            // centered, width-limited form". The constraint is a
+            // MAXIMUM, not a fixed width, so a narrower surface
+            // still gets the whole viewport and the fluid
+            // reflow `ui01_breakpoint_test` pins keeps
+            // holding; on a wide desktop surface the form stops
+            // stretching its dividers across the viewport.
+            //
+            // The wrapper is OUTSIDE the `Column`'s children:
+            //  * the scroll view is untouched, the child only
+            //    lays out narrower (so scrolling still works);
+            //  * the body `Listener` still covers the whole
+            //    tap-outside area of the form it wraps;
+            //  * the toolbar and every body row keep their
+            //    parent `Column`, their keys and their element
+            //    identity, so no row is rebuilt into a new slot: a
+            //    row's focus and its inline draft survive the
+            //    heading insertion (see
+            //    `test/editor_form_layout_test.dart`).
+            child: Center(
+              child: ConstrainedBox(
+                constraints:
+                    const BoxConstraints(maxWidth: _kAisetFormMaxWidth),
+                // `double.infinity` clamped by the max above: a
+                // `Column` with `CrossAxisAlignment.stretch` SHRINK-WRAPS
+                // its width under the loose constraints `Center`
+                // hands down, which would make every row and
+                // divider as wide as its own longest line
+                // instead of the form. The tight width is
+                // `min(surface, _kAisetFormMaxWidth)`, so a
+                // narrow surface still fills it and a wide one
+                // gets the capped, centered form.
+                child: SizedBox(
+                  width: double.infinity,
                   child: Column(
-                    key: const ValueKey<String>('aiset-editor-body'),
+                    key: const ValueKey<String>('aiset-editor-tree'),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: bodyRows,
+                    children: [
+                      toolbar,
+                      // Slice UI-1: the tree BODY is the
+                      // `toolbar-operations` tap-outside region. A
+                      // translucent pointer-down capture fires for
+                      // every down inside it — including one that a row's
+                      // own gesture wins — and changes no hit test of its
+                      // own (the toolbar and the open list are OUTSIDE
+                      // this subtree, so tapping `More` toggles instead
+                      // of close-then-reopen). The Column keeps its key
+                      // and its stretched width: nothing about the
+                      // pinned tree geometry moves.
+                      Listener(
+                        behavior: HitTestBehavior.translucent,
+                        onPointerDown: _onBodyPointerDown,
+                        child: Column(
+                          key: const ValueKey<String>('aiset-editor-body'),
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: bodyRows,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -1062,6 +1177,67 @@ class _AisetEditorState extends State<AisetEditor> {
         setState(() => _highlightPath = null);
       });
     });
+    // Finding S3D-SCROLL-01 CLOSED by `proposal_1.md` VISUAL row 2:
+    // "visible after search/reveal" at 360 AND 1280 px. The expansion
+    // above makes the row EXIST in the tree; this makes it exist ON
+    // SCREEN — after the expansion has been laid out (the post-frame
+    // callback is the first moment the new row geometry exists).
+    //
+    // `keepVisibleAtEnd` is the honest policy for a reveal: a row below
+    // the fold is brought to the bottom edge, and a row that
+    // is ALREADY visible — or that the reader has scrolled past — is not
+    // yanked around. `duration: Duration.zero` is the shipped
+    // no-motion default (`AisetMotion` carries no reveal-scroll duration,
+    // so nothing is invented here).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final row = _rowElement(path);
+      if (row == null) return;
+      _scrollRowIntoView(row);
+    });
+  }
+
+  /// Scrolls the revealed row into the tree's own viewport, in
+  /// whichever direction it is out of view, and does nothing when it
+  /// is already visible (`proposal_1.md` VISUAL row 2: "visible after
+  /// search/reveal" at 360 and 1280 px).
+  ///
+  /// The framework's `ensureVisible` enforces ONE direction
+  /// (`keepVisibleAtEnd` never scrolls back up past the top,
+  /// `keepVisibleAtStart` never scrolls down past the bottom) but
+  /// is a guaranteed no-op when the target is already
+  /// fully on screen. Running BOTH in sequence is therefore
+  /// the complete answer: each moves the target only if it lies
+  /// outside the fold on ITS side, and the second reads a
+  /// scroll-invariant content offset so it cannot over-correct the
+  /// first. `duration: Duration.zero` (the default) jumps
+  /// synchronously — no new motion token is invented.
+  void _scrollRowIntoView(Element row) {
+    if (row.renderObject == null) return;
+    Scrollable.ensureVisible(row,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+    Scrollable.ensureVisible(row,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+  }
+
+  /// The built element of the row `node-row:<path>`, or `null` when no
+  /// such row is mounted. A plain element walk (the library
+  /// has no test-side `find`), done once per reveal, not per
+  /// frame.
+  Element? _rowElement(String path) {
+    final target = ValueKey<String>('node-row:$path');
+    Element? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget.key == target) {
+        found = element;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+    return found;
   }
 
   /// The expansion half of [_reveal]; see its
@@ -1973,6 +2149,173 @@ class _StatusPlaceholder extends StatelessWidget {
         key: const ValueKey<String>('aiset-editor-status'),
         style: paint.typography.caption
             .merge(TextStyle(color: paint.secondaryText)),
+      ),
+    );
+  }
+}
+
+/// The TOP-LEVEL container of [path]: the first pointer segment
+/// with its token UNESCAPED (`/p~1layer/x` → `/p/layer`,
+/// `''` → `''`).
+///
+/// This is the section key of `proposal_1.md` VISUAL row 2:
+/// every row under `/player` belongs to the
+/// `player` section, and the escaped token is what the heading
+/// addresses by key, so an array index (`/tags/0`) yields `/tags`
+/// exactly as an object member (`/ui/volume`) yields `/ui`.
+String _topLevelContainerPath(String path) {
+  if (path.isEmpty) return '';
+  final cut = path.indexOf('/', 1);
+  // `pointerOfTokens`/`unescapePointerToken` are the same pair
+  // `parentPointerText` is built from, so the derived section
+  // pointer is a well-formed pointer and not a raw token.
+  final raw = cut < 0 ? path.substring(1) : path.substring(1, cut);
+  return pointerOfTokens([unescapePointerToken(raw)]);
+}
+
+/// The section heading of `proposal_1.md` VISUAL row 2: the
+/// top-level container's OWN descriptor title above the first row of
+/// that section, so the form reads as **Player**, **Profile**,
+/// **Appearance** rather than one undifferentiated list.
+///
+/// The text is not chrome: it goes through the same
+/// [_resolvedTitle] the row title uses (descriptor `title` →
+/// `label` → pointer token → root label), so the heading
+/// is the human name the row already displays, already
+/// localized, and NO new ARB key is introduced.
+///
+/// The widget is deliberately stateless and un-keyed on a
+/// ValueKey of its OWN beyond `section-heading:<path>`: the
+/// heading carries no interaction, and the key
+/// is what makes it findable by key as well as by
+/// label (row 2's acceptance).
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({
+    required this.controller,
+    required this.model,
+    required this.sectionPath,
+  });
+
+  final AisetEditorController controller;
+
+  /// The tree model: the heading resolves the section CONTAINER's
+  /// binding, which is a row of the model by construction.
+  final _TreeModel model;
+
+  /// The top-level container pointer of the section
+  /// (e.g. `/ui`), never `''` — the root gets no heading.
+  final String sectionPath;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    final paint = AisetPaint.of(context);
+    final binding = model[sectionPath]!;
+    final title = _resolvedTitle(controller, binding, chrome);
+    return Padding(
+      // The heading sits between the section's last sibling
+      // and its first row; `rowGap` is the shipped small vertical
+      // gap, so this adds no new spacing token.
+      padding: EdgeInsets.only(top: paint.spacing.rowGap),
+      child: Semantics(
+        // The key addresses the heading of a SECTION, so it is the
+        // section pointer rather than the row that follows it.
+        key: ValueKey<String>('section-heading:$sectionPath'),
+        header: true,
+        label: title,
+        // The Text below paints the same string; announcing
+        // both would read it twice.
+        excludeSemantics: true,
+        child: Text(
+          title,
+          // A section header is a panel header: the exact
+          // style + role pairing the Source/Descriptor
+          // panel titles use (`paint.typography.sectionHeader`
+          // merged onto `primaryText`), so no new typography
+          // token is invented.
+          style: paint.typography.sectionHeader
+              .merge(TextStyle(color: paint.primaryText)),
+        ),
+      ),
+    );
+  }
+}
+
+/// The editor's global technical-details disclosure line
+/// (`proposal_1.md` VISUAL row 2).
+///
+/// Real TEXT chrome that flips its own wording so the control
+/// always names what the next tap does (119-120's no-icon-only rule),
+/// and the amendment-40 hint goes to SEMANTICS through [_TapArea]'s own
+/// `Semantics(label:)` — the same shape every other control in the
+/// library uses. `hintTechnicalDetails` states the whole
+/// contract in words: the stored key and the type are the
+/// details, and the security / read-only / pending / error indicators
+/// stay visible either way.
+///
+/// The widget is stateless: the flag lives in
+/// [_AisetEditorState] like every other view toggle, so a reload
+/// or a controller swap cannot leave an orphaned disclosure state, and
+/// toggling only rebuilds the row subtree in place
+/// (`node-row:` keys are unchanged), which is what keeps the
+/// draft and the focus alive.
+///
+/// The tap target is the whole labelled line
+/// (`details-technical-toggle`), not the tiny word box,
+/// because a disclosure is one click on one row of text.
+class _TechnicalDetailsToggle extends StatelessWidget {
+  const _TechnicalDetailsToggle({
+    required this.expanded,
+    required this.onToggle,
+  });
+
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = chromeOf(context);
+    final paint = AisetPaint.of(context);
+    return Padding(
+      // The same small vertical gap a section heading
+      // uses, so the line belongs to the tree it precedes.
+      padding: EdgeInsets.only(top: paint.spacing.rowGap),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _TapArea(
+              keyName: 'details-technical-toggle',
+              hint: chrome.hintTechnicalDetails,
+              onTap: onToggle,
+              child: _ChipBox(
+                label: expanded
+                    ? chrome.detailsTechnicalHide
+                    : chrome.detailsTechnicalShow,
+                foreground: paint.primaryText,
+                keyName: 'details-technical-toggle-label',
+              ),
+            ),
+          ),
+          // The same sentence the control publishes to semantics, shown
+          // VISIBLE under it (the amendment-40 rule that a control
+          // carries a hint, and this disclosure's
+          // contract — keys/types appear, security/read-only/pending/
+          // error states never hide — is something the reader must know
+          // BEFORE opening it). The line is the ARB
+          // resource, never a second string.
+          Padding(
+            padding: EdgeInsets.only(top: paint.spacing.micro),
+            child: Text(
+              chrome.hintTechnicalDetails,
+              key: const ValueKey<String>('details-technical-hint'),
+              style: paint.typography.caption
+                  .merge(TextStyle(color: paint.secondaryText)),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -10,8 +10,12 @@ Future<AisetBootstrapResult> runAisetBootstrap(AisetBootstrap bootstrap) async {
   final storage = bootstrap.source.storage;
   final documentId = bootstrap.documentId;
   final caps = storage.capabilities;
-  final service =
-      bootstrap.service ?? AisetService(limits: bootstrap.limits, audit: bootstrap.audit);
+  final service = bootstrap.service ??
+      AisetService(
+        limits: bootstrap.limits,
+        audit: bootstrap.audit,
+        onAuditSinkFailure: bootstrap.onAuditSinkFailure,
+      );
 
   /// Builds and audits one result. The revision comes from
   /// the snapshot the run ends on, with the empty revision of
@@ -43,14 +47,19 @@ Future<AisetBootstrapResult> runAisetBootstrap(AisetBootstrap bootstrap) async {
       failure: failure,
       notes: notes,
     );
-    bootstrap.audit?.call('bootstrap', {
+    // The host sink goes through the audit boundary, so a sink that
+    // throws on the bootstrap's own record cannot
+    // lose the result the run has already built. The optional
+    // `onAuditSinkFailure` diagnostic rides along, so the lost
+    // record is at least reported to the host value-free.
+    deliverAuditRecord(bootstrap.audit, 'bootstrap', {
       'document': documentId,
       'outcome': outcome.label,
       'mode': mode.label,
       if (read != null) 'read': read.label,
       if (failure != null) 'code': failure.code,
       if (notes.isNotEmpty) 'notes': List<String>.unmodifiable(notes),
-    });
+    }, onSinkFailure: bootstrap.onAuditSinkFailure);
     return result;
   }
 

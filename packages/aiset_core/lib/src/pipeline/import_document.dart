@@ -31,6 +31,60 @@ enum LoadPreference {
   }
 }
 
+/// What an Import call does with the incoming document:
+/// amendment 12's two distinct actions (`SPEC.md` §12 "Import replaces
+/// the whole document by default. Merge is a separate action").
+///
+/// The two MUST NOT be mixed without indication, so the mode is a
+/// named argument of [AisetService.importDocument] rather
+/// than a behaviour an option happens to produce. Note that
+/// `arrayMode: ArrayMergeMode.replace` is a Layer-1 array collision rule
+/// inside a MERGE and is not this enum's whole-document replacement.
+enum ImportMode {
+  /// Combine the incoming document with the stored one by the
+  /// amendment-49 Layer-1 [merge], under [MergePreference],
+  /// [ArrayMergeMode], [LoadPreference] and the optional Layer-2 secret pass.
+  /// A key the incoming file omits is RETAINED.
+  ///
+  /// This is what `importDocument` has always done, and it stays the default so
+  /// that every existing merge caller keeps its meaning
+  /// (`proposal_stage4_service_operations.md`'s shipped merge-only scope).
+  merge('merge'),
+
+  /// Replace the whole document with the incoming file:
+  /// the validated incoming JSON5 source is stored VERBATIM — comments,
+  /// placeholders and formatting included, because §12's preservation
+  /// carve-out says a confirmed whole-document replacement does not
+  /// violate the preservation contract for unrelated edits — and a
+  /// key the incoming file omits is REMOVED.
+  ///
+  /// [preference], [arrayMode], [loadPreference] and [preserveLocalSecrets]
+  /// are merge options and are NOT consulted
+  /// (§12: "§49's array modes and secret pass apply only to merged imports,
+  /// never to whole-document replacement"). Passing
+  /// `preserveLocalSecrets: true` with this mode is a nonsensical
+  /// combination and is refused `BAD_REQUEST` rather than ignored. The
+  /// permission checks, the `secret` AND `read_only`
+  /// boundaries, the candidate validation, the host pre-commit probe and
+  /// the revision-checked commit are the SAME ones the merged import runs
+  /// or stronger — see `AisetService.importDocument`'s
+  /// DECISION(import-probe-parity) for the one merge-only probe exception.
+  replaceDocument('replace_document');
+
+  const ImportMode(this.label);
+
+  /// The name accepted on the wire.
+  final String label;
+
+  /// The mode named by [label], or `null` for an unknown name.
+  static ImportMode? tryParse(String label) {
+    for (final mode in ImportMode.values) {
+      if (mode.label == label) return mode;
+    }
+    return null;
+  }
+}
+
 /// The pointers an Import decided about, split by outcome.
 ///
 /// Pointers are the whole payload: the diff is what the user is
@@ -84,6 +138,102 @@ final class AisetImportDiff {
       'removed: ${removed.length})';
 }
 
+/// What a DRY-RUN Import review actually computed against, and which
+/// bytes it therefore committed to.
+///
+/// The token is what binds an Import confirmation to the candidate the
+/// user reviewed (`SPEC.md` §12's review → confirm → revision-checked
+/// commit sequence; `proposal_1.md` item 1). A review is a pure
+/// function of the incoming text, the merge options and the base at the moment
+/// the dry run read it, so the token names all three:
+///
+/// * [base] is the source/descriptor pair the dry run read the stored
+///   document at, i.e. the exact compare-and-set pair the confirmation
+///   has to replay. It is derived from the state the PREVIEW saw, never from the
+///   state a later commit call happens to see.
+/// * [incomingSourceRevision] is the digest of the incoming JSON5 text the
+///   review parsed and merged. Options bound to the same base but a
+///   different file are a different review.
+/// * [candidateDigest] is the digest of the exact candidate bytes the
+///   review produced — the stored text of a merged import or the verbatim
+///   incoming source of a whole-document replacement, never the SEC-01
+///   projection [AisetImportResult.candidateText] reports to this principal.
+/// * [preference], [arrayMode], [loadPreference] and [preserveLocalSecrets]
+///   reproduce the option set the review merged with; they are null for a
+///   review whose mode did not consult them.
+///
+/// The token carries no configured value and no secret: every field is a
+/// revision, a digest or an option name, so it is safe to keep in a
+/// client buffer, log and send on the wire (`SPEC.md` amendments 6 and 26).
+final class AisetImportReview {
+  /// Creates the review token a dry run answers with.
+  const AisetImportReview({
+    required this.base,
+    required this.incomingSourceRevision,
+    required this.candidateDigest,
+    this.mode,
+    this.preference,
+    this.arrayMode,
+    this.loadPreference,
+    this.preserveLocalSecrets,
+  });
+
+  /// The revision pair the review read the stored document at. A confirmed
+  /// import drives the existing conditional write from THIS pair, so a
+  /// store that moved since the review is refused with `REVISION_CONFLICT` and
+  /// nothing is written.
+  final RevisionPair base;
+
+  /// The digest of the reviewed incoming text's exact bytes
+  /// (`sourceRevisionOfText`), so a confirmation cannot be replayed
+  /// against a different file.
+  final String incomingSourceRevision;
+
+  /// The digest of the exact candidate bytes the review produced
+  /// (`sourceRevisionOfText` of them), i.e. the source revision the confirmed
+  /// import intends to store.
+  final String candidateDigest;
+
+  /// The import mode the review ran in. It is `null` for a review made through
+  /// the pre-token API, which has no explicit mode and merges
+  /// (`ImportMode.merge`).
+  final ImportMode? mode;
+
+  /// The collision preference the merge ran with, or `null` when the
+  /// mode consulted no merge options (a whole-document replacement).
+  final MergePreference? preference;
+
+  /// The amendment-49 array mode the merge ran with; null exactly as for
+  /// [preference].
+  final ArrayMergeMode? arrayMode;
+
+  /// Which document was the merge `base`; null exactly as for [preference].
+  final LoadPreference? loadPreference;
+
+  /// Whether the amendment-49 Layer-2 secret-preservation pass ran. Null
+  /// exactly as for [preference].
+  final bool? preserveLocalSecrets;
+
+  /// The transport-neutral envelope: revisions, digests and option
+  /// names only — never a configured value.
+  Map<String, Object?> toMap() => {
+        'base': base.toMap(),
+        'incoming': incomingSourceRevision,
+        'candidate': candidateDigest,
+        if (mode != null) 'mode': mode!.label,
+        if (preference != null) 'preference': preference!.label,
+        if (arrayMode != null) 'arrayMode': arrayMode!.label,
+        if (loadPreference != null) 'loadPreference': loadPreference!.label,
+        if (preserveLocalSecrets != null)
+          'preserveLocalSecrets': preserveLocalSecrets,
+      };
+
+  @override
+  String toString() =>
+      'AisetImportReview(base: ${base.source}, incoming: $incomingSourceRevision, '
+      'candidate: $candidateDigest${mode == null ? '' : ', mode: ${mode!.label}'})';
+}
+
 /// What one [AisetService.importDocument] call ended with: the validation
 /// outcome, the merged candidate, its diff and the commit result.
 ///
@@ -98,6 +248,7 @@ final class AisetImportResult {
     required this.diff,
     this.candidateText,
     this.write,
+    this.review,
     this.failure,
   });
 
@@ -109,9 +260,11 @@ final class AisetImportResult {
   /// document id, a principal without the permission it needs).
   final AisetValidationResult? validation;
 
-  /// The merged candidate source text, or `null` when no candidate was
-  /// produced. It is what the caller's principal may see, i.e. the SEC-01
-  /// projection of the exact bytes the pipeline commits.
+  /// The candidate source text — the merged rendering of a merged import, the
+  /// incoming source verbatim of a whole-document replacement — or
+  /// `null` when no candidate was produced. It is what the caller's principal
+  /// may see, i.e. the SEC-01 projection of the exact bytes the
+  /// pipeline commits.
   final String? candidateText;
 
   /// The pointers the Import added, changed and removed. Pointers only, never
@@ -126,6 +279,12 @@ final class AisetImportResult {
   /// commit — a dry run, a failed validation, or any refusal.
   final AisetWriteResult? write;
 
+  /// The identity of the review this answer is bound to, or `null` when the
+  /// call never produced a reviewable candidate. A DRY RUN returns the
+  /// token its preview was computed against; a CONFIRMED import returns the
+  /// token its conditional write actually used. See [AisetImportReview].
+  final AisetImportReview? review;
+
   /// Why nothing was stored: a caller error (`NOT_FOUND`, `FORBIDDEN`), a
   /// `VALIDATION_ERROR`/`PARSE_ERROR` refusal, or the failure of the commit
   /// itself. `null` for a stored write.
@@ -138,6 +297,7 @@ final class AisetImportResult {
         'stored': stored,
         'candidate': candidateText != null,
         'diff': diff.toMap(),
+        if (review != null) 'review': review!.toMap(),
         if (validation != null)
           'validation': {
             'valid': validation!.valid,
@@ -228,6 +388,24 @@ List<String> _importChangedPaths(Object? value) {
   if (!isObjectValue(value)) return const [];
   final keys = (value! as Map<Object?, Object?>).keys.whereType<String>().toList()..sort();
   return [for (final key in keys) '/${escapeToken(key)}'];
+}
+
+/// The change paths of a whole-document REPLACEMENT: the keys the new
+/// document holds AND the keys it no longer
+/// holds.
+///
+/// A replacement deletes what the incoming file omits, and the
+/// strictest-safe apply policy has to be asked about
+/// the deleted positions too — a removed `restart` key must not ride a
+/// surviving `live` key's policy into a "no reload needed" answer.
+/// A key on both sides appears once.
+List<String> _importReplacementChangedPaths({
+  required Object? stored,
+  required Object? candidate,
+}) {
+  final pointers = <String>{..._importChangedPaths(stored), ..._importChangedPaths(candidate)};
+  final sorted = pointers.toList()..sort();
+  return sorted;
 }
 
 /// The JSON5 source text of the whole stored tree [value].

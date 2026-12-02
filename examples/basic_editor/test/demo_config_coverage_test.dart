@@ -109,6 +109,20 @@ void main() {
     return tester.widget<Text>(chip).data!;
   }
 
+  /// Opens the technical-details disclosure so `row-type:` and
+  /// `row-key:` render. proposal_1 VISUAL row 2 moved
+  /// those two chips behind the disclosure; a test that
+  /// reads the type must first open it (the same adaptation
+  /// pattern used by `ui01_breakpoint_test.dart` and
+  /// `editor_tree_rendering_test.dart`).
+  Future<void> showTechnicalDetails(WidgetTester tester) async {
+    await tester.tap(keyed('details-technical-toggle'), warnIfMissed: false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(keyed('details-technical-toggle'), findsOneWidget,
+        reason: 'precondition: the technical-details toggle is present');
+  }
+
   /// The app over the demo seed, settled past the host's theme animation;
   /// returns the controller the APP built for itself (the one whose writes the
   /// rendered tree reflects).
@@ -196,6 +210,9 @@ void main() {
     // container (the `{…}` shape) and routes it to
     // structural editing, so it offers NO blind add and its own value is
     // NOT an inline scalar editor. That is the shipped behavior.
+    // proposal_1 VISUAL row 2: the type chip sits behind the
+    // technical-details disclosure, so open it first.
+    await showTechnicalDetails(tester);
     expect(keyed('row-title:/advanced/layout'), findsOneWidget);
     expect(typeText(tester, '/advanced/layout'), 'union');
     expect(valueText(tester, '/advanced/layout'), '{…}');

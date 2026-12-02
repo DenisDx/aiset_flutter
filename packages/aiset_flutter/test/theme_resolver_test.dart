@@ -93,6 +93,19 @@ void main() {
     return controller;
   }
 
+  /// Opens the global technical-details disclosure
+  /// (`proposal_1.md` VISUAL row 2 moved `row-key:`/`row-type:` behind
+  /// it), so a test that measures the TYPE chip's paint has that
+  /// chip on screen. The indicator chips need no such
+  /// precondition and are measured collapsed elsewhere in this file.
+  Future<void> showTechnicalDetails(WidgetTester tester) async {
+    await tester.tap(
+        key('details-technical-toggle'), warnIfMissed: false);
+    await tester.pump();
+    expect(key('row-type:/ui/volume'), findsOneWidget,
+        reason: 'precondition: the disclosure opened');
+  }
+
   /// The row expand-glyph's painted style (the
   /// `theme_painted_text_test.dart` affordance pattern).
   TextStyle paintedGlyph(WidgetTester tester, String keyName) {
@@ -316,6 +329,11 @@ void main() {
         wrap: (editor) =>
             Theme(data: ThemeData(colorScheme: hostScheme), child: editor),
       );
+      // `proposal_1.md` VISUAL row 2 put the TYPE chip behind the
+      // global technical-details disclosure. This test measures the
+      // chip's paint, so it opens the disclosure first; the
+      // assertions and the colors they read are UNCHANGED.
+      await showTechnicalDetails(tester);
       // The row separator hairline: `scheme.outline` via the
       // resolver (equal to the token border under every projected or
       // default theme — see the pin group and the note in

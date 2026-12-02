@@ -183,6 +183,14 @@ void main() {
     await settle(tester);
   }
 
+  /// Opens the `toolbar-document` overflow (Source + Reload moved
+  /// there by `proposal_1.md` VISUAL row 1) and taps [keyName]
+  /// inside it.
+  Future<void> tapDocumentTool(WidgetTester tester, String keyName) async {
+    await tap(tester, 'toolbar-document');
+    await tap(tester, keyName);
+  }
+
   Future<void> typeInto(WidgetTester tester, String fieldKey, String text) async {
     await tester.enterText(key(fieldKey), text);
     await settle(tester);
@@ -233,23 +241,25 @@ void main() {
   // -- 1. the toolbar ----------------------------------------------------------
 
   group('toolbar enabled states', () {
-    testWidgets('a clean document renders Validate/Reload enabled, '
-        'Apply/Revert disabled and no dirty chip', (tester) async {
+    testWidgets('a clean document renders Validate enabled, '
+        'Apply/Discard disabled and no dirty chip (Reload '
+        'lives in the document-tools overflow since VISUAL row 1)',
+        (tester) async {
       final controller = await pumpEditor(tester);
       expect(affordance('toolbar-validate'), findsOneWidget);
       expect(affordance('toolbar-apply'), findsOneWidget);
       expect(affordance('toolbar-revert'), findsOneWidget);
-      expect(affordance('toolbar-reload'), findsOneWidget);
       expect(controller.canValidate, isTrue);
       expect(controller.canWrite, isTrue);
       expect(controller.isDirty, isFalse);
       expect(semanticsEnabled(tester, 'toolbar-validate'), isTrue);
-      expect(semanticsEnabled(tester, 'toolbar-reload'), isTrue,
-          reason: 'Reload is a read command: always enabled');
       expect(semanticsEnabled(tester, 'toolbar-apply'), isFalse,
           reason: 'Apply needs a non-empty draft');
       expect(semanticsEnabled(tester, 'toolbar-revert'), isFalse,
-          reason: 'Revert needs a non-empty draft');
+          reason: 'Discard needs a non-empty draft');
+      await tap(tester, 'toolbar-document');
+      expect(semanticsEnabled(tester, 'toolbar-reload'), isTrue,
+          reason: 'Reload is a read command: always enabled');
       expect(find.text(AisetEditorStrings.toolbarDirty), findsNothing);
       expect(affordance('draft-panel'), findsNothing);
     });
@@ -552,7 +562,7 @@ void main() {
       expect(store.text, before, reason: 'NOTHING landed — the batch is one write or none');
       expect(controller.stagedOperations.length, 2, reason: 'the draft survives the refusal');
 
-      await tap(tester, 'toolbar-reload');
+      await tapDocumentTool(tester, 'toolbar-reload');
       expect(isMissing(controller.snapshot!.storedAt('/boxes')), isTrue,
           reason: 'the reload shows the original state: no container was created');
     });
@@ -651,7 +661,7 @@ void main() {
       // Adopt the fresh source. The banner is dismissed, so
       // the toolbar's own Reload is the reachable exit; it clears
       // both the conflict state and the remembered dismissal.
-      await tap(tester, 'toolbar-reload');
+      await tapDocumentTool(tester, 'toolbar-reload');
       expect(controller.conflict, isNull);
       expect(affordance('conflict-title'), findsNothing);
 

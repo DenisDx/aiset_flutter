@@ -269,7 +269,11 @@ void main() {
     expect(buttonText(tester, 'toolbar-validate'),
         lookupAppLocalizations(const Locale('en')).actionValidate);
     expect(buttonText(tester, 'toolbar-validate'), 'Validate');
-    expect(buttonText(tester, 'toolbar-apply'), 'Apply');
+    // `proposal_1.md` VISUAL row 1: the primary action's label is
+    // the ARB `actionApplyChanges` plus the STAGED COUNT
+    // (data, not chrome), so a clean draft reads "(0)".
+    expect(buttonText(tester, 'toolbar-apply'), 'Apply changes (0)');
+    expect(buttonText(tester, 'toolbar-revert'), 'Discard');
     expect(controller.isDisposed, isFalse);
   });
 
@@ -282,6 +286,14 @@ void main() {
     final controller = await openRenderController();
     // No settling pump at all: the label is there on frame one.
     await tester.pumpWidget(AisetEditor(controller: controller));
+    expect(buttonText(tester, 'toolbar-document'), 'Document tools');
+    expect(tester.takeException(), isNull);
+    // Reload is the SECOND entry of that overflow since
+    // VISUAL row 1; its label is pinned here exactly as
+    // before, one tap later.
+    await tester.tap(find.byKey(const ValueKey<String>('toolbar-document'),
+        skipOffstage: false), warnIfMissed: false);
+    await tester.pump();
     expect(buttonText(tester, 'toolbar-reload'), 'Reload');
     expect(tester.takeException(), isNull);
   });

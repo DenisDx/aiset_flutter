@@ -35,7 +35,10 @@ final class Limits {
   /// storage adapters (slice 2E), not by the value walk.
   final int maxFileSize;
 
-  /// The largest request body accepted, in bytes.
+  /// The largest request body accepted, in bytes. Since the bounded
+  /// native transport it is ALSO the envelope-route RESPONSE byte budget
+  /// (`aiset_remote`'s `RemoteCaller.ask` passes this value as
+  /// `maxResponseBytes`; see `DECISION(response-budget)` there).
   final int maxBodySize;
 
   /// The deepest nesting of containers a value may hold.

@@ -45,11 +45,20 @@ part of 'pipeline.dart';
 /// pipeline runs.
 final class AisetService {
   /// Creates a service.
+  ///
+  /// [audit] is the host's audit sink. [onAuditSinkFailure] is the optional
+  /// value-free diagnostic of `proposal_1.md` item 3: it is invoked with the
+  /// event name and the raw exception when [audit] throws, and never with
+  /// the dropped payload. It sees ONLY failures of [audit] itself — a host
+  /// callback that throws reports its own failure through the audit
+  /// sink (`callback_failed`), as before.
   AisetService({
     this.limits = Limits.defaultProfile,
     this.callbackTimeout = const Duration(seconds: 30),
     AuditSink? audit,
-  }) : _auditSink = audit;
+    AuditSinkFailureListener? onAuditSinkFailure,
+  })  : _auditSink = audit,
+        _auditSinkFailure = onAuditSinkFailure;
 
   /// The resource limits of every validation this service
   /// performs (`SPEC.md` amendment 26).
@@ -60,6 +69,7 @@ final class AisetService {
   final Duration? callbackTimeout;
 
   final AuditSink? _auditSink;
+  final AuditSinkFailureListener? _auditSinkFailure;
   final Map<String, AisetDocumentRegistration> _documents = {};
   final Map<String, AisetSnapshot> _states = {};
   final Map<String, Object?> _activeTrees = {};
@@ -1027,21 +1037,80 @@ final class AisetService {
   /// Imports the external [sourceText] as the new content of
   /// [documentId] (`SPEC.md` amendment 12, `SPEC_.md` amendment 49 §49.5; IO-03, IO-04).
   ///
-  /// The pipeline is the established one and adds nothing to it: the
-  /// incoming text is validated with [validateDocumentSource], the two stored
-  /// trees are combined by the amendment-49 Layer-1 [merge], the merged tree is
-  /// rendered to candidate JSON5, re-validated with the same check the
-  /// commit runs, and then committed through [_commit] under the one write
-  /// gate — so revision/CAS, the recheck, uncertain-commit handling, the
+  /// ## The two §12 actions: [ImportMode.merge] and [ImportMode.replaceDocument]
+  ///
+  /// [mode] is amendment 12's distinction between the two import actions,
+  /// and it is explicit because §12 forbids mixing them without indication:
+  ///
+  /// * [ImportMode.merge] (the default, exactly what this call has always
+  ///   done) combines the two stored trees by the amendment-49 Layer-1 [merge],
+  ///   renders the merged tree to fresh candidate JSON5, and stores that.
+  ///   A key the incoming file omits is RETAINED. [preference], [arrayMode],
+  ///   [loadPreference] and [preserveLocalSecrets] decide the collisions
+  ///   (§49.5: `loaded` puts the stored document in the `base` role and layers
+  ///   the incoming file on it as the `update`; `existing` inverts the two;
+  ///   [preference] and [arrayMode] are passed to [merge] unchanged and
+  ///   only `loadPreference` says which input they decide about).
+  /// * [ImportMode.replaceDocument] is §12's whole-document replacement: the
+  ///   validated INCOMING text is the candidate and is stored VERBATIM, so the
+  ///   imported file's comments, placeholders and CRLF survive instead of being
+  ///   re-rendered away, and a key the incoming file omits is
+  ///   genuinely REMOVED. Because the replacement is not a merge, the four
+  ///   merge options are NOT consulted — §12: "§49's array modes and secret pass
+  ///   apply only to merged imports, never to whole-document
+  ///   replacement" — and [preference], [arrayMode], [loadPreference]
+  ///   and [preserveLocalSecrets] keep their declared meaning for a merged
+  ///   import and nothing else.
+  ///
+  /// Both modes run the SAME permission checks, the same secret-write gate,
+  /// the same `read_only` boundary gate, the same IO-04 re-validation and the
+  /// same revision-checked [_commit] under the one write gate — the mode changes
+  /// WHAT the candidate is, never HOW it is guarded.
+  ///
+  /// The ONE deliberate asymmetry is the host pre-commit probe, and it is
+  /// about BACKWARD COMPATIBILITY, not about a weaker check.
+  /// DECISION(import-probe-parity): `applyOperations` runs `_runProbes`
+  /// between its validate/preserve stages and the commit gate. This
+  /// import runs the SAME `_runProbes` for
+  /// [ImportMode.replaceDocument] — `proposal_1.md` item 1 asks the
+  /// replacement to use "the same permission, probe and CAS checks", and
+  /// finding R-P1-02 closed the gap where this mode used to skip the
+  /// probe. MERGE (`ImportMode.merge`) still runs NO probe, and the
+  /// reason is narrow: the shipped slice-4a merge import never ran one,
+  /// so starting one now would change what an EXISTING
+  /// headless merge caller stores (a candidate that saved before would
+  /// now be vetoed). That is a behavior change to the shipped mode and
+  /// outside item 1's scope; it is NOT a claim that a merge
+  /// candidate should evade a host veto on the merits. Extending the
+  /// probe to merge is a §12-level product decision and is flagged
+  /// rather than made here. The new replacement mode has zero existing
+  /// callers, so running the probe on it costs no backward compatibility.
+  ///
+  ///
+  /// ## The review binding (`proposal_1.md` item 1)
+  ///
+  /// A DRY RUN returns the [AisetImportReview] its candidate was actually
+  /// computed against: the base revision pair it read, the digest of
+  /// the incoming text, the digest of the exact candidate bytes, and the mode and
+  /// options it consulted. A CONFIRMED import REQUIRES that token as
+  /// [review], and the conditional write is driven by [AisetImportReview.base] —
+  /// the revision the USER reviewed — and never by the revision this call
+  /// happens to read. So an edit that lands between the preview and the
+  /// confirmation makes the store answer `REVISION_CONFLICT`,
+  /// NOTHING is written, and the caller has to start a NEW review; the stale
+  /// confirmation is never retried automatically and the reviewed
+  /// candidate is never silently re-based on the new base.
+  /// [review] is absent (null) for a confirmed import on a
+  /// pre-token call path, and the pipeline answers the established
+  /// `REVISION_REQUIRED` for a confirmation without it (amendment 8:
+  /// an absent pair is a missing precondition, not a conflict).
+  ///
+  /// The pipeline is otherwise the established one and adds nothing to it: the
+  /// incoming text is validated with [validateDocumentSource], the candidate is
+  /// re-validated with the same check the commit runs, and the write goes through
+  /// [_commit] — so revision/CAS, the recheck, uncertain-commit handling, the
   /// audit and the notify-gate ordering (DECISION(notify-gate)) are the
   /// existing ones and not a second regime.
-  ///
-  /// The direction of the merge is [loadPreference], which is exactly what
-  /// amendment 49 §49.5 defines it to be: `loaded` (the default) puts the stored
-  /// document in the `base` role and layers the incoming file on it as the
-  /// `update`; `existing` inverts the two. [preference] and [arrayMode] are passed
-  /// to [merge] unchanged and decide the collisions;
-  /// `loadPreference` only says which input they are deciding about.
   ///
   /// IO-04: nothing is stored unless the merge result itself validates.
   /// A failing incoming source, a merge whose result the descriptor rejects, and a
@@ -1107,11 +1176,13 @@ final class AisetService {
     String documentId,
     String sourceText, {
     required Principal principal,
+    ImportMode mode = ImportMode.merge,
     MergePreference preference = MergePreference.base,
     ArrayMergeMode arrayMode = ArrayMergeMode.replace,
     LoadPreference loadPreference = LoadPreference.loaded,
     bool preserveLocalSecrets = false,
     bool dryRun = false,
+    AisetImportReview? review,
   }) async {
     final AisetDocumentRegistration registration;
     try {
@@ -1131,6 +1202,33 @@ final class AisetService {
     if (!principal.has(permission)) {
       return _importRefused(registration,
           AisetFailure(AisetErrorCode.forbidden, 'Principal lacks the $permission permission'));
+    }
+    if (mode == ImportMode.replaceDocument && preserveLocalSecrets) {
+      // Finding S-P1-06: the flag is silently IGNORED by a
+      // replacement, which lets a caller believe it preserved local
+      // secrets when the mode never consults the option at all.
+      // §12: "§49's array modes and secret pass apply only to merged imports,
+      // NEVER to whole-document replacement", so requesting the pass with a
+      // replacement is a nonsensical parameter combination, not a permission
+      // question: `BAD_REQUEST`, not `FORBIDDEN`. Refusing is the
+      // minimal honest fix — the alternative, honouring the flag by
+      // re-asserting local secrets into the incoming document, would invent a
+      // THIRD import behavior (a merge-preservation pass over a
+      // verbatim replacement) that §12 rules out.
+      //
+      // This is a NEW refusal and breaks nobody: `mode` is new and
+      // `ImportMode.replaceDocument` had zero existing callers, so no
+      // shipped call ever passed this pair.
+      return _importRefused(
+        registration,
+        AisetFailure(
+            AisetErrorCode.badRequest,
+            '`preserveLocalSecrets` is a merge option and is not consulted by '
+                'a whole-document replacement (${ImportMode.replaceDocument.label}): '
+                'SPEC.md §12 restricts the §49 secret pass to merged imports. Drop the '
+                'flag for a replacement, or import with ${ImportMode.merge.label} to '
+                'preserve local secrets'),
+      );
     }
     if (preserveLocalSecrets && !principal.has(AisetPermission.readSecret)) {
       // Layer 2 reads the local secret to preserve it; a principal that
@@ -1170,11 +1268,44 @@ final class AisetService {
       );
     }
 
-    // -- candidate: merge the two stored trees ---------------------------
+    // -- candidate: the two §12 actions ---------------------------------------
     final state = _states[documentId] ?? await _reload(documentId);
     final layers = registration.layersRevision;
     final resolver = computeResolverRevision(registration.resolver);
     final registry = registryRevisionOf(registration);
+    // The review this call is bound to. A CONFIRMATION replays the
+    // token its own preview answered with, and the pair it reviewed is
+    // the pair the conditional write below has to expect — never the pair
+    // this call happens to read. A preview, and a confirmation that presents
+    // no token at all (a one-shot import that reviews the state it
+    // reads in the same call), binds to [reviewedPair].
+    final reviewedPair = RevisionPair(
+      source: state.sourceRevision,
+      descriptor: state.descriptorRevision,
+    );
+    final incomingRevision = sourceRevisionOfText(sourceText);
+    if (review != null && !dryRun) {
+      // What the confirmation replays against the review:
+      // the INPUT file and the MODE and OPTIONS it was reviewed with.
+      // The base pair is deliberately NOT checked here —
+      // a moved base is the pipeline's own `REVISION_CONFLICT`
+      // rung (the existing `_checkPair` inside the commit below),
+      // which is what §12 asks a stale review to produce, not a
+      // caller-error code.
+      final mismatch = _importReviewMismatch(
+        presented: review,
+        mode: mode,
+        preference: preference,
+        arrayMode: arrayMode,
+        loadPreference: loadPreference,
+        preserveLocalSecrets: preserveLocalSecrets,
+        incomingRevision: incomingRevision,
+      );
+      if (mismatch != null) {
+        return _importRefused(registration, mismatch,
+            validation: validation, review: review);
+      }
+    }
     final Object? storedTree;
     final Object? incomingTree;
     try {
@@ -1188,31 +1319,50 @@ final class AisetService {
         validation: validation,
       );
     }
-    final Object? base;
-    final Object? update;
-    if (loadPreference == LoadPreference.loaded) {
-      base = storedTree;
-      update = incomingTree;
+    final Object? candidateTree;
+    final String candidateText;
+    if (mode == ImportMode.replaceDocument) {
+      // §12 whole-document replacement: the VALIDATED INCOMING
+      // SOURCE is the candidate, verbatim. Nothing is merged and
+      // nothing is re-rendered, so the imported file's comments,
+      // placeholders, layout and CRLF survive (the §12 preservation
+      // carve-out: when the whole source changes, the user sees that the
+      // old file's comments are replaced by the imported file's), and a key
+      // the incoming file omits is genuinely GONE rather than
+      // retained. The merge options are not consulted here, and
+      // they are not refused either: the mode says
+      // they do not apply.
+      candidateTree = incomingTree;
+      candidateText = sourceText;
     } else {
-      base = incomingTree;
-      update = storedTree;
-    }
-    var merged = merge(base, update, preference: preference, arrayMode: arrayMode);
-    if (preserveLocalSecrets) {
-      // Layer 2 (`SPEC_.md` 49 §49.4): after Layer 1, re-assert the existing
-      // local secrets into the merged tree. `storedTree` is the pre-import
-      // local document (NOT the merge `base`, which `loadPreference:
-      // existing` makes the incoming one); a secret the local document HAS
-      // is kept whole, and a secret only the import brings in is preserved by
-      // the pass untouched.
-      merged = _preserveLocalSecrets(
-        local: storedTree,
-        merged: merged,
-        governingNode: (pointer) => _governingNode(registration.descriptor, pointer),
-      );
+      final Object? base;
+      final Object? update;
+      if (loadPreference == LoadPreference.loaded) {
+        base = storedTree;
+        update = incomingTree;
+      } else {
+        base = incomingTree;
+        update = storedTree;
+      }
+      var merged = merge(base, update, preference: preference, arrayMode: arrayMode);
+      if (preserveLocalSecrets) {
+        // Layer 2 (`SPEC_.md` 49 §49.4): after Layer 1, re-assert the existing
+        // local secrets into the merged tree. `storedTree` is the pre-import
+        // local document (NOT the merge `base`, which `loadPreference:
+        // existing` makes the incoming one); a secret the local document HAS
+        // is kept whole, and a secret only the import brings in is preserved by
+        // the pass untouched.
+        merged = _preserveLocalSecrets(
+          local: storedTree,
+          merged: merged,
+          governingNode: (pointer) => _governingNode(registration.descriptor, pointer),
+        );
+      }
+      candidateTree = merged;
+      candidateText = _encodeStoredTree(merged);
     }
     // -- secret-write gate (closing F-4C-01) ---------
-    // The candidate WRITES a secret only where the merged tree actually
+    // The candidate WRITES a secret only where it actually
     // differs from the stored one at a secret-governed pointer: an
     // overwrite, a fresh secret the local document does not have, or a
     // changed secret subtree. An OBJECT secret the incoming copy merely
@@ -1223,13 +1373,36 @@ final class AisetService {
     // a preserving import whose secret overwrites the pass undid
     // holds no secret change at this point and is correctly NOT refused
     // (§49.4); the one that really would store a different secret is.
+    //
+    // A whole-document REPLACEMENT needs the walk in the OTHER
+    // direction as well. `_firstSecretWrite` descends the
+    // CANDIDATE, which amendment 45 makes complete for a
+    // merge — a merged result always keeps every local key, so an
+    // omitted secret simply is not there to compare. A replacement
+    // deletes what the incoming file omits, so an
+    // omitted local secret is genuinely destroyed: without the extra
+    // walk, this new mode would hand a principal who may NOT edit a
+    // secret a way to wipe one, which every other write path
+    // refuses (a staged `remove` and a merged import both
+    // leave the secret standing). `_firstSecretDeletion` closes that
+    // direction, so both modes enforce the same §12 secret boundary and
+    // neither is weaker than the other. It runs ONLY for
+    // replacement: the merge's answer is byte-for-byte unchanged.
     if (!dryRun && !principal.has(AisetPermission.editSecret)) {
       final secretWrite = _firstSecretWrite(
         local: storedTree,
-        merged: merged,
+        merged: candidateTree,
         governingNode: (pointer) => _governingNode(registration.descriptor, pointer),
       );
-      if (secretWrite != null) {
+      final secretLoss = secretWrite ??
+          (mode == ImportMode.replaceDocument
+              ? _firstSecretDeletion(
+                  local: storedTree,
+                  candidate: candidateTree,
+                  governingNode: (pointer) => _governingNode(registration.descriptor, pointer),
+                )
+              : null);
+      if (secretLoss != null) {
         // The established FORBIDDEN-class answer of the secret family
         // (`authorization.dart`: SECRET_ACCESS_DENIED is about WHO asks,
         // so it is the code of the whole call and carries no
@@ -1240,43 +1413,217 @@ final class AisetService {
           registration,
           AisetFailure(
             AisetErrorCode.secretAccessDenied,
-            'The merged candidate writes a secret subtree and the principal lacks the '
+            'The imported candidate alters a secret subtree and the principal lacks the '
                 '${AisetPermission.editSecret} permission',
-            detail: 'Path \'$secretWrite\' is a secret subtree',
+            detail: 'Path \'$secretLoss\' is a secret subtree',
           ),
           validation: validation,
         );
       }
     }
-    final candidateText = _encodeStoredTree(merged);
-    // IO-04: the MERGED tree, not the incoming one, is what has to
-    // satisfy the descriptor. This is the same check the commit runs
-    // immediately before the conditional write.
+    // -- read_only boundary gate (closing R-P1-01) ----
+    // `SPEC.md` §12 "Checked on import: … `read_only`, `const`, `secret`
+    // boundaries" makes the read-only protection a WRITE rule an import
+    // cannot slip past, exactly as `authorization.dart`'s `_authorizeWrite`
+    // refuses a staged change to a stored `read_only` node with FORBIDDEN.
+    // Until R-P1-01 the import path had NO analogue of that gate, so BOTH
+    // modes could silently overwrite a `read_only` value, and the NEW
+    // `replaceDocument` mode could additionally DELETE one — the mode that
+    // genuinely removes what the incoming file omits turns omission into a real
+    // write (§12 line 339-340).
+    //
+    // It runs on the FINAL candidate, exactly as the secret gate does:
+    // the candidate is the tree that is about to be stored, so a
+    // Layer-2 pass that undid one of its own changes, and a merge
+    // that RETAINED an omitted key, are both correctly seen as writing
+    // nothing. A principal cannot turn off the gate — `read_only` is
+    // not a permission the caller may hold (§12 "Import grants no
+    // additional permissions"; the value is nobody's to change), so
+    // there is no `editSecret`-style escape hatch here.
+    //
+    // The mode difference is the §12 line's DELETION question and nothing
+    // else:
+    //  * MERGE (`forbidDeletion: false`): an omitted stored `read_only` key is
+    //    NOT refused, because amendment 45's Layer-1 merge never drops a key —
+    //    base-priority RETAINS the stored value (the candidate holds it
+    //    identically, so the identity test passes and the import stores),
+    //    and update-priority OVERWRITES it (the genuine change the
+    //    identity test refuses). Merge therefore reaches the `read_only`
+    //    boundary only through a real value change, which is the shipped
+    //    §49 merge contract; forbidding omission would refuse a
+    //    merge that changes nothing.
+    //  * replaceDocument (`forbidDeletion: true`): omission IS a deletion of
+    //    a protected value, so it is refused on the same FORBIDDEN boundary.
+    //
+    // Like the secret gate this is a `!dryRun` commit gate — a preview is not a
+    // write and is not gated, matching the shipped secret-boundary rule.
+    // The refusal is the FORBIDDEN class of `authorization.dart` ("the actor
+    // may not change this node") — NOT `SECRET_ACCESS_DENIED`, which is
+    // about WHO asks and is the secret family's code. The detail names the
+    // OUTERMOST offending pointer and never the protected value (SEC-01), and
+    // nothing is stored or delivered: the answer goes through the same
+    // `_importRefused` pre-commit shape as every other Import refusal.
+    if (!dryRun) {
+      final readOnlyHit = _firstReadOnlyChange(
+        local: storedTree,
+        candidate: candidateTree,
+        forbidDeletion: mode == ImportMode.replaceDocument,
+        governingNode: (pointer) => _governingNode(registration.descriptor, pointer),
+      );
+      if (readOnlyHit != null) {
+        return _importRefused(
+          registration,
+          AisetFailure(
+            AisetErrorCode.forbidden,
+            'The imported candidate changes a read-only path and §12 checks the '
+                'read_only boundary on import',
+            detail: 'Path \'$readOnlyHit\' is read-only',
+          ),
+          validation: validation,
+        );
+      }
+    }
+    // -- const boundary gate (closing F-A2-04) ----------------------
+    // `SPEC.md` §12 checks the `const` boundary on import exactly as it
+    // checks `read_only`. The const-VALUE direction is already covered: the
+    // IO-04 re-validation below refuses a candidate whose value at a const
+    // position differs from the declared value, in BOTH modes. What was
+    // open is the DELETION direction, and only for `replaceDocument`: an
+    // incoming file that simply omitted a stored const key deleted it
+    // silently (finding F-A2-04). A merge never drops a key
+    // (amendment 45), so the whole gate is mode-guarded to the
+    // replacement and cannot fire on a merge. Commit-only like the
+    // read_only and secret gates — a preview writes nothing. The refusal
+    // is the FORBIDDEN class ("the descriptor forbids this", same as
+    // read_only) and the detail names the OUTERMOST offending POINTER and
+    // never the const value (SEC-01 value-free discipline).
+    if (!dryRun && mode == ImportMode.replaceDocument) {
+      final constHit = _firstConstDeletion(
+        local: storedTree,
+        candidate: candidateTree,
+        governingNode: (pointer) => _governingNode(registration.descriptor, pointer),
+      );
+      if (constHit != null) {
+        return _importRefused(
+          registration,
+          AisetFailure(
+            AisetErrorCode.forbidden,
+            'The imported candidate drops a const-declared path and §12 checks the '
+                'const boundary on import',
+            detail: 'Path \'$constHit\' is const-declared',
+          ),
+          validation: validation,
+        );
+      }
+    }
+    // IO-04: the CANDIDATE is what has to satisfy the descriptor — the merged
+    // tree of a merge, the incoming source of a replacement. This
+    // is the same check the commit runs immediately before the conditional
+    // write.
     final mergeFailure = _revalidateText(registration, candidateText, registration.storage);
     if (mergeFailure != null) {
       return _importRefused(registration, mergeFailure, validation: validation);
     }
-    final diff = _importDiffOf(current: storedTree, result: merged);
+    final diff = _importDiffOf(current: storedTree, result: candidateTree);
+    // The commit's change paths. A MERGE keeps the merged tree's
+    // keys, exactly as slice 4a shipped it: the Layer-1 merge never
+    // drops a key, so what the candidate holds is what the write
+    // touches, and no existing batch expectation moves.
+    // A REPLACEMENT also DELETES every stored key the incoming file
+    // omits, and a deleted `restart`-policy key must not ride a
+    // surviving `live` key's policy into a "no reload needed"
+    // answer; naming the removed positions on both sides keeps
+    // `_requiredPolicy`'s strictest-of rule honest for them.
+    final changedPaths = mode == ImportMode.merge
+        ? _importChangedPaths(candidateTree)
+        : _importReplacementChangedPaths(
+            stored: storedTree, candidate: candidateTree);
     final reportedCandidate = _candidateForPrincipal(candidateText, registration, principal);
     if (reportedCandidate == null) {
       // The pipeline cannot report a candidate it has to withhold;
       // `_commit` refuses the same shape rather than echo unredacted bytes.
       return _importRefused(
         registration,
-        AisetFailure(AisetErrorCode.validationError, 'The merged candidate is not projectable'),
+        AisetFailure(AisetErrorCode.validationError, 'The imported candidate is not projectable'),
         validation: validation,
       );
     }
+    final candidateRevision = sourceRevisionOfText(candidateText);
+    // The token this call answers with. A confirmation replays the
+    // reviewed BASE ([review.base]) so the conditional write below
+    // expects the revision the USER saw; a preview, and a one-shot
+    // confirmation that presents no token (a caller that reviews and
+    // commits in the same call, with no review window to bind),
+    // binds to the base this call read ([reviewedPair]) — exactly the
+    // pre-token behaviour, so an existing headless merge caller is unchanged.
+    final issuedReview = AisetImportReview(
+      // A PREVIEW always reports the base THIS call read — that is
+      // the whole identity of the review it is issuing, and it
+      // must not inherit the base of a token merely replayed to re-preview.
+      // A COMMIT drives its conditional write from the
+      // reviewed base it was given, falling back to the
+      // state it read for a no-token one-shot.
+      base: dryRun ? reviewedPair : (review?.base ?? reviewedPair),
+      incomingSourceRevision: incomingRevision,
+      candidateDigest: candidateRevision,
+      mode: mode,
+      preference: mode == ImportMode.merge ? preference : null,
+      arrayMode: mode == ImportMode.merge ? arrayMode : null,
+      loadPreference: mode == ImportMode.merge ? loadPreference : null,
+      preserveLocalSecrets: mode == ImportMode.merge ? preserveLocalSecrets : null,
+    );
     if (dryRun) {
       // Steps a-d and the diff, and no more: no probe, no recheck, no commit,
-      // no apply, no audit, no notification.
+      // no apply, no audit, no notification. The REVIEW is the answer's whole
+      // point: it is the identity the confirmation has to replay.
       return AisetImportResult(
         document: documentId,
         validation: validation,
         candidateText: reportedCandidate,
         diff: diff,
         stored: false,
+        review: issuedReview,
       );
+    }
+
+    // -- probe (closing R-P1-02) ------------------------------------
+    // `applyOperations` runs the host pre-commit probe between its
+    // validate/preserve stages and the commit gate, so §12's
+    // replacement commit runs the SAME `_runProbes` here, after the
+    // IO-04 candidate re-validation and the diff/change-path computation and
+    // BEFORE the [_commit] gate entry — the exact rung
+    // `applyOperations` puts it on. `proposal_1.md` item 1 asks the
+    // replacement to use "the same permission, PROBE and CAS
+    // checks"; the CAS and permission checks already matched and now the
+    // probe does too.
+    //
+    // A veto is a refusal VALUE: the import answers
+    // `_importRefused` with the probe's own failure, does NOT
+    // call `_commit`, stores nothing and notifies nobody — the host's
+    // veto stands. (A probe failure — throw, veto or timeout — is
+    // reported as the single `rejected` audit record of the
+    // `_importRefused` shape every other pre-commit refusal uses; the
+    // probe path runs through [CallbackRunner.call], not `guarded`, so
+    // no `callback_failed` record is emitted for it.)
+    //
+    // MERGE deliberately keeps shipping behavior and runs NO probe:
+    // DECISION(import-probe-parity). The ~53 headless merge callers
+    // (the shipped slice-4a import surface) never had a probe
+    // run against them; starting one for merge would change what an
+    // EXISTING caller stores (a candidate that saved before would now be
+    // vetoed), which is a behavior change for merge and outside
+    // `proposal_1.md` item 1. This is a BACKWARD-COMPAT preservation for
+    // the shipped merge mode ONLY — NOT a claim that a merge candidate
+    // should evade the host's veto on the merits. If the coordinator/user
+    // decide the probe belongs on merge too, that is a §12-level
+    // product decision (flagged, not made here). The NEW `replaceDocument`
+    // mode has zero existing callers, so running the probe on it closes
+    // R-P1-02 with no backward-compat cost.
+    if (mode == ImportMode.replaceDocument) {
+      final probeFailure = await _runProbes(state, candidateText, changedPaths);
+      if (probeFailure != null) {
+        return _importRefused(registration, probeFailure, validation: validation);
+      }
     }
 
     // -- commit through the one write path, under the one gate -----------------
@@ -1284,19 +1631,23 @@ final class AisetService {
     // gate, the recheck and the conditional write run inside it, and the
     // notification the commit PREPARES is delivered after the gate is released
     // (finding R2-05).
+    //
+    // The expected pair is the one the REVIEW saw. That is the entire
+    // point of the token: deriving it from [state] again would make the
+    // conditional write protect only the bytes this call read, so
+    // an edit that landed between the preview and the confirmation would
+    // be overwritten and the import would still answer `stored: true`
+    // (`proposal_1.md` item 1).
     final outcome = await _awaitWrite(() => _commit(
           registration: registration,
           state: state,
-          expected: RevisionPair(
-            source: state.sourceRevision,
-            descriptor: state.descriptorRevision,
-          ),
+          expected: issuedReview.base,
           candidateText: candidateText,
           // The candidate is a fresh whole-document write, so
           // every top-level entry is a change path; an
           // undeclared key among them contributes `restart` exactly as
           // an equivalent batch would.
-          changedPaths: _importChangedPaths(merged),
+          changedPaths: changedPaths,
           issues: validation.issues,
           principal: principal,
           captured: (layers: layers, resolver: resolver, registry: registry),
@@ -1311,6 +1662,8 @@ final class AisetService {
       diff: diff,
       stored: write.stored,
       write: write,
+      // The token the write actually presented.
+      review: issuedReview,
       failure: write.failure,
     );
   }
@@ -1321,6 +1674,7 @@ final class AisetService {
     AisetDocumentRegistration registration,
     AisetFailure failure, {
     AisetValidationResult? validation,
+    AisetImportReview? review,
   }) {
     _audit('rejected', {
       'document': registration.documentId,
@@ -1332,8 +1686,72 @@ final class AisetService {
       validation: validation,
       stored: false,
       diff: AisetImportDiff.empty,
+      review: review,
       failure: failure,
     );
+  }
+
+  /// Why the presented [presented] review token does not describe
+  /// THIS confirmation, or `null` when it does.
+  ///
+  /// This is the part of the binding that is about the CALLER rather than the
+  /// store: the confirmation must replay the same incoming
+  /// document and the same mode and option set the preview
+  /// answered with, so a review is never
+  /// confirmed under a different file or a different set of merge
+  /// options than the one it reviewed. A moved BASE is not
+  /// decided here at all — that is `REVISION_CONFLICT`, the existing
+  /// pipeline answer of [_checkPair] inside the commit.
+  ///
+  /// A pre-token review reports no mode/options ([AisetImportReview.mode]
+  /// and friends are null), so a confirmation through
+  /// the pre-token path has nothing to compare and is
+  /// bound only by its base pair.
+  AisetFailure? _importReviewMismatch({
+    required AisetImportReview presented,
+    required ImportMode mode,
+    required MergePreference preference,
+    required ArrayMergeMode arrayMode,
+    required LoadPreference loadPreference,
+    required bool preserveLocalSecrets,
+    required String incomingRevision,
+  }) {
+    if (!presented.base.isComplete) {
+      return AisetFailure(
+        AisetErrorCode.revisionRequired,
+        'The presented review carries no complete base revision pair');
+    }
+    if (presented.incomingSourceRevision != incomingRevision) {
+      return AisetFailure(
+        AisetErrorCode.badRequest,
+        'The reviewed document is not the document presented for commit',
+        detail: 'reviewed=${presented.incomingSourceRevision} presented=$incomingRevision',
+      );
+    }
+    if (presented.mode == null) {
+      // A pre-token review bound base + input only; the
+      // base pair is checked by the commit itself.
+      return null;
+    }
+    if (presented.mode != mode) {
+      return AisetFailure(
+        AisetErrorCode.badRequest,
+        'The review was made for a ${presented.mode!.label} import and this is a '
+            '${mode.label} import',
+      );
+    }
+    if (mode == ImportMode.merge) {
+      if (presented.preference != preference ||
+          presented.arrayMode != arrayMode ||
+          presented.loadPreference != loadPreference ||
+          presented.preserveLocalSecrets != preserveLocalSecrets) {
+        return AisetFailure(
+          AisetErrorCode.badRequest,
+          'The review was made with a different merge option set than this confirmation',
+        );
+      }
+    }
+    return null;
   }
 
   /// Exports an external copy of the CURRENT stored source of
@@ -2487,9 +2905,18 @@ final class AisetService {
             issues: issues, candidateText: candidateText, commit: commit),
       );
 
-  void _audit(String name, Map<String, Object?> payload) {
-    _auditSink?.call(name, Map<String, Object?>.unmodifiable(payload));
-  }
+  /// Emits one audit record to the host sink.
+  ///
+  /// Every audit event of this service is emitted through here — the
+  /// `operations` record a write emits after a successful CAS, the
+  /// `rejected` record of every refusal, and every `callback_failed`
+  /// record a [CallbackRunner] reports — so [deliverAuditRecord]
+  /// is the ONE containment rule that covers them all. The optional
+  /// `onAuditSinkFailure` diagnostic of `proposal_1.md` item 3
+  /// rides along here, so no event of this service can fail
+  /// into silence.
+  void _audit(String name, Map<String, Object?> payload) =>
+      deliverAuditRecord(_auditSink, name, payload, onSinkFailure: _auditSinkFailure);
 }
 
 /// What one [_commit] run ended with: the result the
@@ -2651,6 +3078,270 @@ String? _firstSecretWrite({
   }
 
   return walk(local, true, merged, '');
+}
+
+/// The replacement-mode half of the Import secret gate: the outermost
+/// pointer at which a whole-document REPLACEMENT candidate
+/// [candidate] DESTROYS a secret the local document [local]
+/// holds, or `null` when it destroys none.
+///
+/// [_firstSecretWrite] answers the write question by descending the
+/// CANDIDATE tree, and that is complete for a merge: amendment 45's
+/// Layer-1 merge never drops a key, so a local secret the candidate omits
+/// cannot exist in a merged result. A whole-document replacement is the
+/// opposite shape — it replaces the entire tree, and a secret-governed
+/// position the incoming file omits is genuinely DELETED, which
+/// amendment 45's excuse does not cover. §12 checks the `secret`
+/// boundaries on import, so for a replacement the walk also runs in the
+/// LOCAL direction: every local position whose governing node is secret,
+/// or under which secret content sits, must still be held identically by the
+/// candidate. An absent position, an array that no longer holds the element, a
+/// shape collision and an overwrite are all one answer: the local
+/// secret is destroyed.
+///
+/// Secrecy is answered ONLY by [governingNode] — the service's
+/// [_governingNode], the one resolution every other SEC-01 surface uses —
+/// and the nested question by [_localHoldsSecret], exactly as
+/// [_firstSecretWrite] does. Values are compared only where a decision is
+/// taken; the answer is a pointer and no value leaves this function.
+String? _firstSecretDeletion({
+  required Object? local,
+  required Object? candidate,
+  required _SecretGovernance governingNode,
+}) {
+  String? walk(Object? localValue, Object? candidateValue, bool candidateHas, String pointer) {
+    if (governingNode(pointer)?.secret ?? false) {
+      // The outermost local secret: its WHOLE subtree must survive
+      // identically at the same position, or it has been destroyed.
+      if (!candidateHas) return pointer;
+      return sameTreeValue(localValue, candidateValue) ? null : pointer;
+    }
+    if (isObjectValue(localValue)) {
+      final localMap = localValue! as Map<Object?, Object?>;
+      final Map<Object?, Object?>? candidateMap =
+          candidateHas && isObjectValue(candidateValue) ? candidateValue! as Map<Object?, Object?> : null;
+      for (final entry in localMap.entries) {
+        final key = entry.key! as String;
+        final has = candidateMap != null && mapHas(candidateMap, key);
+        final hit = walk(
+          entry.value,
+          has ? candidateMap[key] : null,
+          has,
+          '$pointer/${escapeToken(key)}',
+        );
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+    if (isArrayValue(localValue)) {
+      // Each secret local array ELEMENT by content must still be held
+      // identically by the candidate array, in any position — the same
+      // multiset rule [_firstSecretWrite] applies to a merged array,
+      // mirrored to the local direction so a replacement that drops a secret
+      // element is caught exactly as a merge that reorders one is.
+      final localList = localValue! as List<Object?>;
+      final List<Object?>? candidateList = candidateHas && isArrayValue(candidateValue)
+          ? candidateValue! as List<Object?>
+          : null;
+      for (var index = 0; index < localList.length; index++) {
+        final element = localList[index];
+        final at = '$pointer/$index';
+        if (!_localHoldsSecret(at, element, governingNode)) continue;
+        if (candidateList == null || !candidateList.any((kept) => sameTreeValue(kept, element))) {
+          return _outermostSecretWithin(at, element, governingNode) ?? at;
+        }
+      }
+      return null;
+    }
+    // A local scalar under an open ancestor that is not itself declared
+    // secret holds nothing secret below it (the declared case returned
+    // above), so there is nothing to protect at or below this position.
+    return null;
+  }
+
+  return walk(local, candidate, true, '');
+}
+
+/// The Import `read_only` gate: the outermost pointer at which the
+/// candidate [candidate] violates a `read_only` boundary the
+/// stored tree [local] holds, or `null` when it violates none.
+///
+/// `SPEC.md` §12 ("Checked on import: … `read_only`, `const`, `secret`
+/// boundaries") makes the `read_only` protection a WRITE rule
+/// that an import cannot slip past, exactly as a staged write is stopped by
+/// `authorization.dart`'s `_authorizeWrite` (which refuses a change to a
+/// stored `read_only` node with `FORBIDDEN`). Finding R-P1-01: the import path had
+/// no analogue of that gate, so both modes could silently
+/// overwrite a `read_only` value, and the new `replaceDocument` mode could additionally
+/// DELETE one.
+///
+/// The walk runs in the LOCAL direction like [_firstSecretDeletion]: every
+/// stored position whose governing node resolves `readOnly` (the compiler INHERITS
+/// `read_only` into every descendant, so a leaf under a `read_only` object ancestor is
+/// itself `read_only` and is caught at the ancestor) must be held by the
+/// candidate IDENTICALLY at the same position, or it was changed.
+/// Governance is answered ONLY by [governingNode] — the service's [_governingNode], the one
+/// resolution every other §12 boundary surface asks — so a node cannot be
+/// `read_only` to one surface and open to another. Values are compared only where a
+/// decision is taken; the answer is a POINTER and no value leaves this function
+/// (SEC-01 value-free discipline).
+///
+/// [forbidDeletion] separates the two modes, matching §12: when it is true
+/// (`replaceDocument`) a candidate that OMITS a stored `read_only` position is a deletion of a
+/// protected value and is refused; when it is false (`merge`) omission is NOT a
+/// refusal because amendment 45's Layer-1 merge never drops a key — a stored `read_only`
+/// key the incoming file omits is RETAINED identically, so the merge reaches the
+/// `read_only` boundary only through a genuine value change, which the identity test
+/// already refuses.
+String? _firstReadOnlyChange({
+  required Object? local,
+  required Object? candidate,
+  required bool forbidDeletion,
+  required _SecretGovernance governingNode,
+}) {
+  String? walk(Object? localValue, Object? candidateValue, bool candidateHas, String pointer) {
+    if (governingNode(pointer)?.readOnly ?? false) {
+      // The outermost `read_only` position at or below this pointer: its WHOLE
+      // subtree is the protected unit. An omitted position is a deletion
+      // (refused only for a replacement), and a value the candidate does
+      // not hold identically is an overwrite (refused for both modes).
+      if (!candidateHas) return forbidDeletion ? pointer : null;
+      return sameTreeValue(localValue, candidateValue) ? null : pointer;
+    }
+    if (isObjectValue(localValue)) {
+      final localMap = localValue! as Map<Object?, Object?>;
+      final Map<Object?, Object?>? candidateMap = candidateHas && isObjectValue(candidateValue)
+          ? candidateValue! as Map<Object?, Object?>
+          : null;
+      for (final entry in localMap.entries) {
+        final key = entry.key! as String;
+        final has = candidateMap != null && mapHas(candidateMap, key);
+        final hit = walk(
+          entry.value,
+          has ? candidateMap[key] : null,
+          has,
+          '$pointer/${escapeToken(key)}',
+        );
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+    if (isArrayValue(localValue)) {
+      // A `read_only` array ELEMENT is protected at its POSITION, not as
+      // a content multiset: unlike the secret gate (which compares secret array
+      // content by identity because the merge may reorder an array), `read_only`
+      // says "this value at this index is not yours to change", so a candidate array is
+      // descended by index and each `read_only` element compared positionally. A
+      // candidate array shorter than the local one is the deletion case; the
+      // replace-vs-merge rule for [forbidDeletion] applies exactly as in the object
+      // branch.
+      final localList = localValue! as List<Object?>;
+      final List<Object?>? candidateList =
+          candidateHas && isArrayValue(candidateValue) ? candidateValue! as List<Object?> : null;
+      for (var index = 0; index < localList.length; index++) {
+        final has = candidateList != null && index < candidateList.length;
+        final hit = walk(
+          localList[index],
+          has ? candidateList[index] : null,
+          has,
+          '$pointer/$index',
+        );
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+    // A local scalar under an open ancestor that is not itself declared
+    // `read_only` holds nothing protected below it (the declared case
+    // returned above), so there is nothing to guard at or below this position.
+    return null;
+  }
+
+  return walk(local, candidate, true, '');
+}
+
+/// The Import `const` DELETION gate (finding F-A2-04): the outermost pointer
+/// the stored tree [local] holds and the candidate [candidate] OMITS
+/// entirely whose governing node declares `const`, or `null` when the
+/// candidate drops no const-declared position.
+///
+/// `SPEC.md` §12 ("Checked on import: … `read_only`, `const`, `secret`
+/// boundaries") checks the const boundary on import exactly as it checks
+/// the read_only one. The const-VALUE direction needs no gate here: the
+/// IO-04 re-validation the import already runs refuses any candidate whose
+/// value at a const position differs from the declared value, in BOTH
+/// modes. What was open was the DELETION direction of `replaceDocument`:
+/// an incoming file that simply omits a stored const key used to delete it
+/// silently. A merge never drops a key (amendment 45), so the caller
+/// guards this whole gate to [ImportMode.replaceDocument] and no
+/// `forbidDeletion` flag is needed here.
+///
+/// The walk runs in the LOCAL direction like [_firstSecretDeletion] and
+/// [_firstReadOnlyChange], and governance is answered ONLY by
+/// [governingNode] — the service's [_governingNode], the one resolution
+/// every other §12 boundary surface asks. Unlike `read_only`, `const`
+/// is NOT inherited, so each position asks its own declaration.
+/// A const position the candidate HOLDS is not descended: the value
+/// equality the const validator enforces fixes the WHOLE subtree of a
+/// declared const to the declared value, so anything below a held const
+/// position is already decided elsewhere. The answer is a POINTER and no
+/// value leaves this function (SEC-01 value-free discipline).
+String? _firstConstDeletion({
+  required Object? local,
+  required Object? candidate,
+  required _SecretGovernance governingNode,
+}) {
+  String? walk(Object? localValue, Object? candidateValue, bool candidateHas, String pointer) {
+    if (governingNode(pointer)?.hasConst ?? false) {
+      // The outermost const-declared position: only a MISSING key is this
+      // gate's answer; a present value — equal or not — belongs to the
+      // const validator, so there is nothing to descend below a
+      // held position.
+      return candidateHas ? null : pointer;
+    }
+    if (isObjectValue(localValue)) {
+      final localMap = localValue! as Map<Object?, Object?>;
+      final Map<Object?, Object?>? candidateMap = candidateHas && isObjectValue(candidateValue)
+          ? candidateValue! as Map<Object?, Object?>
+          : null;
+      for (final entry in localMap.entries) {
+        final key = entry.key! as String;
+        final has = candidateMap != null && mapHas(candidateMap, key);
+        final hit = walk(
+          entry.value,
+          has ? candidateMap[key] : null,
+          has,
+          '$pointer/${escapeToken(key)}',
+        );
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+    if (isArrayValue(localValue)) {
+      // POSITION, not a multiset: a stored const element at an index the
+      // candidate array no longer reaches is a deletion, the same
+      // index-wise descent the `read_only` gate applies.
+      final localList = localValue! as List<Object?>;
+      final List<Object?>? candidateList =
+          candidateHas && isArrayValue(candidateValue) ? candidateValue! as List<Object?> : null;
+      for (var index = 0; index < localList.length; index++) {
+        final has = candidateList != null && index < candidateList.length;
+        final hit = walk(
+          localList[index],
+          has ? candidateList[index] : null,
+          has,
+          '$pointer/$index',
+        );
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+    // A local scalar under an open ancestor that is not itself declared
+    // const holds nothing fixed below it (the declared case
+    // returned above), so there is nothing to guard at this position.
+    return null;
+  }
+
+  return walk(local, candidate, true, '');
 }
 
 /// The outermost pointer at or below [pointer] whose governing node is

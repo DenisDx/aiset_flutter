@@ -7,6 +7,7 @@ import 'package:aiset_core/aiset_core.dart'
         AisetFailure,
         AisetImportDiff,
         AisetImportResult,
+        AisetImportReview,
         AisetValidationResult,
         AisetWriteResult,
         ArrayMergeMode,
@@ -53,12 +54,15 @@ import 'theme_resolve.dart' show AisetPaint;
 //    both the dry run and the commit, because §D0's code-keyed refusal
 //    channel means the phase itself is never a value the user needs
 //    a separate string for.
-//  * **CAS is the core's.** The panel passes NO expected revision pair because
-//    `importDocument` re-reads the state under the write gate itself. A
-//    `REVISION_CONFLICT` is therefore a VALUE, painted as §D1's STALE-REVIEW
-//    rung with `importRefused` + `importStaleReview` + the
-//    `importReloadReview` affordance. There is no automatic re-commit anywhere
-//    in this file (amendment 8), and the source TEXT the user picked is KEPT
+//  * **CAS is the core's, the REVIEW is replayed.** The commit passes the
+//    `AisetImportReview` token its own settled preview answered with, so the
+//    core's conditional write expects the revision pair the USER reviewed —
+//    never the pair the commit call happens to read
+//    (`proposal_1.md` item 1). A `REVISION_CONFLICT` is therefore a VALUE,
+//    painted as §D1's STALE-REVIEW rung with `importRefused` +
+//    `importStaleReview` + the `importReloadReview` affordance. There is no
+//    automatic re-commit anywhere in this file (amendment 8), and the source
+//    TEXT the user picked is KEPT
 //    across a stale review so the reload does not make them pick the file
 //    again (§D1 state 3).
 //  * **Advisory enablement is chrome only** (§D0, HUI-09). The commit
@@ -151,10 +155,19 @@ class AisetImportSourceResult {
 ///  * `import-panel` — the body root.
 ///  * `import-reading` / `import-previewing` / `import-committing` — the
 ///    busy lines of the three in-flight phases.
-///  * `import-source` — the `displayName` row; ABSENT when the host
-///    shares no label (§D1: the library displays no path).
-///  * `import-merge-note`, `import-flags-title`, `import-diff-title`,
-///    `import-candidate-title` — the fixed review rows and section heads.
+  ///  * `import-source` — the `displayName` row; ABSENT when the host
+  ///    shares no label (§D1: the library displays no path).
+  ///  * `import-action-merge` — the row-3 merge-mode indicator naming the
+  ///    action the review commits; `import-merge-note` — the fixed scope
+  ///    sentence beside it. `import-diff-title` — the "what will change"
+  ///    section; `import-secrets-title` + `import-secrets-outcome` —
+  ///    the promoted "what happens to local secrets" section, spelled with
+  ///    the same verbatim `label = on/off` shape as the confirmation.
+  ///  * `import-flags-title`, `import-candidate-title` — the remaining
+  ///    section heads; `import-show-details-toggle` — the labeled
+  ///    control that reveals/hides the raw candidate (the candidate rows
+  ///    exist ONLY while it is expanded).
+
 ///  * `import-flag-chip-<fieldShortName>-<value label>` — one chip per flag
 ///    value, where the value label is the enum's own core
 ///    `label` (`base`/`update`, `replace`/`both`/`object`,
@@ -265,12 +278,27 @@ class _ImportPanelState extends State<ImportPanel> {
   /// by the controller, a same-window toolbar Apply
   /// of a staged draft while the review is open, a Doctor
   /// Apply, or any future path) makes the shown
-  /// candidate and the pending commit DIFFER —
-  /// silently, because `importDocument` re-reads
-  /// the fresh base itself. The defense is a controller
-  /// listener that compares the CURRENT
-  /// snapshot revision to this field and re-runs the
-  /// preview when they differ.
+  /// candidate and the pending commit DIFFER.
+  /// Since `proposal_1.md` item 1 the DIFFERENT
+  /// candidate is never silently stored: the commit
+  /// replays the preview's `AisetImportReview`, so a
+  /// base that moved answers `REVISION_CONFLICT` and
+  /// writes nothing. The core contract is the authority;
+  /// the listener below is the USER-VISIBILITY half
+  /// that keeps the shown review honest instead of letting the
+  /// user confirm bytes that are already stale.
+  ///
+  /// The listener still matters, because
+  /// the controller does NOT observe every base move
+  /// identically: `_onExternalChange` returns without re-reading while
+  /// a draft is staged, so a same-service commit under a
+  /// dirty draft leaves the cached snapshot unmoved and
+  /// this listener blind. That is exactly the window
+  /// the core binding closes (see
+  /// `editor_ui4a_import_review_binding_test`), and the
+  /// pair of mechanisms is what makes the
+  /// review trustworthy: this listener re-previews what
+  /// it can see, the core refuses what it cannot.
   ///
   /// Why a listener on the panel and not only
   /// the `externalRefreshCount` trigger in
@@ -308,6 +336,24 @@ class _ImportPanelState extends State<ImportPanel> {
   /// instead of overwriting them. OFF by default (§D1), and never silently
   /// downgraded when the actor may not read a secret (§49.4).
   bool _preserveLocalSecrets = false;
+
+  // -- the review-body view state (`proposal_1.md` row 3) ---------
+
+  /// Whether the raw merged-JSON candidate is on screen. The review opens
+  /// COLLAPSED (`false`) so a reviewer reads the source, the action, the
+  /// affected pointers and the local-secret outcome FIRST, and reaches the
+  /// raw bytes only through the labeled **Show details** control.
+  ///
+  /// This is PURELY LOCAL VIEW STATE, and that is an acceptance-critical
+  /// constraint (`proposal_1.md` 119-121: "opening details must not reset the
+  /// draft or focus"): [_toggleDetails] flips this one field and calls
+  /// `setState` and NOTHING else. It does not bump [_generation],
+  /// does not drop or re-run [_preview], does not touch the merge
+  /// flags, does not call the service or the controller, and
+  /// therefore cannot rebuild the review from scratch or
+  /// move focus out of whatever the user was editing elsewhere in the
+  /// editor.
+  bool _showDetails = false;
 
   @override
   void initState() {
@@ -496,12 +542,20 @@ class _ImportPanelState extends State<ImportPanel> {
   }
 
   /// §D1 state 3: the real commit — the SAME argument set with only
-  /// `dryRun` flipped. No expected revision pair is passed: CAS is the
-  /// core's and it re-reads under the write gate, so a store that moved
-  /// answers `REVISION_CONFLICT` as a value.
+  /// `dryRun` flipped, PLUS the `AisetImportReview` token the settled
+  /// preview answered with. That token carries the revision pair the
+  /// preview read, so the core's conditional write expects the revision
+  /// the user actually reviewed and a store that moved since the preview
+  /// answers `REVISION_CONFLICT` as a value (item 1). The commit reads the
+  /// token only from a still-settled `_preview`; a preview that never
+  /// settled or was superseded has nothing to commit (`_canCommit`).
   Future<void> _commit() async {
     final AisetImportSourceResult? source = _source;
     if (source == null) return; // No source, no commit offer.
+    // The reviewed identity, captured from the settled preview
+    // BEFORE the await (finding T4-01's generation rule: the buffer
+    // belongs to the base it was measured against).
+    final AisetImportReview? reviewed = _preview?.review;
     final int generation = _generation;
     setState(() {
       _phase = _ImportPhase.committing;
@@ -515,6 +569,7 @@ class _ImportPanelState extends State<ImportPanel> {
       arrayMode: _arrayMode,
       loadPreference: _loadPreference,
       preserveLocalSecrets: _preserveLocalSecrets,
+      review: reviewed,
       // `dryRun` is omitted: its default is `false`, the commit.
     );
     final bool stored = result.stored;
@@ -578,6 +633,19 @@ class _ImportPanelState extends State<ImportPanel> {
     unawaited(_runPreview(generation));
   }
 
+  /// The **Show details** command (`proposal_1.md` visual review row 3):
+  /// flips [_showDetails] and repaints. Deliberately the SMALLEST possible
+  /// state change — no generation bump, no preview drop, no flag write, no
+  /// service or controller call — because row 3's constraint
+  /// (`proposal_1.md` 119-121) is that opening or closing the details
+  /// never resets the draft, the reviewed candidate, or the
+  /// focus. The settled [_preview] is READ, never re-derived, so the
+  /// revealed raw JSON is exactly the bytes the current review already
+  /// answered with.
+  void _toggleDetails() {
+    setState(() => _showDetails = !_showDetails);
+  }
+
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
@@ -628,9 +696,13 @@ class _ImportPanelState extends State<ImportPanel> {
     );
   }
 
-  /// The §D1 review body, in §D1's own order: the source label, the merge-only
-  /// note, the active flags, the pointer-only diff, the read-only merged
-  /// result, and the confirmation with the commit command.
+  /// The §D1 review body, in the order `proposal_1.md` visual review row 3
+  /// asks for: the source, the ACTION this review commits (a
+  /// merge, never a replacement), what will CHANGE (the pointer diff), what
+  /// happens to LOCAL SECRETS, the merge options beside their labels, the raw
+  /// JSON candidate COLLAPSED behind a labeled **Show details** control, and
+  /// finally the active array/secret recap with the commit command
+  /// (§D1's confirmation stays at the END).
   List<Widget> _reviewBody(AppLocalizations chrome) {
     final paint = AisetPaint.of(context);
     final AisetImportResult preview = _preview!;
@@ -649,10 +721,42 @@ class _ImportPanelState extends State<ImportPanel> {
       //    omitted entirely: the library stores and displays no path (§D1).
       if (name != null)
         _ImportLine(keyName: 'import-source', text: '${chrome.importSourceLabel}: $name'),
-      // 2. The fixed merge-scope note (§D1 scope: replacement import is not
-      //    offered here, and the user is told so rather than left to infer).
+      // 2. The ACTION under review, named out loud (row 3: "distinguish the
+      //    sample import from a replacement"). The fixed
+      //    `importMergeNote` scope sentence stays beside it because it says
+      //    the OTHER half — that replacement is not offered here at all —
+      //    while `importActionMerge` names what this command DOES.
+      _ImportLine(
+        keyName: 'import-action-merge',
+        text: chrome.importActionMerge,
+        color: paint.primaryText,
+      ),
       _ImportLine(keyName: 'import-merge-note', text: chrome.importMergeNote),
-      // 3. The four merge flags (§D1 state 2's "the active flags").
+      // 3. WHAT WILL CHANGE: the pointer diff, promoted ahead of the
+      //    options and the raw candidate (row 3).
+      _SectionHeader(keyName: 'import-diff-title', label: chrome.importDiffTitle),
+      if (rows.isEmpty)
+        _ImportLine(keyName: 'import-diff-empty', text: chrome.importDiffEmpty),
+      for (var index = 0; index < rows.length; index++)
+        _ImportLine(
+          keyName: 'import-diff-row-$index',
+          text: '${rows[index].$1}  ${rows[index].$2}',
+        ),
+      // 4. WHAT HAPPENS TO LOCAL SECRETS (row 3): the secret half of the §49.4
+      //    policy, promoted so the reviewer reads the consequence BEFORE the
+      //    raw blob. The wording is the same verbatim
+      //    `label = on/off` spelling the confirmation uses — never a
+      //    paraphrase of the flag (§49.4).
+      _SectionHeader(
+          keyName: 'import-secrets-title', label: chrome.importSecretsOutcome),
+      _ImportLine(
+        keyName: 'import-secrets-outcome',
+        text: '${chrome.importPreserveLabel} = '
+            '${_preserveLocalSecrets ? chrome.importValueOn : chrome.importValueOff}',
+      ),
+      // 5. The four merge flags (§D1 state 2's "the active flags"). Each
+      //    `_flagRow` paints its label cell and its chip group in ONE Row,
+      //    which is row 3's "keep merge options near their labels".
       _SectionHeader(keyName: 'import-flags-title', label: chrome.importFlagsTitle),
       _flagRow<MergePreference>(
         fieldShortName: 'preference',
@@ -692,29 +796,42 @@ class _ImportPanelState extends State<ImportPanel> {
         valueLabel: (value) => value ? chrome.importValueOn : chrome.importValueOff,
         onSelect: (value) => _flagChanged(() => _preserveLocalSecrets = value),
       ),
-      // 4. The diff preview.
-      _SectionHeader(keyName: 'import-diff-title', label: chrome.importDiffTitle),
-      if (rows.isEmpty)
-        _ImportLine(keyName: 'import-diff-empty', text: chrome.importDiffEmpty),
-      for (var index = 0; index < rows.length; index++)
-        _ImportLine(
-          keyName: 'import-diff-row-$index',
-          text: '${rows[index].$1}  ${rows[index].$2}',
+      // 6. §D1 affordance (a): the raw merged candidate, now behind
+      //    the labeled **Show details** toggle (row 3: "raw JSON under Show
+      //    details"), so it is the LAST thing the reviewer reads
+      //    rather than the biggest thing on screen. The control is real text
+      //    that flips its own wording (`proposal_1.md` 119-120: no icon-only
+      //    controls), and the reveal keeps the established pair of
+      //    renderings: the SEC-01-projected text when the principal may
+      //    read it, `import-candidate-hidden` when the projection
+      //    withholds it (absence is reported, never invented).
+      Padding(
+        padding: EdgeInsets.only(top: paint.spacing.micro),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: _ImportButton(
+            label: _showDetails
+                ? chrome.importHideDetails
+                : chrome.importShowDetails,
+            keyName: 'import-show-details-toggle',
+            onTap: _toggleDetails,
+          ),
         ),
-      // 5. §D1 affordance (a): "View merged result" — the SEC-01-projected
-      //    candidate the core already computed, read-only, in the same
-      //    raw-text shape as the Source panel. It is not an editor and
-      //    mutates nothing. A projection that withholds the text
-      //    (`candidateText == null`) paints `import-candidate-hidden` instead
-      //    of a value.
-      _SectionHeader(
-          keyName: 'import-candidate-title', label: chrome.importCandidateTitle),
-      if (preview.candidateText case final String candidate)
-        _CandidateBody(keyName: 'import-candidate-body', text: candidate)
-      else
-        _ImportLine(
-            keyName: 'import-candidate-hidden', text: chrome.importCandidateHidden),
-      // 6. The confirmation and the commit command.
+      ),
+      if (_showDetails) ...[
+        _SectionHeader(
+            keyName: 'import-candidate-title', label: chrome.importCandidateTitle),
+        if (preview.candidateText case final String candidate)
+          _CandidateBody(keyName: 'import-candidate-body', text: candidate)
+        else
+          _ImportLine(
+              keyName: 'import-candidate-hidden', text: chrome.importCandidateHidden),
+      ],
+      // 7. The confirmation and the commit command — §49.4's active
+      //    array/secret recap stays VISIBLE immediately above the commit
+      //    even though the secret half also reads earlier (row 3
+      //    acceptance: "before committing, a reviewer must still see the
+      //    active array/secret policy").
       Padding(
         padding: EdgeInsets.only(top: paint.spacing.rowGap),
         child: Semantics(

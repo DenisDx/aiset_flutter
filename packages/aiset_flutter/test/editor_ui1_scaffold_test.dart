@@ -97,6 +97,33 @@ void main() {
   bool? semanticsEnabled(WidgetTester tester, String keyName) =>
       tester.widget<Semantics>(key(keyName)).properties.enabled;
 
+  /// The `BoxDecoration` the toolbar button [keyName]
+  /// paints — the reader for the VISUAL row 1 emphasis.
+  /// The emphasized button is exactly one `DecoratedBox`
+  /// below its `Semantics` node.
+  BoxDecoration buttonDecoration(WidgetTester tester, String keyName) =>
+      tester.widget<DecoratedBox>(
+          find.descendant(of: key(keyName), matching: find.byType(DecoratedBox)))
+          .decoration as BoxDecoration;
+
+  /// The outline color and width a toolbar button paints.
+  Color buttonOutlineColor(WidgetTester tester, String keyName) =>
+      (buttonDecoration(tester, keyName).border! as Border).top.color;
+
+  double buttonOutlineWidth(WidgetTester tester, String keyName) =>
+      (buttonDecoration(tester, keyName).border! as Border).top.width;
+
+  /// The style the label under [keyName] carries. The toolbar
+  /// button merges its color/weight into the `Text`
+  /// widget's own style, so reading the widget (not
+  /// the render object) sees exactly the emphasized
+  /// properties without a `flutter/rendering.dart` import.
+  TextStyle buttonLabelStyle(WidgetTester tester, String keyName) =>
+      tester
+          .widget<Text>(
+              find.descendant(of: key(keyName), matching: find.byType(Text)))
+          .style!;
+
   /// Drains the async fetches (the 4d pattern).
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 6; i++) {
@@ -127,13 +154,20 @@ void main() {
     await settle(tester);
   }
 
+  /// Opens the `toolbar-document` overflow (Source + Reload,
+  /// `proposal_1.md` VISUAL row 1) and settles.
+  Future<void> openDocumentTools(WidgetTester tester) async {
+    await tester.tap(key('toolbar-document'), warnIfMissed: false);
+    await settle(tester);
+  }
+
   // -- B: the overflow command ------------------------------------------------
 
   group('the toolbar-operations overflow (UI-1 §B)', () {
     testWidgets('UI1-OVR-01: the command renders as the LAST Wrap '
         'CHILD in the toolbar command run at BOTH '
-        'breakpoints, immediately after Source (this '
-        'supersedes 4d: Source is no longer the last Wrap child)',
+        'breakpoints, immediately after the Document tools overflow (this '
+        'supersedes 4d: Source is no longer a Wrap child at all)',
         (tester) async {
       for (final width in const <double>[360, 1600]) {
         await pumpEditor(tester, stage: Size(width, 8000));
@@ -141,20 +175,29 @@ void main() {
             reason: 'the overflow renders at ${width}px');
         final children = toolbarWrapChildren(tester);
         // Clean fixture: no `toolbar-dirty` chip; the
-        // Wrap has exactly the 6 command children.
-        expect(children.length, 6,
-            reason: 'six command children at ${width}px');
+        // Wrap has exactly the 5 command children.
+        expect(children.length, 5,
+            reason: 'five command children at ${width}px');
         expect(childCarriesKey(tester, children.length - 1, 'toolbar-operations'),
             isTrue,
             reason: 'toolbar-operations is the LAST Wrap child at '
                 '${width}px (§B rule, this is the '
                 'explicit statement, not just the code)');
-        expect(childCarriesKey(tester, children.length - 2, 'toolbar-source'),
+        expect(
+            childCarriesKey(tester, children.length - 2, 'toolbar-document'),
             isTrue,
-            reason: 'toolbar-source is the second-to-last '
-                'Wrap child (§B: Operations is placed AFTER '
-                'the existing Source; Source itself '
-                'does not move from its slot)');
+            reason: 'toolbar-document is the second-to-last '
+                'Wrap child (VISUAL row 1: the operations overflow '
+                'stays LAST; Source/Reload left the top level '
+                'for the new document-tools overflow)');
+        // Source and Reload are NO LONGER top-level commands: with
+        // the document-tools overflow closed they are not in the
+        // tree at all.
+        for (final moved in const ['toolbar-source', 'toolbar-reload']) {
+          expect(key(moved), findsNothing,
+              reason: '$moved left the top-level command run and the '
+                  'submenu is closed (VISUAL row 1)');
+        }
       }
     });
 
@@ -169,10 +212,10 @@ void main() {
       ]);
       await settle(tester);
       expect(key('toolbar-dirty'), findsOneWidget,
-          reason: 'dirty fixture: the chip is the 7th Wrap child, '
-              'exactly as it rendered after Source in 4d');
+          reason: 'dirty fixture: the chip is the last Wrap child, '
+              'exactly as it rendered after the overflow in UI-1');
       final children = toolbarWrapChildren(tester);
-      expect(children.length, 7);
+      expect(children.length, 6);
       // The last Wrap child is now the chip, not the overflow.
       expect(childCarriesKey(tester, children.length - 1, 'toolbar-dirty'),
           isTrue,
@@ -185,9 +228,11 @@ void main() {
               'with the dirty chip present: the §B rule is '
               'about the COMMAND run, and the chip is not '
               'a command');
-      expect(childCarriesKey(tester, children.length - 3, 'toolbar-source'),
+      expect(childCarriesKey(tester, children.length - 3, 'toolbar-document'),
           isTrue,
-          reason: 'Source stays immediately before the overflow');
+          reason: 'the document-tools overflow stays immediately before the '
+              'operations overflow (VISUAL row 1 keeps the '
+              'relative order of the two overflows)');
     });
 
     testWidgets('UI1-OVR-02: the overflow renders and toggles in a '
@@ -320,16 +365,28 @@ void main() {
     });
 
     testWidgets('UI1-OVR-04: a RELOAD closes the dropdown (§D0: "a reload '
-        'closes it"; the reload tap lands on the toolbar button, '
-        'so the state handler closes it in _reload)',
+        'closes it"; the reload tap lands on the DOCUMENT TOOLS entry, '
+        'so the state handler closes the operations list in '
+        '_reload and the entry closes its own list)',
         (tester) async {
       await pumpEditor(tester);
       await openOverflow(tester);
       expect(key('operations-menu'), findsOneWidget);
+      // VISUAL row 1: Reload moved into the `toolbar-document`
+      // overflow. The two overflows are independent (opening one does
+      // not open or close the other), so the operations list is
+      // still open here — the reload genuinely has to close it.
+      await openDocumentTools(tester);
+      expect(key('document-menu'), findsOneWidget);
+      expect(key('operations-menu'), findsOneWidget,
+          reason: 'the operations list stays open while the document '
+              'tools list opens (independent overflows)');
       await tester.tap(key('toolbar-reload'), warnIfMissed: false);
       await settle(tester);
       expect(key('operations-menu'), findsNothing,
           reason: 'the reload closes the overflow (§D0)');
+      expect(key('document-menu'), findsNothing,
+          reason: 'the entry closes its own list too (§D0 shape)');
       expect(tester.takeException(), isNull);
     });
 
@@ -364,6 +421,229 @@ void main() {
               'panel instead of greying the command, so a read-only '
               'principal still gets the enabled entry');
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  // -- B2: the VISUAL row 1 emphasis and the document tools ----
+
+  group('the toolbar emphasis and the document-tools overflow '
+      '(proposal_1.md VISUAL row 1, second half)', () {
+    testWidgets('UI1-EMP-01: the top-level group reads Validate | '
+        'Apply changes (N) | Discard | Document tools | More, and the '
+        'primary action is heavier than the secondary one',
+        (tester) async {
+      final controller =
+          await pumpEditor(tester, stage: const Size(1600, 8000));
+      // The emphasis is only meaningful for ENABLED buttons (a
+      // disabled one always greys out), so create the dirty state
+      // the row is about.
+      await controller.stageOperation(const AisetOperation(
+          kind: AisetOperationKind.set, path: '/ui/volume', valueText: '7'));
+      await settle(tester);
+      final children = toolbarWrapChildren(tester);
+      const expectedOrder = [
+        'toolbar-validate',
+        'toolbar-apply',
+        'toolbar-revert',
+        'toolbar-document',
+        'toolbar-operations',
+      ];
+      // 5 commands + the dirty chip of the dirty fixture.
+      expect(children.length, expectedOrder.length + 1);
+      for (var i = 0; i < expectedOrder.length; i++) {
+        expect(childCarriesKey(tester, i, expectedOrder[i]), isTrue,
+            reason: 'Wrap child $i is ${expectedOrder[i]} '
+                '(VISUAL row 1: the routine decisions on the top level)');
+      }
+      expect(childCarriesKey(tester, children.length - 1, 'toolbar-dirty'),
+          isTrue, reason: 'the badge stays the last, separate child');
+
+      final theme = AisetTheme.of(tester.element(key('toolbar-apply')));
+      // PRIMARY: the accent outline + label at the heaviest
+      // control weight, and a heavier border.
+      expect(buttonOutlineColor(tester, 'toolbar-apply'), theme.colors.accent,
+          reason: 'the primary action outlines with the accent, not the '
+              'hairline (no new color: an existing role)');
+      expect(buttonOutlineWidth(tester, 'toolbar-apply'), 2.0);
+      expect(buttonLabelStyle(tester, 'toolbar-apply').color,
+          theme.colors.accent);
+      expect(buttonLabelStyle(tester, 'toolbar-apply').fontWeight,
+          FontWeight.w700);
+
+      // SECONDARY: quieter than the primary on EVERY channel the
+      // emphasis uses — color, outline and weight.
+      expect(buttonOutlineColor(tester, 'toolbar-revert'), theme.colors.border,
+          reason: 'Discard keeps the ordinary hairline');
+      expect(buttonOutlineWidth(tester, 'toolbar-revert'), 1.0);
+      expect(buttonLabelStyle(tester, 'toolbar-revert').color,
+          theme.colors.secondaryText);
+      expect(buttonLabelStyle(tester, 'toolbar-revert').fontWeight, isNot(
+          buttonLabelStyle(tester, 'toolbar-apply').fontWeight));
+      expect(
+          buttonLabelStyle(tester, 'toolbar-revert').color,
+          isNot(buttonLabelStyle(tester, 'toolbar-apply').color),
+          reason: 'non-vacuity: the two really look different');
+
+      // NEUTRAL: Validate and both overflows are exactly the
+      // ordinary button.
+      for (final neutral in const [
+        'toolbar-validate',
+        'toolbar-document',
+        'toolbar-operations',
+      ]) {
+        expect(buttonOutlineColor(tester, neutral), theme.colors.border,
+            reason: '$neutral is a neutral command');
+        expect(buttonOutlineWidth(tester, neutral), 1.0);
+        expect(buttonLabelStyle(tester, neutral).color, theme.colors.fieldText,
+            reason: 'a neutral command paints primary text, like every '
+                'other button in the library');
+        expect(buttonLabelStyle(tester, neutral).fontWeight, isNull,
+            reason: 'a neutral command says nothing about weight, so the '
+                'shape is the unchanged control style');
+      }
+    });
+
+    testWidgets('UI1-EMP-02: the primary action renders the staged '
+        'COUNT — "Apply changes (0)" disabled on a clean document, '
+        '"Apply changes (2)" enabled and live after staging (the '
+        'count-at-zero choice, pinned)', (tester) async {
+      final controller = await pumpEditor(tester, stage: const Size(1600, 8000));
+      // The pinned choice: the label keeps its shape at 0.
+      expect(descendantText(tester, 'toolbar-apply'),
+          '${AisetEditorStrings.actionApplyChanges} (0)');
+      expect(semanticsEnabled(tester, 'toolbar-apply'), isFalse);
+      // The emphasized-but-disabled state: greyed like any other
+      // disabled button, so emphasis never overstates availability.
+      expect(buttonOutlineColor(tester, 'toolbar-apply'),
+          AisetTheme.of(tester.element(key('toolbar-apply'))).colors.disabledText);
+
+      await controller.stageOperation(const AisetOperation(
+          kind: AisetOperationKind.set, path: '/ui/volume', valueText: '7'));
+      await settle(tester);
+      expect(descendantText(tester, 'toolbar-apply'),
+          '${AisetEditorStrings.actionApplyChanges} (1)');
+      await controller.stageOperation(const AisetOperation(
+          kind: AisetOperationKind.remove, path: '/ui/voice'));
+      await settle(tester);
+      expect(descendantText(tester, 'toolbar-apply'),
+          '${AisetEditorStrings.actionApplyChanges} (2)',
+          reason: 'N is the controller draft size, not chrome text');
+      expect(semanticsEnabled(tester, 'toolbar-apply'), isTrue);
+
+      // Discarding drops the draft and the count with it.
+      expect(descendantText(tester, 'toolbar-revert'),
+          AisetEditorStrings.actionDiscard);
+      await tester.tap(key('toolbar-revert'), warnIfMissed: false);
+      await settle(tester);
+      expect(controller.isDirty, isFalse);
+      expect(descendantText(tester, 'toolbar-apply'),
+          '${AisetEditorStrings.actionApplyChanges} (0)');
+      expect(semanticsEnabled(tester, 'toolbar-apply'), isFalse);
+    });
+
+    testWidgets('UI1-DOC-01: the document-tools overflow is labelled by '
+        'sectionDocumentTools, publishes hintDocumentTools, and reveals '
+        'Source then Reload under its own heading',
+        (tester) async {
+      await pumpEditor(tester, stage: const Size(1600, 8000));
+      expect(descendantText(tester, 'toolbar-document'),
+          AisetEditorStrings.sectionDocumentTools);
+      expect(semanticsLabel(tester, 'toolbar-document'),
+          AisetEditorStrings.hintDocumentTools);
+      expect(key('document-menu'), findsNothing, reason: 'closed by default');
+
+      await openDocumentTools(tester);
+      expect(key('document-menu'), findsOneWidget);
+      // The key sits ON the heading `Text` itself, so the
+      // label is the widget's own data (not a descendant read).
+      expect(tester.widget<Text>(key('document-menu-title')).data,
+          AisetEditorStrings.sectionDocumentTools,
+          reason: 'the list repeats the button\'s label as its '
+              'heading, so the user sees where they are');
+      final menuChildren = tester.widget<Column>(key('document-menu')).children;
+      expect(menuChildren.length, 3,
+          reason: 'heading + Source + Reload');
+      expect(
+          find
+              .descendant(
+                  of: find.byWidget(menuChildren[1]),
+                  matching: key('toolbar-source'))
+              .evaluate(),
+          isNotEmpty,
+          reason: 'Source is the first entry');
+      expect(
+          find
+              .descendant(
+                  of: find.byWidget(menuChildren[2]),
+                  matching: key('toolbar-reload'))
+              .evaluate(),
+          isNotEmpty,
+          reason: 'Reload is the second entry');
+      expect(descendantText(tester, 'toolbar-source'),
+          AisetEditorStrings.actionShowSource);
+      expect(descendantText(tester, 'toolbar-reload'),
+          AisetEditorStrings.actionReload);
+      expect(semanticsEnabled(tester, 'toolbar-source'), isTrue,
+          reason: 'both entries are always-enabled read commands');
+      expect(semanticsEnabled(tester, 'toolbar-reload'), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('UI1-DOC-02: the document list toggles under its own button '
+        'and is INDEPENDENT of the operations overflow (opening one '
+        'neither opens nor closes the other; the MORE contents and keys '
+        'are untouched)', (tester) async {
+      await pumpEditor(tester, stage: const Size(1600, 8000));
+      await openDocumentTools(tester);
+      expect(key('document-menu'), findsOneWidget);
+      expect(key('operations-menu'), findsNothing);
+
+      // Re-tap: toggles closed.
+      await tester.tap(key('toolbar-document'), warnIfMissed: false);
+      await settle(tester);
+      expect(key('document-menu'), findsNothing,
+          reason: 'the same tap that opens can also close');
+
+      // Both open at once, and closing one leaves the other.
+      await openOverflow(tester);
+      await openDocumentTools(tester);
+      expect(key('operations-menu'), findsOneWidget);
+      expect(key('document-menu'), findsOneWidget);
+      await tester.tap(key('toolbar-document'), warnIfMissed: false);
+      await settle(tester);
+      expect(key('document-menu'), findsNothing);
+      expect(key('operations-menu'), findsOneWidget,
+          reason: 'the operations list is untouched by the other overflow');
+
+      // The MORE overflow keeps exactly its four
+      // entries and keys (VISUAL row 1 changes nothing here).
+      final menuColumn = tester.widget<Column>(key('operations-menu'));
+      expect(menuColumn.children.length, 4);
+      for (final entryKey in kEntryKeys) {
+        expect(key(entryKey), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('UI1-DOC-03: the dirty chip stays a separate Wrap '
+        'child after the emphasis change (VISUAL row 1 keeps the badge)',
+        (tester) async {
+      final controller = await pumpEditor(tester, stage: const Size(1600, 8000));
+      expect(key('toolbar-dirty'), findsNothing);
+      await controller.stageOperation(const AisetOperation(
+          kind: AisetOperationKind.set, path: '/ui/volume', valueText: '3'));
+      await settle(tester);
+      // The first-time-user path: change a value, SEE the unsaved
+      // state, and act on it from the top level alone — no
+      // technical panel.
+      expect(key('toolbar-dirty'), findsOneWidget);
+      expect(semanticsEnabled(tester, 'toolbar-apply'), isTrue);
+      expect(semanticsEnabled(tester, 'toolbar-revert'), isTrue);
+      await tester.tap(key('toolbar-revert'), warnIfMissed: false);
+      await settle(tester);
+      expect(key('toolbar-dirty'), findsNothing,
+          reason: 'Discard drops the draft and the badge with it');
+      expect(controller.isDirty, isFalse);
     });
   });
 
@@ -586,8 +866,14 @@ void main() {
         'the two commands are independent', (tester) async {
       await pumpEditor(tester);
       expect(key('source-panel'), findsNothing);
+      // VISUAL row 1: Source is reached through the
+      // `toolbar-document` overflow; selecting it closes the list.
+      await openDocumentTools(tester);
+      expect(key('document-menu'), findsOneWidget);
       await tester.tap(key('toolbar-source'), warnIfMissed: false);
       await settle(tester);
+      expect(key('document-menu'), findsNothing,
+          reason: 'an enabled entry closes its list (§D0 shape)');
       expect(key('source-panel'), findsOneWidget,
           reason: 'the 4d source panel still mounts in the body slot '
               '(§A: "must NOT move")');
@@ -606,6 +892,7 @@ void main() {
       expect(key('panel'), findsNothing,
           reason: 'the shared scaffold does NOT replace or wrap the '
               '4d source panel in UI-1 (it must NOT move)');
+      await openDocumentTools(tester);
       await tester.tap(key('toolbar-source'), warnIfMissed: false);
       await tester.pump();
       expect(key('source-panel'), findsNothing,
@@ -617,10 +904,16 @@ void main() {
 
   group('the ARB skeleton is the real resource table (UI-1 §C)', () {
     test('UI1-ARB-01: the .arb table, the generated getters and the goldens '
-        'agree on every key, and the count is 228 (132 baseline + 11 UI-1 + 10 UI-2a + 21 UI-2b + 13 UI-3 '
-        '+ 27 UI-4a + 14 UI-5 keys)', () {
+        'agree on every key, and the count is 239 (132 baseline + 11 UI-1 + 10 UI-2a + 21 UI-2b + 13 UI-3 '
+        '+ 27 UI-4a + 14 UI-5 + 4 import-review row-3 keys '
+        '(importActionMerge, importSecretsOutcome, importShowDetails, importHideDetails) '
+        '+ 4 toolbar-emphasis keys '
+        '(actionApplyChanges, actionDiscard, sectionDocumentTools, hintDocumentTools) '
+        '+ 3 technical-details keys (detailsTechnicalShow, detailsTechnicalHide, '
+        'hintTechnicalDetails))', () {
       final chrome = lookupAppLocalizations(const Locale('en'));
-      // Text-identity for the 11 new keys (the same shape the
+      // Text-identity for the 11 UI-1 keys + the 4 toolbar-emphasis
+      // keys + the 3 technical-details keys (the same shape the
       // 132-key test uses; the pre-existing tests still hold).
       final mismatches = <String>[
         if (chrome.actionOperations != AisetEditorStrings.actionOperations)
@@ -643,6 +936,24 @@ void main() {
         if (chrome.hintLkgDisabled != AisetEditorStrings.hintLkgDisabled)
           'hintLkgDisabled',
         if (chrome.panelClose != AisetEditorStrings.panelClose) 'panelClose',
+        if (chrome.actionApplyChanges != AisetEditorStrings.actionApplyChanges)
+          'actionApplyChanges',
+        if (chrome.actionDiscard != AisetEditorStrings.actionDiscard)
+          'actionDiscard',
+        if (chrome.sectionDocumentTools !=
+            AisetEditorStrings.sectionDocumentTools)
+          'sectionDocumentTools',
+        if (chrome.hintDocumentTools != AisetEditorStrings.hintDocumentTools)
+          'hintDocumentTools',
+        if (chrome.detailsTechnicalShow !=
+            AisetEditorStrings.detailsTechnicalShow)
+          'detailsTechnicalShow',
+        if (chrome.detailsTechnicalHide !=
+            AisetEditorStrings.detailsTechnicalHide)
+          'detailsTechnicalHide',
+        if (chrome.hintTechnicalDetails !=
+            AisetEditorStrings.hintTechnicalDetails)
+          'hintTechnicalDetails',
       ];
       expect(mismatches, isEmpty,
           reason: 'the new goldens equal the generated AppLocalizations');
@@ -669,15 +980,15 @@ void main() {
           .map((m) => m.group(1)!)
           .toSet();
 
-      expect(arbKeys.length, 228,
-          reason: 'the ARB carries 132+11+10+21+13+27+14 keys');
-      expect(getters.length, 228,
-          reason: 'the generated class carries 228 getters');
+      expect(arbKeys.length, 239,
+          reason: 'the ARB carries 132+11+10+21+13+27+14+4+4+3 keys');
+      expect(getters.length, 239,
+          reason: 'the generated class carries 239 getters');
       expect(getters, equals(arbKeys),
           reason: 'every ARB key has a getter and no getter '
               'exists without an ARB entry');
-      expect(goldenNames.length, 228,
-          reason: 'the goldens table carries 228 keys');
+      expect(goldenNames.length, 239,
+          reason: 'the goldens table carries 239 keys');
       expect(goldenNames, equals(arbKeys),
           reason: 'the parity table names exactly the ARB keys');
     });
@@ -713,6 +1024,18 @@ void main() {
         'lkgOutcomeStorageError',
         'lkgCurrentUntouched',
         'lkgRetry',
+        // `proposal_1.md` VISUAL row 1 (toolbar emphasis)
+        // adds these 4; each must carry a @-description too.
+        'actionApplyChanges',
+        'actionDiscard',
+        'sectionDocumentTools',
+        'hintDocumentTools',
+        // `proposal_1.md` VISUAL row 2 (the global technical-details
+        // disclosure) adds these 3; each must carry a
+        // @-description too (amendment 40).
+        'detailsTechnicalShow',
+        'detailsTechnicalHide',
+        'hintTechnicalDetails',
       };
       final arb = File('lib/l10n/app_en.arb').readAsStringSync();
       for (final k in kNewKeys) {

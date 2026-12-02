@@ -48,6 +48,48 @@ part of 'aiset_editor.dart';
 
 // -- the row ------------------------------------------------------------------
 
+/// The width of the NAME column every settings row reserves for the
+/// setting's human title plus (when the technical details are shown) its
+/// stored key (`proposal_1.md` VISUAL row 2: "Align names and values
+/// across siblings").
+///
+/// A SHARED constant is the whole mechanism: every sibling lays its
+/// value group out at `name column left + kAisetNameColumnWidth +
+/// _kAisetValueColumnGap`, so the value column starts at one x for the
+/// whole tree no matter how long a title is. A long title soft-wraps INSIDE
+/// the column (the column clips nothing), which is why the row block pays
+/// for it in height, not width.
+///
+/// Why 260: the widest ordinary title in the shipped demo fixtures
+/// is `Subtitle languages`
+/// (`examples/basic_editor/assets/settings_descriptor.json5`), ~130 px at the
+/// 16 px `title` shape over ~840 px of English text — well over
+/// anything a descriptor realistically names one
+/// setting with. 260 px fits ~200 px of that text at the
+/// `title` shape, i.e. a two-word label on one line, and it
+/// still leaves 542 px of the 840 px form cap for the value plus
+/// the flag group, so the wide layout never wraps the flags of a
+/// normal row. The inline value editor's own field
+/// (`spacing.fieldWidth` = 240) also stays inside the value column, so
+/// opening an editor does not force the row into the stacked
+/// shape.
+///
+/// NOT a theme token: like [_kAisetFormMaxWidth] this is a layout constant of
+/// the form, and `AisetSpacing` has no "name column" role to reuse
+/// (`spacing.fieldWidth` is the inline editor's field, a
+/// different thing). A host that restyles the editor's theme therefore
+/// changes the TEXT metrics inside the column (the column simply wraps
+/// sooner) and never needs a second geometry knob.
+const double _kAisetNameColumnWidth = 260;
+
+/// The gap between the name column and the value group of a two-column
+/// row. A plain layout constant (see [_kAisetNameColumnWidth]): it is
+/// the visual separation of the two COLUMNS, not a chip or run
+/// gap, so reusing `spacing.chipGap` (6) would read as a
+/// coincidence and inventing a theme role would be the
+/// palette change `proposal_1.md` 123-125 forbids.
+const double _kAisetValueColumnGap = 12.0;
+
 /// One row of the tree. Keyed by pointer (in the parent's
 /// list) so the row STATE (the inline editor of this path)
 /// survives unrelated rebuilds and lands on the right node after an
@@ -68,6 +110,7 @@ class _NodeRow extends StatelessWidget {
     required this.isRenaming,
     required this.isRevealed,
     required this.isHighlighted,
+    required this.showTechnicalDetails,
     required this.canAddChild,
     required this.canRemoveRow,
     required this.canRenameRow,
@@ -125,6 +168,15 @@ class _NodeRow extends StatelessWidget {
   /// this slice adds no scroll-into-view machinery —
   /// finding S3D-SCROLL-01).
   final bool isHighlighted;
+
+  /// Whether the GLOBAL technical-details disclosure is open
+  /// (`proposal_1.md` VISUAL row 2): `row-key:<pointer>` and
+  /// `row-type:<pointer>` render ONLY while this is true. Nothing else
+  /// is conditional on it — the security, read-only, required/const,
+  /// pending and invalid indicators stay rendered either way, and the
+  /// descriptor description line is not technical
+  /// data.
+  final bool showTechnicalDetails;
 
   // -- structural affordance gating (controller RENDER hints
   //    AND the snapshot's own secret-withholding; the SERVICE
@@ -339,8 +391,90 @@ class _NodeRow extends StatelessWidget {
     );
   }
 
+  /// The row's content flow: the name column (title plus, while
+  /// the technical details are shown, the stored key) and the value
+  /// group (value plus the state/type indicator chips).
+  ///
+  /// `proposal_1.md` VISUAL row 2 asks for BOTH a columnar
+  /// form and a compact screen that "stacks within a section
+  /// instead of shrinking the controls", so the shape is chosen from the
+  /// width the row actually got:
+  ///
+  ///  * WIDE — at least two name columns plus the gaps fit: a
+  ///    two-column `Row`. The name column has the FIXED
+  ///    [_kAisetNameColumnWidth], so every sibling's value group starts at
+  ///    the same x — that is "align names and values across
+  ///    siblings". A long title soft-wraps INSIDE the column
+  ///    (nothing is clipped), which is why the row pays for it in
+  ///    height.
+  ///  * COMPACT — the two columns would not fit side by side: the
+  ///    content-aware `Wrap` flow this file shipped before
+  ///    (`proposal_1.md` 106-115: a group that does not fit moves to the
+  ///    next line whole; controls are never shrunk). No control
+  ///    width is reduced either way, and the choice reads the
+  ///    row's OWN available width, so deep indentation narrows the
+  ///    columns instead of overflowing them.
+  ///
+  /// The threshold is `2 * _kAisetNameColumnWidth + spacing.chipGap +
+  /// 2 * _kAisetValueColumnGap`, i.e. two full columns plus
+  /// the inner padding and the inter-column gap. It is deliberately
+  /// conservative: at that width the value column is
+  /// left one full name column plus the gaps wide, which fits
+  /// the widest single part of the value group (the inline editor's
+  /// `spacing.fieldWidth` = 240 field, the flag group, a
+  /// masked-secret value row).
+  ///
+  /// ALIGN-01 is untouched by all of this: both columns live INSIDE the
+  /// row's indented content, so the content edge is still
+  /// `density.rowHorizontal + spacing.indent * depth` and the row's
+  /// decoration box stays full-bleed.
   Widget _titleAndValue(AppLocalizations chrome, AisetPaint paint) {
     final title = _resolvedTitle(controller, binding, chrome);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columnsFit = constraints.maxWidth.isFinite &&
+            constraints.maxWidth >=
+                2 * _kAisetNameColumnWidth +
+                    paint.spacing.chipGap +
+                    2 * _kAisetValueColumnGap;
+        if (!columnsFit) return _flow(title, chrome, paint);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: _kAisetNameColumnWidth,
+              child: _nameColumn(title, chrome, paint),
+            ),
+            SizedBox(width: _kAisetValueColumnGap),
+            Expanded(
+              child: Wrap(
+                // `WrapCrossAlignment.center`, the SAME
+                // run alignment the flow shape uses: the value and its
+                // indicator chips share one horizontal line
+                // (their TOPS legitimately differ by the
+                // field/label size difference), and a
+                // group that wraps to a run of its own stays a
+                // coherent line inside the column.
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: paint.spacing.chipGap,
+                runSpacing: paint.spacing.formGap,
+                children: [
+                  _valueColumn(chrome, paint),
+                  _metadata(chrome, paint),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// The pre-row-2 content-aware flow: title, then the stored key, then
+  /// the value group, then the indicator group, each part
+  /// at its natural width, a part that does not fit moving to the
+  /// next run. Used at compact widths (`_titleAndValue`).
+  Widget _flow(String title, AppLocalizations chrome, AisetPaint paint) {
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: paint.spacing.chipGap,
@@ -351,22 +485,66 @@ class _NodeRow extends StatelessWidget {
         // S4f: PRIMARY text names its role explicitly (the
         // amendment-48.1 rule that replaced "inherit the host's
         // DefaultTextStyle").
-        Text(
-          title,
-          key: ValueKey<String>('row-title:${binding.path}'),
-          style: paint.typography.title
-              .merge(TextStyle(color: paint.primaryText)),
-        ),
-        if (binding.key.isNotEmpty && title != binding.key)
-          Text(
-            binding.key,
-            key: ValueKey<String>('row-key:${binding.path}'),
-            style: paint.typography.caption
-                .merge(TextStyle(color: paint.secondaryText)),
-          ),
+        _titleText(title, paint),
+        if (_keyText(chrome, paint) case final Widget keyText) keyText,
         _valueColumn(chrome, paint),
         _metadata(chrome, paint),
       ],
+    );
+  }
+
+  /// The name column of the wide shape: the title and, when the technical
+  /// details are shown, the stored key under it. Both are the same
+  /// widgets (and the same keys) the flow shape renders, so the disclosure
+  /// only changes WHERE the key line is, never whether it exists.
+  ///
+  /// The `Column` is there even with ONE child: the fixed-width
+  /// box would otherwise hand the `Text` a TIGHT width and every
+  /// title whose key equals it would paint a 260 px-wide
+  /// paragraph box. With the column the title is laid out loose inside
+  /// the fixed slot in both cases, so a title's own box
+  /// never depends on whether its key line is shown.
+  Widget _nameColumn(String title, AppLocalizations chrome, AisetPaint paint) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _titleText(title, paint),
+        if (_keyText(chrome, paint) case final Widget keyText)
+          Padding(
+            // The key is the second line of the NAME
+            // column, so it is separated by the
+            // same hairline gap the description line uses.
+            padding: EdgeInsets.only(top: paint.spacing.micro),
+            child: keyText,
+          ),
+      ],
+    );
+  }
+
+  /// The row title: PRIMARY text at the `title` shape (S4f's rule that
+  /// every line names both a shape and a palette role).
+  Widget _titleText(String title, AisetPaint paint) => Text(
+        title,
+        key: ValueKey<String>('row-title:${binding.path}'),
+        style: paint.typography.title
+            .merge(TextStyle(color: paint.primaryText)),
+      );
+
+  /// The stored key as a quiet caption, or `null` when there is
+  /// nothing extra to say (the title already IS the key) or
+  /// when the technical-details disclosure is collapsed
+  /// (`proposal_1.md` VISUAL row 2). Search is unaffected: it walks the
+  /// controller's authorized model, not the painted text.
+  Widget? _keyText(AppLocalizations chrome, AisetPaint paint) {
+    if (!showTechnicalDetails) return null;
+    if (binding.key.isEmpty) return null;
+    if (_resolvedTitle(controller, binding, chrome) == binding.key) return null;
+    return Text(
+      binding.key,
+      key: ValueKey<String>('row-key:${binding.path}'),
+      style: paint.typography.caption
+          .merge(TextStyle(color: paint.secondaryText)),
     );
   }
 
@@ -607,6 +785,21 @@ class _NodeRow extends StatelessWidget {
   }
 
   /// Groups the localized type, constraints and current state after the value.
+  ///
+  /// `proposal_1.md` VISUAL row 2 splits this group in two:
+  ///  * the TECHNICAL label — `row-type:<pointer>` — belongs to the
+  ///    technical-details disclosure and renders ONLY while
+  ///    [showTechnicalDetails] is set, exactly like `row-key:<pointer>`;
+  ///  * the SECURITY / STATE indicators — `chip-required`, `chip-const`,
+  ///    `chip-readonly`, `chip-secret`, `chip-noteditable`, `chip-pending`,
+  ///    `chip-invalid` — are NEVER part of the details and render
+  ///    whatever the disclosure says: collapsing the details may hide a
+  ///    key or a type, it may not hide that a value is secret,
+  ///    read-only, pending or invalid.
+  ///
+  /// With nothing left to show the group renders no box at all
+  /// (an empty "quiet chip group" would be a stray painted
+  /// surface).
   Widget _metadata(AppLocalizations chrome, AisetPaint paint) {
     final node = binding.node;
     Widget label(String id, String text, [Color? color]) => Semantics(
@@ -616,7 +809,7 @@ class _NodeRow extends StatelessWidget {
               TextStyle(color: color ?? paint.secondaryText))),
         );
     final labels = <Widget>[
-      label('row-type', _typeLabel(binding, chrome)),
+      if (showTechnicalDetails) label('row-type', _typeLabel(binding, chrome)),
       if (node != null && node.required) label('chip-required', chrome.indicatorRequired),
       if (node != null && node.hasConst) label('chip-const', chrome.indicatorConst),
       if (node != null && node.readOnly && !node.hasConst)
@@ -634,6 +827,7 @@ class _NodeRow extends StatelessWidget {
       if (structuralStaged) label('chip-pending', chrome.badgePending),
       if (binding.invalidOnDisk) label('chip-invalid', chrome.indicatorInvalid, paint.error),
     ];
+    if (labels.isEmpty) return const SizedBox.shrink();
     return DecoratedBox(
       decoration: BoxDecoration(
         color: paint.scheme.surfaceContainerHigh,
@@ -775,14 +969,136 @@ class _ChipBox extends StatelessWidget {
   }
 }
 
+/// The keyboard activation of a widgets-layer control: `Enter`,
+/// numpad `Enter` and `Space` fire the same callback a
+/// tap fires (`proposal_1.md` VISUAL row 2's "keyboard-editable"
+/// half — a control that only answers to a pointer is not
+/// editable from a keyboard).
+///
+/// A `Focus.onKeyEvent` handler rather than a Material
+/// `ButtonStyle`: this library renders with widgets-layer primitives
+/// only (`SPEC.md` amendment 17).
+///
+/// Only a `KeyDownEvent` activates, which is also what keeps a
+/// held key from firing the command once per auto-repeat — the
+/// framework delivers repeats as a separate `KeyRepeatEvent`.
+///
+/// The return value matters: `handled` stops the event before the
+/// ambient `Shortcuts`, so a `Space` keyDown can neither
+/// scroll the viewport nor be activated twice by a
+/// framework `Action<ActivateIntent>` on the same node.
+/// Anything else is `ignored`, so Tab/arrow traversal and
+/// every other binding keeps working.
+KeyEventResult _activateOnKey(FocusNode node, KeyEvent event, VoidCallback? onTap) {
+  if (onTap == null) return KeyEventResult.ignored;
+  if (event is! KeyDownEvent) return KeyEventResult.ignored;
+  final key = event.logicalKey;
+  if (key != LogicalKeyboardKey.enter &&
+      key != LogicalKeyboardKey.numpadEnter &&
+      key != LogicalKeyboardKey.space) {
+    return KeyEventResult.ignored;
+  }
+  onTap();
+  return KeyEventResult.handled;
+}
+
+/// The focus ring of every focusable control in this file: an outline
+/// AROUND the control's own box, while and only while the control holds
+/// the focus.
+///
+/// NO new palette color and NO new palette width — the ring is 2 px of
+/// `paint.accent`, which is the role amendment 47 reserves for
+/// "the interactive affordance color" and the SAME
+/// emphasis width `proposal_1.md` VISUAL row 1 gave the primary
+/// toolbar action (`editor_toolbar.dart` draws the primary
+/// command at width 2 and everything else at 1). The shipped hairline
+/// token (`radii.borderWidth` = 0.5) is far too quiet for a
+/// focus indicator, so the width is the one existing
+/// emphasis value rather than a new number.
+const double _kAisetFocusRingWidth = 2.0;
+
+BoxDecoration _focusRingDecoration(AisetPaint paint, double radius) =>
+    BoxDecoration(
+      border: Border.all(color: paint.accent, width: _kAisetFocusRingWidth),
+      borderRadius: BorderRadius.circular(radius),
+    );
+
+/// The visual half of the focus ring: [child] with
+/// [_focusRingDecoration] drawn AROUND it while [focused]
+/// is true.
+///
+/// The ring is a `Stack` whose only non-positioned child is
+/// [child], plus one `Positioned` ring inset by the NEGATIVE ring
+/// width, with `Clip.none`. That is what makes the ring
+/// FREE to the layout: the control's box, its hit area, the
+/// gap to its neighbours and every painted edge stay
+/// byte-identical whether or not the ring shows, so focusing a chip
+/// cannot disturb the geometry the ALIGN barrier measures
+/// (`proposal_1.md` 119-121: "changing density or opening details
+/// must not reset the draft or focus" — and, by the same reading, must
+/// not move it either). The ring therefore paints into the
+/// row's existing `spacing.chipGap` slack rather than into the
+/// control.
+///
+/// UNFOCUSED the widget returns [child] UNWRAPPED: the
+/// editor's paint barrier reads "exactly one `DecoratedBox` under
+/// this control's key", so an always-present ring
+/// box would be a second painted decoration invented
+/// purely for bookkeeping.
+class _FocusRing extends StatelessWidget {
+  const _FocusRing({
+    required this.focused,
+    required this.radius,
+    required this.child,
+  });
+
+  final bool focused;
+  final double radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!focused) return child;
+    final paint = AisetPaint.of(context);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: -_kAisetFocusRingWidth,
+          top: -_kAisetFocusRingWidth,
+          right: -_kAisetFocusRingWidth,
+          bottom: -_kAisetFocusRingWidth,
+          child: IgnorePointer(
+            // The ring is paint only: it must not extend the
+            // control's hit area or steal a tap.
+            child: DecoratedBox(
+              decoration: _focusRingDecoration(paint, radius),
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
 /// The widgets-layer tap target every interactive row piece
 /// uses: a mouse cursor hint, a hit-test
-/// that covers the whole child, and the
+/// that covers the whole child, the
 /// amendment 40 hint published to the semantics tree
 /// (long-press on touch, hover on pointer — the
 /// tooltip WIDGET needs an Overlay and arrives with
 /// the 3e shell work; the semantics label is the accessible
-/// hint in the embedded minimum).
+/// hint in the embedded minimum), and — since
+/// `proposal_1.md` VISUAL row 2 — a KEYBOARD path: the control
+/// takes part in the default focus traversal, answers `Enter`
+/// and `Space` with the same command a tap fires, and shows a
+/// focus ring while it holds the focus.
+///
+/// Row 1a made a bool/enum's labeled chips its ONLY input (the
+/// raw text field is hidden for a closed set), so the
+/// chips are the setting's editor and they must be editable from a keyboard:
+/// tap-only was the gap this closes.
 // TODO(l10n-hints): stage-5 acceptance for amendments 40/44 —
 // a hover/long-press `Tooltip` (Overlay-based, arriving with the
 // 3e-ii shells) carrying the SAME localized hint text this control
@@ -790,7 +1106,7 @@ class _ChipBox extends StatelessWidget {
 // file owns (_TapArea/_ChipBox/_FlatButton rows, inline
 // editors and mini-forms). Deliberately NOT half-built in the
 // l10n-machinery slice.
-class _TapArea extends StatelessWidget {
+class _TapArea extends StatefulWidget {
   const _TapArea({
     required this.keyName,
     required this.hint,
@@ -804,17 +1120,76 @@ class _TapArea extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-        cursor: SystemMouseCursors.click,
+  State<_TapArea> createState() => _TapAreaState();
+}
+
+class _TapAreaState extends State<_TapArea> {
+  /// The control's OWN focus node: the ring follows it, and it is
+  /// disposed with the control.
+  late final FocusNode _focusNode;
+
+  /// Whether [_focusNode] (or a descendant) holds the focus right
+  /// now — the only thing that makes a ring get painted.
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode(debugLabel: widget.keyName);
+  }
+
+  @override
+  void didUpdateWidget(_TapArea oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.keyName != widget.keyName) {
+      _focusNode.debugLabel = widget.keyName;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final paint = AisetPaint.of(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Focus(
+        focusNode: _focusNode,
+        // `canRequestFocus` and `skipTraversal` keep their defaults:
+        // the control IS in the traversal order. (Passing
+        // `canRequestFocus: true` explicitly would be the
+        // analyzer's `avoid_redundant_argument_values` info.)
+        onFocusChange: (hasFocus) {
+          if (!mounted) return;
+          // The focus change is only a paint change: a rebuild
+          // must not fire a callback the user did not ask for.
+          setState(() => _focused = hasFocus);
+        },
+        onKeyEvent: (node, event) =>
+            _activateOnKey(node, event, widget.onTap),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Semantics(button: true, label: hint, child: KeyedSubtree(
-            key: ValueKey<String>(keyName),
-            child: child,
-          )),
+          onTap: widget.onTap,
+          child: Semantics(
+            button: true,
+            label: widget.hint,
+            child: KeyedSubtree(
+              key: ValueKey<String>(widget.keyName),
+              child: _FocusRing(
+                focused: _focused,
+                radius: paint.radii.chip,
+                child: widget.child,
+              ),
+            ),
+          ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 // -- the inline scalar editor ------------------------------------------------------
@@ -823,6 +1198,24 @@ class _TapArea extends StatelessWidget {
 /// seeded with the STORED text, commit/cancel buttons, the explicit
 /// choice buttons for an enum/bool node, and a
 /// buffer formatter for numeric nodes.
+///
+/// For a node with a CLOSED choice set (a plain bool — including
+/// a nullable one, whose raw field never
+/// staged `null` either — or a node declaring
+/// `enum`) the labeled state chips are
+/// the entire input: a labeled switch-like
+/// two-state pair for a bool, a labeled selector for an
+/// enum. The raw text field and its hint line above
+/// it are not rendered (`proposal_1.md` VISUAL row 1). A
+/// placeholder (`${VAR}`) value on a bool/
+/// enum pointer keeps the field (amendment 15's
+/// token-edit rule), and every other open
+/// node type (int / string / number /
+/// array / object / union / any) keeps
+/// the field and the hint line exactly as before. A chip
+/// tap only stages its value into the local buffer;
+/// the `Stage`/`Cancel` row below is what records or drops the
+/// change, and nothing here saves.
 ///
 /// The buffer is local editing state: a controller notification
 /// (stage/validate) does NOT rebuild it away — the row keeps the
@@ -893,63 +1286,96 @@ class _InlineScalarEditorState extends State<_InlineScalarEditor> {
     final paint = AisetPaint.of(context);
     final node = widget.binding.node;
     final type = node?.type ?? 'any';
+    // The labeled state chips of a node with an explicit choice
+    // set (a plain bool, a node declaring `enum`) — unchanged
+    // vocabulary, unchanged `editor-choice:` keys.
+    final choices = _choiceValues(node, chrome);
+    // A set is CLOSED when the node declares one (a bool,
+    // a node with `enum`) AND the value here is not a
+    // placeholder: a `${VAR}` token is edited as its TOKEN text
+    // (amendment 15's template/resolved split), so a bool/enum pointer
+    // holding one keeps the raw input. Where the set IS closed the
+    // chips are the value's whole vocabulary — the editor can
+    // only ever stage an in-set literal for such a node
+    // (`_scalarSubmission` answers an out-of-set draft with
+    // `null`, staging nothing) — so a free-text box
+    // would only invite a draft the service then refuses
+    // (`proposal_1.md` VISUAL row 1: "expose raw/template input only
+    // where applicable"). This covers a NULLABLE bool/enum too:
+    // hiding the field takes nothing away (the field
+    // never staged `null` either), and the explicit-
+    // null LEAF STATE stays distinct on the row itself. Every
+    // other node type keeps the field and the hint line above
+    // it, exactly as before.
+    final closedSet =
+        choices != null && widget.binding.leafState != _LeafState.template;
+    // The choice the buffer currently selects; `null` (an empty
+    // or out-of-set draft, a `${VAR}` token) marks a frame with NOTHING
+    // selected rather than rewriting the user's text. In the shipped
+    // `en` chrome the bool chip words ARE the JSON literals
+    // (`leafTrue` "true" / `leafFalse` "false") and an enum chip word IS
+    // the unquoted buffer text, so a plain trimmed match is exact.
+    final activeChoice = _activeChoice(_text.value.text, choices);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          '${chrome.editorHint} (${_typeLabel(widget.binding, chrome)})',
-          key: ValueKey<String>('editor-hint:${widget.binding.path}'),
-          style: paint.typography.label
-              .merge(TextStyle(color: paint.secondaryText))),
-        SizedBox(
-          width: paint.spacing.fieldWidth,
-          height: paint.spacing.fieldHeight,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-                border: Border.all(color: paint.border)),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                  horizontal: paint.spacing.fieldPadding,
-                  vertical: paint.spacing.fieldVertical),
-              child: EditableText(
-                key: ValueKey<String>('editor-field:${widget.binding.path}'),
-                controller: _text,
-                focusNode: _focus,
-                style: paint.typography.field
-                    .merge(TextStyle(color: paint.primaryText)),
-                cursorColor: paint.primaryText,
-                backgroundCursorColor: paint.border,
-                keyboardType: switch (type) {
-                  'int' => const TextInputType.numberWithOptions(signed: true),
-                  'number' => const TextInputType.numberWithOptions(signed: true, decimal: true),
-                  _ => TextInputType.text,
-                },
-                inputFormatters: switch (type) {
-                  'int' => const <TextInputFormatter>[_SignedIntegerBuffer()],
-                  'number' => const <TextInputFormatter>[_NumberBuffer()],
-                  _ => const <TextInputFormatter>[],
-                },
+        if (!closedSet)
+          Text(
+            '${chrome.editorHint} (${_typeLabel(widget.binding, chrome)})',
+            key: ValueKey<String>('editor-hint:${widget.binding.path}'),
+            style: paint.typography.label
+                .merge(TextStyle(color: paint.secondaryText))),
+        if (!closedSet)
+          SizedBox(
+            width: paint.spacing.fieldWidth,
+            height: paint.spacing.fieldHeight,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                  border: Border.all(color: paint.border)),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                    horizontal: paint.spacing.fieldPadding,
+                    vertical: paint.spacing.fieldVertical),
+                child: EditableText(
+                  key: ValueKey<String>('editor-field:${widget.binding.path}'),
+                  controller: _text,
+                  focusNode: _focus,
+                  style: paint.typography.field
+                      .merge(TextStyle(color: paint.primaryText)),
+                  cursorColor: paint.primaryText,
+                  backgroundCursorColor: paint.border,
+                  keyboardType: switch (type) {
+                    'int' => const TextInputType.numberWithOptions(signed: true),
+                    'number' => const TextInputType.numberWithOptions(signed: true, decimal: true),
+                    _ => TextInputType.text,
+                  },
+                  inputFormatters: switch (type) {
+                    'int' => const <TextInputFormatter>[_SignedIntegerBuffer()],
+                    'number' => const <TextInputFormatter>[_NumberBuffer()],
+                    _ => const <TextInputFormatter>[],
+                  },
+                ),
               ),
             ),
           ),
-        ),
-        if (_choiceValues(node, chrome) case final List<String> choices)
+        if (choices case final List<String> values)
           Padding(
             padding: EdgeInsets.only(top: paint.spacing.rowGap),
             child: Wrap(
               spacing: 6,
               runSpacing: 2,
               children: [
-                for (final choice in choices)
+                for (final choice in values)
                   _TapArea(
                     keyName: 'editor-choice:${widget.binding.path}:$choice',
                     hint: choice,
                     onTap: () => _setBuffer(choice),
-                    child: _ChipBox(
+                    child: _ChoiceChip(
                       label: choice,
-                      foreground: paint.primaryText,
-                      keyName: 'editor-choice-label:${widget.binding.path}:$choice',
+                      keyName:
+                          'editor-choice-label:${widget.binding.path}:$choice',
+                      active: activeChoice == choice,
                     ),
                   ),
               ],
@@ -995,11 +1421,93 @@ List<String>? _choiceValues(DescriptorNode? node, AppLocalizations chrome) {
   return null;
 }
 
+/// The choice of [choices] the editor buffer [text] currently
+/// selects, or `null` when the draft is empty or outside the set —
+/// a frame in which NO state chip is highlighted and the draft is
+/// kept verbatim (never rewritten). In the shipped `en` chrome the
+/// bool chip words ARE the JSON literals (`leafTrue`/`leafFalse`)
+/// and an enum chip word is the unquoted draft text
+/// (`_initialBuffer`), so the trimmed comparison is exact; a
+/// future localized bool word would change only which chip
+/// reads as selected, never what a tap stages.
+String? _activeChoice(String text, List<String>? choices) {
+  if (choices == null) return null;
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return null;
+  for (final choice in choices) {
+    if (choice == trimmed) return choice;
+  }
+  return null;
+}
+
+/// One labeled state chip of the inline editor — the
+/// widgets-layer switch/selector option of `proposal_1.md` VISUAL row 1
+/// (no Material `Switch`/`DropdownButton`, amendment 17). The
+/// ACTIVE option carries the theme accent as fill and boundary with
+/// the on-accent label (`scheme.primary`/`scheme.onPrimary`: the
+/// amendment-48.1 projection answers the shipped tokens on a bare
+/// tree and the host's own AA-paired roles under a host
+/// theme); an inactive option is the outline chip the rest of the
+/// editor uses. The label always carries the meaning
+/// (amendment 40) and the state is ALSO published as the
+/// semantics `selected` flag, so the selection never rests on
+/// color alone.
+class _ChoiceChip extends StatelessWidget {
+  const _ChoiceChip({
+    required this.label,
+    required this.keyName,
+    required this.active,
+  });
+
+  final String label;
+  final String keyName;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final paint = AisetPaint.of(context);
+    final chip = DecoratedBox(
+      decoration: BoxDecoration(
+        color: active ? paint.accent : null,
+        border: Border.all(color: active ? paint.accent : paint.border),
+        borderRadius: BorderRadius.circular(paint.radii.chip),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+            horizontal: paint.spacing.chipPadding,
+            vertical: paint.spacing.micro),
+        child: Text(
+          label,
+          style: paint.typography.label.merge(TextStyle(
+              color: active
+                  ? paint.scheme.onPrimary
+                  : paint.secondaryText)),
+        ),
+      ),
+    );
+    return Semantics(
+      key: ValueKey<String>(keyName),
+      label: label,
+      button: true,
+      enabled: true,
+      selected: active,
+      child: chip,
+    );
+  }
+}
+
 /// A plain widgets-layer button (no Material leaf
 /// control is required to render the editor — amendment 17;
 /// disabled = greyed + no callback). [hint] is the
 /// amendment-40 control hint published to the semantics tree.
-class _FlatButton extends StatelessWidget {
+///
+/// `proposal_1.md` VISUAL row 2's "keyboard-editable" half: an ENABLED
+/// button takes part in the focus traversal, fires on `Enter`/`Space`,
+/// and paints a focus ring while it holds the focus. A DISABLED
+/// button asks for no focus at all, so the keyboard can
+/// never land on a command that has no callback (the same rule
+/// the disabled `Semantics` states).
+class _FlatButton extends StatefulWidget {
   const _FlatButton({
     required this.label,
     required this.keyName,
@@ -1013,8 +1521,29 @@ class _FlatButton extends StatelessWidget {
   final String? hint;
 
   @override
+  State<_FlatButton> createState() => _FlatButtonState();
+}
+
+class _FlatButtonState extends State<_FlatButton> {
+  late final FocusNode _focusNode;
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode(debugLabel: widget.keyName);
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final paint = AisetPaint.of(context);
+    final onTap = widget.onTap;
     final enabled = onTap != null;
     final button = DecoratedBox(
       decoration: BoxDecoration(
@@ -1027,7 +1556,7 @@ class _FlatButton extends StatelessWidget {
             horizontal: paint.spacing.buttonGap,
             vertical: paint.spacing.fieldVertical),
         child: Text(
-          label,
+          widget.label,
           style: paint.typography.control.merge(TextStyle(
               color: enabled
                   ? paint.primaryText
@@ -1037,15 +1566,28 @@ class _FlatButton extends StatelessWidget {
     );
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Semantics(
-          key: ValueKey<String>(keyName),
-          button: true,
-          enabled: enabled,
-          label: hint ?? label,
-          child: button,
+      child: Focus(
+        focusNode: _focusNode,
+        canRequestFocus: enabled,
+        onFocusChange: (hasFocus) {
+          if (!mounted) return;
+          setState(() => _focused = hasFocus);
+        },
+        onKeyEvent: (node, event) => _activateOnKey(node, event, onTap),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Semantics(
+            key: ValueKey<String>(widget.keyName),
+            button: true,
+            enabled: enabled,
+            label: widget.hint ?? widget.label,
+            child: _FocusRing(
+              focused: _focused,
+              radius: paint.radii.button,
+              child: button,
+            ),
+          ),
         ),
       ),
     );
