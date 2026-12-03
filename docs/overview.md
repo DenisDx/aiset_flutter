@@ -5,7 +5,8 @@ How aiset-flutter is built and how it behaves, written for a person who is going
 requirements) and `ARCHITECTURE.md` (the internal structure); where they are exact,
 this document only points at them.
 
-- The binding requirements: `SPEC.md` (the approved amendments are consolidated in it).
+- The binding requirements: `SPEC.md` (the consolidated amendments) plus the approved
+  amendments pending consolidation in `SPEC_.md`.
 - The internal map: `ARCHITECTURE.md`.
 - Embedding it in your app: [`integration.md`](integration.md).
 - Building this repository from a clone: [`build-from-source.md`](build-from-source.md).

@@ -176,6 +176,7 @@ final class AisetImportReview {
     this.arrayMode,
     this.loadPreference,
     this.preserveLocalSecrets,
+    this.policyDigest,
   });
 
   /// The revision pair the review read the stored document at. A confirmed
@@ -214,6 +215,18 @@ final class AisetImportReview {
   /// exactly as for [preference].
   final bool? preserveLocalSecrets;
 
+  /// The digest of the optional import POLICY inputs this review previewed
+  /// with — the `unknownNodes` value and the exact fill map (`SPEC_.md`
+  /// "the chosen policy value participates in the review binding",
+  /// `proposal_2.md` P1). Computed by [AisetImportPolicyDigest.of].
+  ///
+  /// It is `null` exactly while no policy is in effect, i.e. for the default
+  /// `reject` policy with no fill map — the shipped call shape — so a
+  /// pre-feature token and a default-mode confirmation agree. A confirmation
+  /// whose policy differs from the reviewed one is refused
+  /// `BAD_REQUEST` and stores nothing.
+  final String? policyDigest;
+
   /// The transport-neutral envelope: revisions, digests and option
   /// names only — never a configured value.
   Map<String, Object?> toMap() => {
@@ -226,6 +239,7 @@ final class AisetImportReview {
         if (loadPreference != null) 'loadPreference': loadPreference!.label,
         if (preserveLocalSecrets != null)
           'preserveLocalSecrets': preserveLocalSecrets,
+        if (policyDigest != null) 'policy': policyDigest,
       };
 
   @override
@@ -250,7 +264,14 @@ final class AisetImportResult {
     this.write,
     this.review,
     this.failure,
-  });
+    List<String> droppedUndeclared = const [],
+    List<String> keptUndeclared = const [],
+    List<String> filledFromHost = const [],
+    List<String> filledFromDefault = const [],
+  })  : droppedUndeclared = List<String>.unmodifiable(droppedUndeclared),
+        keptUndeclared = List<String>.unmodifiable(keptUndeclared),
+        filledFromHost = List<String>.unmodifiable(filledFromHost),
+        filledFromDefault = List<String>.unmodifiable(filledFromDefault);
 
   /// The registered document id.
   final String document;
@@ -290,6 +311,30 @@ final class AisetImportResult {
   /// itself. `null` for a stored write.
   final AisetFailure? failure;
 
+  /// The pointers the `unknownNodes: drop` policy removed from the
+  /// candidate — the incoming document of a replacement, the merged tree
+  /// of a merge, where the policy may also remove a stored undeclared
+  /// key (`SPEC_.md` "Optional import policy: undeclared keys may be dropped
+  /// or kept by host choice"). Pointers only, never values (SEC-01). Empty
+  /// for every other policy, and empty on a refusal, because a refused
+  /// import dropped nothing.
+  ///
+  /// A `dryRun` preview reports the pointers the policy WOULD drop, so a host
+  /// UI can show what the policy does; a preview still writes nothing.
+  final List<String> droppedUndeclared;
+
+  /// The undeclared pointers the `unknownNodes: keep` policy retained in the
+  /// stored candidate. Pointers only. Empty for every other policy.
+  final List<String> keptUndeclared;
+
+  /// The pointers the fill policy materialized from the host map.
+  /// Pointers only, never the value text the host passed.
+  final List<String> filledFromHost;
+
+  /// The pointers the fill policy materialized from the `default` declared by
+  /// their descriptor node. Pointers only.
+  final List<String> filledFromDefault;
+
   /// The transport-neutral envelope. It carries codes, issue paths and
   /// pointers — never a configured value.
   Map<String, Object?> toMap() => {
@@ -297,6 +342,10 @@ final class AisetImportResult {
         'stored': stored,
         'candidate': candidateText != null,
         'diff': diff.toMap(),
+        if (droppedUndeclared.isNotEmpty) 'droppedUndeclared': droppedUndeclared,
+        if (keptUndeclared.isNotEmpty) 'keptUndeclared': keptUndeclared,
+        if (filledFromHost.isNotEmpty) 'filledFromHost': filledFromHost,
+        if (filledFromDefault.isNotEmpty) 'filledFromDefault': filledFromDefault,
         if (review != null) 'review': review!.toMap(),
         if (validation != null)
           'validation': {

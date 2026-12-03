@@ -197,8 +197,11 @@ is honest (§ "no seam, no command"):
   what will change, what happens to local secrets, the merge options, the resulting
   candidate under **Show details**. The commit is bound to the candidate that was
   actually reviewed, and it goes through the same permission, boundary and
-  revision-checked write checks as any other commit. The shipped panel merges; whole-document
-  replacement is available from the core API (`ImportMode.replaceDocument`).
+  revision-checked write checks as any other commit. The shipped panel merges and stays strict;
+  the core API additionally offers whole-document replacement (`ImportMode.replaceDocument`)
+  and, in either mode, two optional import policies for a headless host — what to do with a key
+  the descriptor does not declare, and a host map of values for declared nodes the candidate
+  omits. See [`docs/integration.md`](docs/integration.md).
 - **Export JSON5** — enabled only when you pass `exportSink`. Exports the saved version through
   `exportDocument`; secret values are omitted unless you explicitly turn
   secret export on, which needs both secret permissions plus a separate confirmation tick.

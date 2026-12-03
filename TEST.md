@@ -6,7 +6,8 @@ This document describes the checks that exist today and what they cover. It
 deliberately contains no execution results: those are recorded in project
 history. The normative requirements behind what is tested
 are `SPEC.md` (amendment 25 is the test matrix); the former `SPEC_.md`
-overlay was consolidated into it by the user. The stage plans are in
+overlay was consolidated into it by the user, and the overlay file now holds the two
+approved import-policy amendments pending the next consolidation. The stage plans are in
 `proposal_stage2_core_pipeline.md`,
 `proposal_stage3_editor_vertical_slice.md`, `proposal_stage4_service_operations.md`
 and `proposal_array_merge.md`.
@@ -79,9 +80,9 @@ the `aiset_core` rows differ by one skip):
 
 | Suite | Command | Expected |
 |---|---|---|
-| `packages/aiset_core` | `dart test`, baseline unset | `+2176 ~1` |
-| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2176 -1` — see the note below |
-| `packages/aiset_core/test/functional` | `dart test test/functional` | `+604` |
+| `packages/aiset_core` | `dart test`, baseline unset | `+2260 ~1` |
+| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2260 -1` — see the note below |
+| `packages/aiset_core/test/functional` | `dart test test/functional` | `+688` |
 | `packages/aiset_functional` | `dart test` | `+92` |
 | `packages/aiset_storage_io` | `dart test` | `+92` |
 | `packages/aiset_storage_web` | `dart test` | `+73` |
@@ -114,7 +115,7 @@ finding. The one expected non-green cell is the with-baseline
   suite is responsible for — Dart behavior against the **committed**
   expectations — is green there: `compat_corpus_test.dart` answers `+303` with the
   baseline set. Every other test in `aiset_core` passes with the baseline set, and
-  the whole suite passes with it unset (`+2176 ~1`).
+  the whole suite passes with it unset (`+2260 ~1`).
 * A NEW corpus-file difference outside those 24 paths, or any second failing test with
   the baseline set, is a regression and a finding.
 
@@ -239,6 +240,7 @@ dart test test/functional     # cross-adapter suite; passes with
 | The §12 `const` import gate (finding F-A2-04): a `const`-declared key omitted by a replacement is refused rather than silently deleted, while a replacement that keeps the declared value commits, and a merge is untouched by the gate (amendment 45 retains what is omitted) | `packages/aiset_core/test/functional/import_const_gate_test.dart` |
 | Host pre-commit probe parity for a replacement (finding R-P1-02): `importDocument` in `replaceDocument` mode runs the same `_runProbes` rung as `applyOperations`, and a vetoing probe refuses the write before the commit site | `packages/aiset_core/test/functional/import_probe_parity_test.dart` |
 | The adversarial shapes of the two boundaries above: the `read_only` ARRAY branch (omission as deletion, positional rather than multiset equality, an item-level declaration caught only by index descent), value- versus source-text equality, the `secret`/`read_only` gate precedence, and the CONTENT of the probe parity contract — the exact `changedPaths` a probe sees versus what the commit reports, the immutability of the trees handed to a host callback, and each probe-failure shape | `packages/aiset_core/test/functional/import_read_only_and_probe_adversarial_test.dart` |
+| `proposal_2.md`, the host-parameterized import policies: default-parameter compatibility (a call passing neither policy behaves as before), `unknownNodes: drop` (the CST splice of a replacement, the both-sides filter of a merge, the `read_only`/`secret` guard on a stored-side removal, the changed-paths inclusion) and `unknownNodes: keep`, `fillMissing` from the host map and from the declared `default` (the both-sides scope of a merge) with the creation-only refusal, the boundary refusals (`FORBIDDEN`, `SECRET_ACCESS_DENIED`) and the malformed-pointer and missing-parent refusals, the review binding through `AisetImportReview.policyDigest`, and the pointer-only reporting of the four result lists (SEC-01) | `packages/aiset_core/test/functional/import_policies_test.dart` |
 | Audit-sink isolation (item 3): a host `audit` sink that throws after the CAS has landed still yields `stored: true` with the correct revision and application state, one write and one subscriber notification, and subscription delivery continues; a genuine pre-commit refusal stays a refusal | `packages/aiset_core/test/functional/audit_sink_isolation_test.dart` |
 | The `AuditSinkFailureListener` diagnostic that closes item 3's second half: the host hook receives the event **name** and the exception, never the payload, is not routed back to the failing sink, and a throwing listener itself cannot break the write result | `packages/aiset_core/test/functional/audit_sink_failure_diagnostic_test.dart` |
 
@@ -247,10 +249,10 @@ differ by exactly one case: `corpus_generator_test.dart`'s regeneration
 guard skips with an explicit reason when `AISET_PYTHON_BASELINE` is unset
 (§1, §5) and runs — currently failing on the recorded clone
 re-baseline — when it is set (§2). Expect `aiset_core test/functional` to end
-`+604` and `aiset_functional` to end `+92` with no failures, and the
+`+688` and `aiset_functional` to end `+92` with no failures, and the
 full `cd packages/aiset_core && dart test` to end
-`+2176 ~1` with the baseline unset; with the baseline set it ends
-`+2176 -1` on that one recorded case alone (§2).
+`+2260 ~1` with the baseline unset; with the baseline set it ends
+`+2260 -1` on that one recorded case alone (§2).
 
 The functional directory is described in
 `packages/aiset_core/test/functional/README.md`. The cross-adapter suite

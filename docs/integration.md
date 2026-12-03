@@ -5,7 +5,8 @@ the two examples: [`examples/basic_editor/`](../examples/basic_editor/) is the
 quick start with zero UI code of its own, and
 [`examples/showcase/`](../examples/showcase/) is the full operational surface with
 real host seams. How the system behaves is
-[`overview.md`](overview.md); the normative text is `SPEC.md`.
+[`overview.md`](overview.md); the normative text is `SPEC.md`, together with the approved
+amendments pending consolidation in `SPEC_.md`.
 
 ## Contents
 
@@ -610,8 +611,9 @@ Layer-1 rule for one colliding array inside a merge.
 
 **The review token.** A dry run answers an `AisetImportResult` whose `review` field is an
 `AisetImportReview`: the source/descriptor revision pair the **preview** read, the digest of
-the incoming bytes it parsed, the digest of the candidate bytes it produced, and the option
-set it merged under. Pass that token back on the confirmed call:
+the incoming bytes it parsed, the digest of the candidate bytes it produced, the option
+set it merged under, and (for a policy call) the digest of the policy inputs described
+below. Pass that token back on the confirmed call:
 
 ```dart
 final preview = await service.importDocument(id, incomingText,
@@ -674,6 +676,92 @@ final preview = await controller.service.importDocument(
 // preview.validation.issues, preview.candidateText, preview.review,
 // preview.stored, preview.write, preview.failure
 ```
+
+### Optional import policies
+
+`importDocument` takes two further optional named parameters, for a host that loads a
+configuration file it did not write (`SPEC_.md`, the two "Optional import policy" amendments):
+
+| Policy parameter | Type | Values (default first) |
+|---|---|---|
+| `unknownNodes` | `ImportUnknownNodes` | `reject` (the shipped strict refusal), `drop`, `keep` |
+| `fillMissing` | `Map<String, String>?` | a JSON Pointer → JSON5 value-text map, or `null` (a missing required node is refused, a missing optional node stays absent — the shipped behavior) |
+
+`ImportUnknownNodes` is exported from `package:aiset_core/aiset_core.dart`. Passing neither
+parameter reproduces the previous call exactly: the same refusals, the same stored bytes, the
+same answer. Each policy applies to **both** modes. The shipped Import panel passes neither —
+the interactive path stays strict — so a host using the headless call opts in explicitly.
+
+```dart
+final result = await controller.service.importDocument(
+  controller.documentId,
+  externallyEditedText,
+  principal: controller.principal,
+  mode: ImportMode.replaceDocument,
+  unknownNodes: ImportUnknownNodes.drop,
+  fillMissing: {'/maxRetries': '3'},
+);
+// result.droppedUndeclared / result.keptUndeclared /
+// result.filledFromHost / result.filledFromDefault — pointer lists, empty where the
+// policy did nothing.
+```
+
+**`unknownNodes: drop`** removes each undeclared node before the candidate is built. The
+undeclared members are spliced out of the incoming bytes, so a `replaceDocument` — whose
+candidate is that text — keeps the comments, CRLF and layout of everything that stays. A
+`merge` filters the **merged** tree as well, because that candidate also carries the stored
+side's undeclared keys and cleaning only the incoming side would commit them anyway. A removal
+the policy would make on the **stored** side is refused if the position's governing node is
+`read_only`, or `secret` without `editSecret`: the policy cleans undeclared keys and never
+destroys a protected position. A merged import adds every removed top-level key to its
+changed-paths set, so the application policy weighs the removal exactly as it weighs an
+equivalent batch.
+
+**`unknownNodes: keep`** stores the undeclared nodes as part of the candidate. Only the
+undeclared-key rules leave the refusal set: every other validation rule and every
+`read_only` / `const` / `secret` boundary still applies. The consequence is worth knowing before
+you choose it — a kept undeclared key is the state an externally edited file already
+produces, so a **later** ordinary commit refuses on that key until it is dropped
+(Doctor's `drop_unknown` repair) or declared by the descriptor. The relaxation belongs to
+this reviewed import, not to the document.
+
+**`fillMissing`** **creates** declared nodes the candidate omits — it never overrides:
+
+- The subject is the **candidate**: the (post-drop) incoming document of a
+  `replaceDocument`, the merged tree of a `merge`, once the drop policy has cleaned both sides.
+- Where the map names the pointer, the host's value is used; at any other omitted node that
+  declares a `default`, that default is materialized — in a `merge` only when the node is absent
+  from **both** sides. Supplying the map switches the declared-default pass on together with the
+  host pass.
+- A map entry whose target node the candidate already holds is refused `BAD_REQUEST` and nothing
+  is written — never applied silently, never ignored silently.
+- A target governed as `read_only` or `const` is refused `FORBIDDEN`; a `secret` target needs
+  `editSecret`, exactly as an ordinary secret write does (`SECRET_ACCESS_DENIED` otherwise).
+- The fill does not build a tree, and every map pointer is checked before anything is written:
+  a malformed JSON Pointer, a pointer that addresses no declared node, a pointer whose
+  parent object is not in the candidate, an array-index position (a fill creates object keys), and
+  a value that is not a single JSON5 value are each refused `BAD_REQUEST`. A defaulted node whose
+  parent object is missing is simply left absent and not reported as filled.
+- Every check runs before the first fill is written, so a refused policy stores nothing and
+  leaves the document byte-for-byte as it was.
+
+**Reporting.** `droppedUndeclared`, `keptUndeclared`, `filledFromHost` and `filledFromDefault`
+are `AisetImportResult` fields that default to empty lists and stay out of `toMap()` while
+empty. They carry **pointers only**, and so does every policy refusal: no detail or issue
+echoes a value the host passed, or a secret value the document already held. A merged drop
+refused inside a secret subtree names the **outermost** secret-governed position rather than the
+undeclared key below it. A `dryRun` preview reports what the policy *would* drop, keep or fill,
+which is what a host review has to show before its user confirms.
+
+**The policies are part of the review.** The `AisetImportReview` token carries
+`policyDigest` — the digest of the policy inputs, the `unknownNodes` value and the exact fill map,
+including whether a map was supplied at all (the service computes it with
+`AisetImportPolicyDigest.of`; the host only passes the same parameters on both calls).
+A confirmation under a different policy than the preview ran with — including
+a call that drops a map the preview reviewed, or adds one it did not have — is refused
+`BAD_REQUEST` and writes nothing: the same "commit what you reviewed" contract the merge options
+enforce. A token issued before these parameters existed carries no digest and still confirms a
+default (no-policy) call.
 
 ## 8. Last-known-good and the `load_lkg` capability
 

@@ -1166,6 +1166,78 @@ final class AisetService {
   /// `FORBIDDEN` value (pointer-only, never a secret byte), stored
   /// untouched. Preservation is never silently downgraded to a plain merge.
   ///
+  /// ## The optional import policies ([unknownNodes], [fillMissing])
+  ///
+  /// `SPEC_.md` "Optional import policy: undeclared keys may be dropped or
+  /// kept by host choice" and "… host map fills missing required and defaulted
+  /// nodes" (`proposal_2.md` P1). Both are OPTIONAL and both DEFAULT to the
+  /// shipped behavior: with neither parameter passed this call is
+  /// byte-identical to the call it always was, including the refusal set,
+  /// the stored bytes and the [AisetImportResult] shape (the four new
+  /// pointer lists are simply empty).
+  ///
+  /// [unknownNodes] decides what happens to a node the registered descriptor does
+  /// not declare. [ImportUnknownNodes.reject] (the default) is the shipped
+  /// strict refusal. [ImportUnknownNodes.drop] removes each undeclared subtree
+  /// before the candidate is built: a whole-document replacement splices it
+  /// out of the incoming bytes with `applyRemove`, so the comments and layout of
+  /// every remaining line survive, and a merged import filters the merged
+  /// tree, because only a tree-level filter also reaches the stored side of
+  /// the candidate. [ImportUnknownNodes.keep] stores the undeclared nodes; only the
+  /// `undeclared_field`/`undeclared_path` issues leave the candidate failure
+  /// set, every other rule still refuses. A kept key is the state an
+  /// externally edited file already produces: a LATER ordinary [applyOperations]
+  /// commit refuses on it until it is dropped (Doctor's `drop_unknown`) or
+  /// declared. The relaxation belongs to this reviewed import, not to the
+  /// document.
+  ///
+  /// [fillMissing] is a host map of JSON Pointer (canonical operation-path form)
+  /// to JSON5 value text, and its presence also switches on the declared-default
+  /// pass. A pointer the map names fills a declared node the candidate would
+  /// otherwise omit; the map OVERRIDES the node's declared
+  /// `default` at that pointer. For a pointer the map does not name, the
+  /// declared `default` of the omitted node is materialized. A node with
+  /// neither a host entry nor a declared default stays missing, and a
+  /// required one is then refused by the strict candidate check exactly as
+  /// today. Only a node whose PARENT OBJECT exists in that candidate is
+  /// filled — the fill is not recursive tree-building — and an array INDEX
+  /// is not a fillable node.
+  ///
+  /// "The candidate" is the tree a fill answers "is this node
+  /// missing?" against, and that depends on the mode: a whole-document
+  /// replacement's candidate IS the (post-drop) incoming source, so a
+  /// replacement fills the incoming text directly; a merge's candidate is
+  /// the re-encoded merged tree, so a merged import plans and applies its
+  /// fill against THAT tree, after the drop has cleaned it. This is what
+  /// makes a merged fill honest: the merge, and not the policy, decides
+  /// whether a write survives a collision, so a map entry for a node the
+  /// merged candidate already holds is refused rather than reported as
+  /// filled while the stored value stays untouched, and a node both sides
+  /// hold is never overwritten (F-P2-01).
+  ///
+  /// Both parameters share the rule that a fill never writes
+  /// through a §12 boundary: a target whose declaration says
+  /// `read_only` or `const` is refused `FORBIDDEN` with a pointer-only detail,
+  /// and a `secret` target needs [AisetPermission.editSecret] exactly as an
+  /// ordinary secret write does (`SECRET_ACCESS_DENIED` otherwise). A host
+  /// pointer that is not a valid JSON Pointer, does not address a
+  /// declared node, already has a value in the candidate, or
+  /// has no parent object is a `BAD_REQUEST`. Every one of those checks runs
+  /// BEFORE the first fill is written, so a refused policy
+  /// leaves the incoming text byte-identical and stores nothing, and no check
+  /// echoes a configured value (SEC-01).
+  ///
+  /// The policy participates in the review binding: the token a preview answers
+  /// with carries [AisetImportReview.policyDigest] (see
+  /// [AisetImportPolicyDigest]), which binds the fill map's CONTENT and its
+  /// PRESENCE, so a confirmation under a different policy — including one
+  /// that omits a map the preview reviewed with `{}`, and the reverse — is
+  /// refused `BAD_REQUEST` with nothing written. A `dryRun` preview reports the prospective
+  /// [AisetImportResult.droppedUndeclared]/[AisetImportResult.keptUndeclared]/
+  /// [AisetImportResult.filledFromHost]/[AisetImportResult.filledFromDefault]
+  /// lists so a host UI can show what the policy would do, and still writes
+  /// nothing. All four lists are pointers only, never values.
+  ///
   /// UI obligation (amendment 12 / §49.4 last bullet). The pass
   /// changes WHAT gets stored, so the eventual import UI (slice 4g) MUST
   /// display the active `(arrayMode, preserveLocalSecrets)` combination on the
@@ -1181,9 +1253,13 @@ final class AisetService {
     ArrayMergeMode arrayMode = ArrayMergeMode.replace,
     LoadPreference loadPreference = LoadPreference.loaded,
     bool preserveLocalSecrets = false,
+    ImportUnknownNodes unknownNodes = ImportUnknownNodes.reject,
+    Map<String, String>? fillMissing,
     bool dryRun = false,
     AisetImportReview? review,
   }) async {
+    final policyDigest = AisetImportPolicyDigest.of(
+        unknownNodes: unknownNodes, fillMissing: fillMissing);
     final AisetDocumentRegistration registration;
     try {
       registration = registrationOf(documentId);
@@ -1253,7 +1329,20 @@ final class AisetService {
         ? principal
         : principal.withPermissions({AisetPermission.validate});
     final validation = await validateDocumentSource(documentId, sourceText, principal: validator);
-    if (!validation.valid) {
+    if (!validation.valid &&
+        !_incomingErrorsArePolicyCovered(
+          validation.issues,
+          unknownNodes: unknownNodes,
+          fillMissing: fillMissing,
+        )) {
+      // With neither policy in effect this is the shipped refusal, on the
+      // shipped failure value. A policy call gets here only when
+      // EVERY error issue is one the policy is defined to
+      // act on: an undeclared key for `drop`/`keep`, a missing
+      // `required` node for a fill map. Any other error still
+      // refuses, and the fill/undeclared waiver is not a
+      // blanket pass: the strict candidate check the pipeline runs
+      // after the policy applied is what accepts the result.
       return _importRefused(
         registration,
         AisetFailure(
@@ -1292,6 +1381,16 @@ final class AisetService {
       // rung (the existing `_checkPair` inside the commit below),
       // which is what §12 asks a stale review to produce, not a
       // caller-error code.
+      //
+      // `!dryRun` is deliberate and NOT an oversight to "fix":
+      // a preview ISSUES the review token, so it has no
+      // reviewed policy/input pair to be bound to. The token a
+      // preview answers with carries this call's [policyDigest], so
+      // the binding is enforced where it can bite — at the
+      // confirmation, which is the only call that writes. Running
+      // the mismatch check for a preview would compare a
+      // fresh token against itself, or refuse a legitimate
+      // re-preview that replays an earlier token with `dryRun: true`.
       final mismatch = _importReviewMismatch(
         presented: review,
         mode: mode,
@@ -1300,6 +1399,7 @@ final class AisetService {
         loadPreference: loadPreference,
         preserveLocalSecrets: preserveLocalSecrets,
         incomingRevision: incomingRevision,
+        policyDigest: policyDigest,
       );
       if (mismatch != null) {
         return _importRefused(registration, mismatch,
@@ -1307,7 +1407,7 @@ final class AisetService {
       }
     }
     final Object? storedTree;
-    final Object? incomingTree;
+    Object? incomingTree;
     try {
       storedTree = Json5Document(state.sourceText, origin: documentId).storedValue();
       incomingTree = Json5Document(sourceText, origin: documentId).storedValue();
@@ -1319,8 +1419,57 @@ final class AisetService {
         validation: validation,
       );
     }
-    final Object? candidateTree;
-    final String candidateText;
+    // -- the optional import policies (`SPEC_.md`, `proposal_2.md` P1) -------
+    // The undeclared-node policy and the host fill policy, applied to the
+    // INCOMING text before the candidate is constructed. The whole
+    // section is skipped when the caller passed neither parameter, which
+    // is what makes the default path identical to the shipped pipeline; the
+    // digest above is null for exactly that combination.
+    var policySourceText = sourceText;
+    final _ImportPolicyOutcome policy;
+    if (!_ImportPolicyRun.inactive(unknownNodes, fillMissing)) {
+      final stepped = _ImportPolicyRun(
+        documentId: documentId,
+        descriptor: registration.descriptor,
+        sourceText: sourceText,
+        mode: mode,
+        unknownNodes: unknownNodes,
+        fillMissing: fillMissing,
+        incomingUndeclared: validation.issues,
+        principal: principal,
+      ).run();
+      if (stepped.failure != null) {
+        // Every policy refusal happens BEFORE any candidate is written and
+        // before the gates below: nothing is stored and the audit record is
+        // the standard `_importRefused` one.
+        return _importRefused(registration, stepped.failure!, validation: validation);
+      }
+      policy = stepped.outcome;
+      if (policy.modifiedSourceText != null) {
+        policySourceText = policy.modifiedSourceText!;
+        // The modified text is what the rest of the pipeline
+        // works on: re-parse it so the merge input, the candidate
+        // and the diff all see the post-policy incoming tree. A
+        // source that parsed before and does not parse now is
+        // impossible for a CST splice (the engine returns
+        // text it can re-read), but it is refused rather than
+        // assumed.
+        try {
+          incomingTree = Json5Document(policySourceText, origin: documentId).storedValue();
+        } on Json5SourceException catch (error) {
+          return _importRefused(
+            registration,
+            AisetFailure(AisetErrorCode.parseError, error.message,
+                issues: [AisetIssue(rule: 'parse', path: '', message: error.message)]),
+            validation: validation,
+          );
+        }
+      }
+    } else {
+      policy = const _ImportPolicyOutcome.untouched();
+    }
+    Object? candidateTree;
+    String candidateText;
     if (mode == ImportMode.replaceDocument) {
       // §12 whole-document replacement: the VALIDATED INCOMING
       // SOURCE is the candidate, verbatim. Nothing is merged and
@@ -1333,7 +1482,11 @@ final class AisetService {
       // they are not refused either: the mode says
       // they do not apply.
       candidateTree = incomingTree;
-      candidateText = sourceText;
+      // The policy-modified text when a drop or a fill changed the
+      // incoming bytes, the caller's text otherwise: a
+      // replacement is still stored VERBATIM, and the default
+      // path (no policy) passes `sourceText` exactly as shipped.
+      candidateText = policySourceText;
     } else {
       final Object? base;
       final Object? update;
@@ -1361,6 +1514,55 @@ final class AisetService {
       candidateTree = merged;
       candidateText = _encodeStoredTree(merged);
     }
+    // -- the candidate half of the import policies (decision 4d/4f, F-P2-02) --
+    // A merged candidate is re-encoded from its tree, so the drop policy
+    // cleans the STORED side of the merged candidate here (under its own §12
+    // boundary guard), the keep policy reports the undeclared pointers of
+    // the CANDIDATE — which under a merge includes an undeclared key the
+    // stored document already held — while relaxing only the two
+    // undeclared-key rules of the candidate check, and a merged
+    // import plans and applies its FILL here, against the merged
+    // candidate, because only that tree says what the merge will store.
+    // The step is skipped entirely for the default policy, which is what
+    // leaves the shipped candidate validation and answer untouched.
+    var keptUndeclared = const <String>[];
+    var droppedFromCandidate = const <String>[];
+    var filledFromHost = policy.filledFromHost;
+    var filledFromDefault = policy.filledFromDefault;
+    if (unknownNodes != ImportUnknownNodes.reject ||
+        (mode == ImportMode.merge && fillMissing != null)) {
+      final stepped = _applyCandidateImportPolicy(
+        registration: registration,
+        limits: limits,
+        unknownNodes: unknownNodes,
+        mode: mode,
+        fillMissing: fillMissing,
+        storedTree: storedTree,
+        principal: principal,
+        candidateTree: candidateTree,
+        candidateText: candidateText,
+      );
+      if (stepped.failure != null) {
+        // The refusal is the established family and the
+        // standard pre-commit `_importRefused` shape: nothing is stored.
+        return _importRefused(registration, stepped.failure!, validation: validation);
+      }
+      // The candidate the rest of the pipeline guards, revalidates,
+      // diffs and commits is the policy's candidate.
+      candidateTree = stepped.tree;
+      candidateText = stepped.text;
+      keptUndeclared = stepped.kept;
+      droppedFromCandidate = stepped.dropped;
+      // Exactly one side fills: a replacement's candidate IS the
+      // incoming text the policy stage spliced, a
+      // merge's is the candidate filtered here.
+      filledFromHost = {...filledFromHost, ...stepped.filledFromHost}.toList()..sort();
+      filledFromDefault = {...filledFromDefault, ...stepped.filledFromDefault}.toList()
+        ..sort();
+    }
+    final droppedUndeclared =
+        <String>{...policy.droppedFromIncoming, ...droppedFromCandidate}.toList()
+          ..sort();
     // -- secret-write gate (closing F-4C-01) ---------
     // The candidate WRITES a secret only where it actually
     // differs from the stored one at a secret-governed pointer: an
@@ -1520,7 +1722,8 @@ final class AisetService {
     // tree of a merge, the incoming source of a replacement. This
     // is the same check the commit runs immediately before the conditional
     // write.
-    final mergeFailure = _revalidateText(registration, candidateText, registration.storage);
+    final mergeFailure = _revalidateText(registration, candidateText, registration.storage,
+        relaxUndeclared: unknownNodes == ImportUnknownNodes.keep);
     if (mergeFailure != null) {
       return _importRefused(registration, mergeFailure, validation: validation);
     }
@@ -1534,10 +1737,22 @@ final class AisetService {
     // surviving `live` key's policy into a "no reload needed"
     // answer; naming the removed positions on both sides keeps
     // `_requiredPolicy`'s strictest-of rule honest for them.
-    final changedPaths = mode == ImportMode.merge
+    var changedPaths = mode == ImportMode.merge
         ? _importChangedPaths(candidateTree)
         : _importReplacementChangedPaths(
             stored: storedTree, candidate: candidateTree);
+    if (droppedFromCandidate.isNotEmpty) {
+      // A merged import whose DROP policy removed a stored top-level
+      // key really does delete that position, so the removed key
+      // contributes its apply policy to the strictest-of answer exactly
+      // as a replacement's removed key does (the R2-04 rule, not a new
+      // one). The list stays untouched when the policy removed nothing,
+      // which is every shipped merge.
+      changedPaths =
+          {...changedPaths, for (final pointer in droppedFromCandidate) _topLevelPointerOf(pointer)}
+              .toList()
+            ..sort();
+    }
     final reportedCandidate = _candidateForPrincipal(candidateText, registration, principal);
     if (reportedCandidate == null) {
       // The pipeline cannot report a candidate it has to withhold;
@@ -1571,6 +1786,7 @@ final class AisetService {
       arrayMode: mode == ImportMode.merge ? arrayMode : null,
       loadPreference: mode == ImportMode.merge ? loadPreference : null,
       preserveLocalSecrets: mode == ImportMode.merge ? preserveLocalSecrets : null,
+      policyDigest: policyDigest,
     );
     if (dryRun) {
       // Steps a-d and the diff, and no more: no probe, no recheck, no commit,
@@ -1583,6 +1799,12 @@ final class AisetService {
         diff: diff,
         stored: false,
         review: issuedReview,
+        // A preview reports what the policy WOULD do, so a host UI can show
+        // it; the preview still writes nothing.
+        droppedUndeclared: droppedUndeclared,
+        keptUndeclared: keptUndeclared,
+        filledFromHost: filledFromHost,
+        filledFromDefault: filledFromDefault,
       );
     }
 
@@ -1651,6 +1873,10 @@ final class AisetService {
           issues: validation.issues,
           principal: principal,
           captured: (layers: layers, resolver: resolver, registry: registry),
+          // The keep policy's relaxation is a property of
+          // THIS reviewed import, so the recheck inside the gate has to agree
+          // with the candidate check above. No other caller passes it.
+          relaxUndeclared: unknownNodes == ImportUnknownNodes.keep,
         ));
     final delivery = outcome.delivery;
     if (delivery != null) await _deliver(delivery);
@@ -1665,6 +1891,10 @@ final class AisetService {
       // The token the write actually presented.
       review: issuedReview,
       failure: write.failure,
+      droppedUndeclared: droppedUndeclared,
+      keptUndeclared: keptUndeclared,
+      filledFromHost: filledFromHost,
+      filledFromDefault: filledFromDefault,
     );
   }
 
@@ -1706,7 +1936,12 @@ final class AisetService {
   /// A pre-token review reports no mode/options ([AisetImportReview.mode]
   /// and friends are null), so a confirmation through
   /// the pre-token path has nothing to compare and is
-  /// bound only by its base pair.
+  /// bound only by its base pair. The same holds for the policy digest of a
+  /// review made without the optional import policies: a
+  /// `null` digest is the DEFAULT policy, so a pre-feature token agrees
+  /// with a default-mode confirmation and refuses against a
+  /// confirmation that passed a policy (`SPEC_.md` "the chosen
+  /// policy value participates in the review binding").
   AisetFailure? _importReviewMismatch({
     required AisetImportReview presented,
     required ImportMode mode,
@@ -1715,6 +1950,7 @@ final class AisetService {
     required LoadPreference loadPreference,
     required bool preserveLocalSecrets,
     required String incomingRevision,
+    String? policyDigest,
   }) {
     if (!presented.base.isComplete) {
       return AisetFailure(
@@ -1726,6 +1962,12 @@ final class AisetService {
         AisetErrorCode.badRequest,
         'The reviewed document is not the document presented for commit',
         detail: 'reviewed=${presented.incomingSourceRevision} presented=$incomingRevision',
+      );
+    }
+    if (presented.policyDigest != policyDigest) {
+      return AisetFailure(
+        AisetErrorCode.badRequest,
+        'The review was made under a different import policy than this confirmation',
       );
     }
     if (presented.mode == null) {
@@ -2477,6 +2719,7 @@ final class AisetService {
     required List<AisetIssue> issues,
     required Principal principal,
     required ({String layers, String resolver, String registry}) captured,
+    bool relaxUndeclared = false,
   }) async {
     final documentId = registration.documentId;
     final storage = registration.storage;
@@ -2554,7 +2797,8 @@ final class AisetService {
     // candidate that was prepared before a long probe is
     // checked again against the state that is about to be replaced
     // (`SPEC.md` amendment 8: recheck snapshot, then commit).
-    final revalidated = _revalidateText(registration, candidateText, storage);
+    final revalidated = _revalidateText(registration, candidateText, storage,
+        relaxUndeclared: relaxUndeclared);
     if (revalidated != null) {
       return _refusedCommit(registration, revalidated,
           issues: issues, candidateText: reportedCandidate);
@@ -2739,8 +2983,13 @@ final class AisetService {
   /// changed during a long probe invalidates the prepared candidate
   /// here rather than after the store accepted it. Returns the refusal,
   /// or `null` when the candidate is still valid.
+  /// [relaxUndeclared] is the whole-document Import's
+  /// [ImportUnknownNodes.keep] policy: the two undeclared-key rules leave the
+  /// failure set and nothing else does. Every other caller passes nothing, so
+  /// the shipped strict check is what runs.
   AisetFailure? _revalidateText(
-      AisetDocumentRegistration registration, String candidateText, AisetStorage storage) {
+      AisetDocumentRegistration registration, String candidateText, AisetStorage storage,
+      {bool relaxUndeclared = false}) {
     final Json5Document candidate;
     try {
       candidate = Json5Document(candidateText, origin: registration.documentId);
@@ -2750,6 +2999,13 @@ final class AisetService {
     }
     final issues = AisetIssueList();
     issues.addAll(_resolveAndValidate(candidate.storedValue(), registration, limits));
+    if (relaxUndeclared) {
+      // The same relaxation, applied to the same two rules.
+      final strict = issues.errors.where((issue) => !_isUndeclaredIssue(issue)).toList();
+      if (strict.isEmpty) return null;
+      return AisetFailure(AisetErrorCode.validationError, 'Candidate configuration is invalid',
+          issues: strict);
+    }
     if (issues.hasErrors) {
       return AisetFailure(AisetErrorCode.validationError, 'Candidate configuration is invalid',
           issues: issues.errors);
