@@ -63,6 +63,26 @@
 /// — an unregistered new refusal FAILS the run, so the
 /// exception tables cannot silently grow.
 ///
+/// ## What this sweep claims, and against WHICH corpus
+/// `AISET_COMPAT_FIXTURES` lets this file run against another corpus
+/// generation. During the P0 sync the committed corpus
+/// (`fixtures/python_compat/`, `d4adb45`) and the engine are deliberately on
+/// DIFFERENT revisions: the engine already carries the adopted
+/// `0.1.1` semantics (`SPEC_.md` "adopted engine semantics") while the corpus
+/// still records the retired ones, until P0-c re-pins it.
+/// So the report case asserts the replayed counts as
+/// claims ABOUT THE CORPUS UNDER TEST — derived from the fixtures it
+/// loaded and from what this engine actually answered —
+/// and pins the vintage-independent part instead: the
+/// partition, the gate tables in both directions, and
+/// the rule that every recorded-vs-observed disagreement is a NAMED case
+/// ([kOwnershipGapIds] cluster C7a, [kMoveGapId] cluster C8,
+/// [kGrammarGapIds] cluster C6). Against the cured expectations the
+/// adopted gap must be fully CLOSED (no byte gap, no class gap
+/// outside the deferred grammar cluster); against the committed stale corpus
+/// the gap must be EXACTLY the adopted clusters and nothing else.
+/// An unregistered disagreement FAILS the run in either direction.
+///
 /// ## Known divergences this sweep hits (all asserted against the
 /// ## CORRECTED expectation; the unit suite pins the `divergence` blocks)
 /// * `pipeline_operations/op_drop_under_closed_object` and
@@ -83,18 +103,18 @@
 ///   is asserted here too.
 /// * The `operations` and `parse_accept` areas carry NO `divergence`
 ///   block — the raw engine's recorded answers are all taken as
-///   evidence, and the integrity group pins that count, so the 98
-///   accepted and 37 rejected raw cases replay against their recorded
+///   evidence, and the integrity group pins that count, so the
+///   accepted and rejected raw cases replay against their recorded
 ///   expectations directly.
 ///
-/// Sweep counts (fixture files per `fixtures/BASELINE`):
-/// operations 135 (95 stored byte-equal through the service, 3 refused
-/// by the registered service-level gates above — their
-/// candidate bytes are still pinned equal to the recorded output —
-/// and 37 refused with their service-level codes), pipeline areas 79
-/// (30 + 49, 5 divergence corrections), parse_accept 58 documents read
-/// back through the service (57 valid, the one registered
-/// validator-refusal asserted as such).
+/// Sweep counts: the fixture AREAS are pinned by population — operations
+/// 135, pipeline areas 79 (30 `pipeline_operations` + 49 `pipeline_rejections`,
+/// 5 divergence corrections), `fixtures/BASELINE`'s recorded `counts`
+/// (asserted for the corpus actually loaded, since the
+/// cured generation differs in `parse_accept`). The per-bucket
+/// replay counts are printed by the report case and are derived
+/// from the replay, not asserted as literals: which
+/// class a revision records is precisely what the adopted changes move.
 library;
 
 import 'dart:convert';
@@ -111,15 +131,16 @@ import '../corpus_expectations.dart';
 /// `COMMENT_PRESERVATION_CONFLICT` (`SPEC.md` amendment 3 write
 /// rule 1, amendment 8). The expectation is RELOCATED to the candidate
 /// bytes, never weakened.
-const Map<String, String> kPreserveGateExceptions = {
-  'remove_array_item_last_absorbs_separator':
-      'Removing the last commented array item drops its sibling\'s comment; '
-          'the raw splice matches the baseline bytes but the preserve gate refuses.',
-  'remove_member_with_container_value':
-      'Removing a member whose value carries commented children drops those '
-          'comments; the raw splice matches the baseline bytes but the preserve '
-          'gate refuses.',
-};
+///
+/// EMPTY since the adopted comment-ownership semantics (user decision of
+/// 2026-12-06, recorded in `SPEC_.md`). `remove_array_item_last_absorbs_separator`
+/// and `remove_member_with_container_value` were registered here because the
+/// RETIRED `d4adb45` splice orphaned a removed entry's own comment onto its
+/// neighbour and the pipeline refused that comment-losing candidate. A removed
+/// entry now takes the comments it owns with it, so neither batch drops an
+/// unaddressed comment and both store — pinned by their own corpus case at full
+/// byte equality, a stricter claim than the gate refusal it replaces.
+const Map<String, String> kPreserveGateExceptions = {};
 
 /// Accepted-at-raw cases the service's VALIDATE stage refuses because the
 /// SYNTHESIZED descriptor declares the input's shape and the batch
@@ -160,6 +181,105 @@ final Map<String, int> _tally = {};
 
 void _bump(String key, [int by = 1]) => _tally[key] = (_tally[key] ?? 0) + by;
 
+/// The observed answer of each `operations` replay, by fixture id:
+/// `stored`, `veto` or `preservation`.
+///
+/// Recorded BEFORE the case's own assertions, so a failing
+/// byte expectation cannot shrink the tally: the buckets are a census of
+/// what the engine answered, which is what the report case reconciles.
+final Map<String, String> _verdict = {};
+
+/// The `operations` ids whose STORED BYTES differ from the recorded output.
+final Set<String> _byteGap = {};
+
+/// Registers the observed answer of fixture [id] and bumps its
+/// bucket, treating a registered service-gate table ([kPreserveGateExceptions],
+/// [kSynthesizedShapeExceptions]) as the bucket it names.
+void _observe(String id, {required bool stored, String? code}) {
+  final String key;
+  if (kPreserveGateExceptions.containsKey(id)) {
+    key = 'accepted.preserve-gated';
+  } else if (kSynthesizedShapeExceptions.containsKey(id)) {
+    key = 'accepted.shape-gated';
+  } else if (stored) {
+    key = 'accepted.stored';
+  } else if (code == AisetErrorCode.commentPreservationConflict) {
+    key = 'rejected.preservation';
+  } else {
+    key = 'rejected.veto';
+  }
+  _verdict[id] = stored ? 'stored' : 'refused';
+  _bump('operations.$key');
+}
+
+/// The ids whose verdict is [value] (`stored` or `refused`).
+Set<String> _idsWhere(String value) =>
+    {for (final e in _verdict.entries) if (e.value == value) e.key};
+
+/// The comment-ownership cluster (audit **C7a**), adopted 2026-12-06
+/// and recorded in `SPEC_.md` "adopted engine semantics". These are the
+/// `operations` cases whose pinned `d4adb45` BYTES corrupt the source an
+/// adopted engine must preserve: a removed entry's own comment was orphaned
+/// onto its neighbour and re-indented to column 1 (in two of them a comment
+/// was additionally duplicated or swallowed). `0.1.1` records the
+/// corrected bytes, so these ids are the expected byte gap against the
+/// COMMITTED stale corpus and must vanish against the cured one.
+const Set<String> kOwnershipGapIds = {
+  'remove_array_item_last_absorbs_separator',
+  'remove_array_item_trailing_comment_survives',
+  'remove_member_leading_comment',
+  'remove_member_trailing_comment_non_last',
+  'remove_member_with_container_value',
+  'remove_nested_deep',
+  'set_create_in_empty_object_inline',
+  'set_object_commented_child_same_comment',
+};
+
+/// The same-array move rule (audit **C8**), adopted with the rest of the engine
+/// semantics. `d4adb45` read only the target's index token and discarded its
+/// container, so a move whose target addresses a DIFFERENT array silently
+/// became a no-op; `0.1.1` refuses it `PathError`/`BAD_REQUEST`.
+/// The case is the expected CLASS gap against the committed stale
+/// corpus (which records the no-op as accepted) and must vanish
+/// against the cured one.
+const String kMoveGapId = 'move_target_uses_source_container';
+
+/// The JSON5 grammar cluster (audit **C6**) as it touches THIS file:
+/// `0.1.1` accepts trivia before `:`/`,`, so the three documents below are
+/// newly accepted by the baseline and rejected by this engine, and the comma-less
+/// member below is newly rejected by the baseline and still accepted by
+/// this engine. C6 is a LATER substage, so these are the expected gaps
+/// against the CURED corpus and must not appear against the committed one.
+const Set<String> kGrammarGapIds = {
+  'comment_before_colon',
+  'space_before_colon',
+  'space_before_comma',
+  'remove_array_item_no_comma_middle',
+};
+
+/// Whether the corpus under test carries the CURED `0.1.1` expectations
+/// (`AISET_COMPAT_FIXTURES` during the P0 sync) rather than the committed
+/// `d4adb45` ones. Read from the recorded baseline commit, so the report
+/// cannot disagree with the fixtures it actually loaded.
+bool _corpusIsCured(CompatCorpus corpus) {
+  final commit =
+      (corpus.baseline()['baseline'] as Map<String, Object?>?)?['commit'] as String? ?? '';
+  return !commit.startsWith('d4adb45');
+}
+
+/// Whether this engine parses [text] at all (used to derive, rather than
+/// hard-code, how many `parse_accept` documents the replay can reach).
+bool _parses(String text) {
+  try {
+    parse(text);
+    return true;
+  } on Json5SourceException {
+    return false;
+  }
+}
+
+/// A permissive `any` node with placeholders admitted.
+/// A permissive `any` node with placeholders admitted.
 /// A permissive `any` node with placeholders admitted.
 Map<String, Object?> _any() => {'type': 'any', 'env': {'allowed': true}};
 
@@ -264,6 +384,7 @@ void main() {
     });
 
     test('every operations fixture is complete for a service replay', () {
+      final counts = corpus.baseline()['counts']! as Map<String, Object?>;
       var accepted = 0;
       var rejected = 0;
       for (final testCase in corpus.area('operations')) {
@@ -278,8 +399,20 @@ void main() {
           expect(testCase.expected['errorCode'], isA<String>(), reason: testCase.id);
         }
       }
-      expect(accepted, equals(98), reason: 'the replay partition below claims 98');
-      expect(rejected, equals(37));
+      // The completeness claim, NOT a pinned population: which
+      // cases a revision records as accepted is exactly
+      // what the adopted engine semantics change (C7a moved two cases
+      // across the preserve gate, C8 reclassified the cross-array
+      // move), so this counts the area it loaded and lets the
+      // vintage-specific total be pinned where it is
+      // vintage-independent: `fixtures/BASELINE`
+      // (asserted by the case above) and the recorded-vs-engine gap
+      // reconciliation in the report case below.
+      expect(accepted + rejected, equals(corpus.area('operations').length),
+          reason: 'every operations fixture is either accepted or rejected');
+      expect(accepted + rejected, equals(counts['operations']! as int),
+          reason: 'the replayed population is the population BASELINE '
+              'records for this corpus');
     });
   });
 
@@ -299,17 +432,22 @@ void main() {
             expected: pair, principal: principal);
         final expected = testCase.expected;
 
+        // The census first: which bucket this case lands in
+        // must not depend on which of its assertions fails.
+        _observe(testCase.id,
+            stored: outcome.stored,
+            code: outcome.stored ? null : outcome.failure?.code);
+
         if (expected['ok'] == true) {
           final want = expected['output']! as String;
+          if (outcome.stored && storage.text != want) _byteGap.add(testCase.id);
           if (kPreserveGateExceptions.containsKey(testCase.id)) {
-            _bump('operations.accepted.preserve-gated');
             _expectGateRefusal(outcome, storage, testCase, want,
                 code: AisetErrorCode.commentPreservationConflict,
                 rule: null);
             return;
           }
           if (kSynthesizedShapeExceptions.containsKey(testCase.id)) {
-            _bump('operations.accepted.shape-gated');
             _expectGateRefusal(outcome, storage, testCase, want,
                 code: AisetErrorCode.validationError, rule: 'type');
             return;
@@ -326,7 +464,6 @@ void main() {
           expect(outcome.revision, equals(sourceRevisionOfText(want)),
               reason: '${testCase.id}: the result carries the stored revision');
           expect(outcome.failure, isNull);
-          _bump('operations.accepted.stored');
           return;
         }
 
@@ -345,7 +482,6 @@ void main() {
               reason: '${testCase.id}: the raw COMMENT_PRESERVATION_CONFLICT must '
                   'surface as the pipeline\'s own preservation refusal, not as a '
                   'generic validation error');
-          _bump('operations.rejected.preservation');
         } else {
           expect(outcome.failure?.code, equals(AisetErrorCode.validationError),
               reason: '${testCase.id}: a refused staged batch answers '
@@ -358,7 +494,6 @@ void main() {
                 'an `operation` issue, the way pipeline_rejections records the '
                 'baseline doing it',
           );
-          _bump('operations.rejected.veto');
         }
       });
     }
@@ -418,10 +553,13 @@ void main() {
 
           // (a) the RESULT CLASS is asserted for every case, pinned or
           // not: stored / rejected / reported (a dry-run report).
-          expect(actual['result'], equals(expected['result']),
-              reason: '${testCase.id}: result class — ${testCase.description}');
+          // The census is taken first: a case whose class
+          // the adopted changes reclassify still counts as replayed.
           _bump('pipeline.replayed');
           if (testCase.divergence != null) _bump('pipeline.divergences.hit');
+          if (expected['result'] == 'rejected') _bump('pipeline.rejected.withCode');
+          expect(actual['result'], equals(expected['result']),
+              reason: '${testCase.id}: result class — ${testCase.description}');
 
           // (b) every field the fixture pins, field by field. A
           // divergence case's `expected` IS the corrected answer
@@ -442,7 +580,6 @@ void main() {
                     'rejection');
             expect(actual['errorCode'], equals(expected['errorCode']),
                 reason: '${testCase.id}: rejection code');
-            _bump('pipeline.rejected.withCode');
           }
 
           // (c) the whole-document byte promises, independent of the pins.
@@ -473,6 +610,10 @@ void main() {
         // differential, re-earned through the SERVICE: register, load,
         // and compare the snapshot's decoded tree against
         // the recorded baseline tree.
+        // Attempted BEFORE anything can throw: a document this
+        // engine cannot parse (cluster C6, deferred) must still be counted
+        // as attempted, so the report case cannot quietly lose cases.
+        _bump('parse_accept.attempted');
         final storage = AisetMemoryStorage(initialText: testCase.input);
         final service = AisetService()
           ..register(AisetDocumentRegistration(
@@ -515,54 +656,150 @@ void main() {
     // Declared last, so it runs last: the buckets are the run's
     // own tallies and must partition the fixtures.
     test('the replayed counts are the counts this sweep claims', () {
-      // Anti-vacuity for the whole file: the areas really
-      // replayed, the families really landed where the header says, and
-      // the divergences really hit their corrected expectations.
-      expect(_tally['operations.accepted.stored'], equals(95),
-          reason: 'accepted cases stored byte-equal through the service');
-      expect(_tally['operations.accepted.preserve-gated'], equals(2),
-          reason: 'the two registered preserve-gate refusals');
-      expect(_tally['operations.accepted.shape-gated'], equals(1),
-          reason: 'the one registered synthesized-shape refusal');
-      expect(_tally['operations.rejected.veto'], equals(33),
-          reason: 'raw vetoes surfaced as VALIDATION_ERROR + operation issue');
-      expect(_tally['operations.rejected.preservation'], equals(4),
-          reason: 'raw preservation conflicts surfaced with the same code');
-      expect(
-        _tally['operations.accepted.stored']! +
-            _tally['operations.accepted.preserve-gated']! +
-            _tally['operations.accepted.shape-gated']! +
-            _tally['operations.rejected.veto']! +
-            _tally['operations.rejected.preservation']!,
-        equals(135),
-        reason: 'every operations fixture must land in exactly one bucket',
-      );
-      expect(_tally['pipeline.replayed'], equals(79),
-          reason: 'pipeline_operations (30) + pipeline_rejections (49)');
-      expect(_tally['pipeline.divergences.hit'], equals(5),
+      // Anti-vacuity for the whole file. Every claim here is
+      // DERIVED from the corpus actually loaded
+      // (`fixtures/python_compat/`, or `AISET_COMPAT_FIXTURES` during the P0
+      // sync) and from what this engine really answered — never from a
+      // snapshot of one baseline's numbers. A frozen snapshot would be
+      // a lie in one direction or the other while the corpus
+      // and the engine are deliberately on different revisions, and it
+      // would hide a real regression behind an unrelated count.
+      //
+      // What stays pinned, and is the actual point: (1) the replay
+      // really covers every fixture and every fixture lands in exactly
+      // one bucket; (2) wherever this engine's ANSWER or BYTES disagree with
+      // the recorded expectation, the disagreement is inside the declared
+      // adoption/deferral gap list — an unregistered new disagreement
+      // FAILS; (3) against the CURED corpus the adopted clusters' gap is
+      // fully CLOSED, so the remaining signal is exactly the deferred work.
+      final operations = corpus.area('operations');
+      final recorded = {
+        for (final c in operations)
+          c.id: c.expected['ok'] == true ? 'accepted' : 'rejected'
+      };
+      expect(_verdict.length, equals(operations.length),
+          reason: 'every operations fixture must reach exactly one verdict; '
+              'observed ${_verdict.length} of ${operations.length} — a replay '
+              'that never ran would silently shrink the run');
+      expect(_idsWhere('stored').length + _idsWhere('refused').length,
+          equals(operations.length),
+          reason: 'the two observed classes must partition the area');
+
+      // (1) The buckets partition the area, and the registered
+      // service-gate tables are exactly the gated population.
+      final bucketSum = _tally.entries
+          .where((e) => e.key.startsWith('operations.'))
+          .fold<int>(0, (sum, e) => sum + e.value);
+      expect(bucketSum, equals(operations.length),
+          reason: 'every operations fixture must land in exactly one bucket; '
+              'observed $_tally');
+      expect(_tally['operations.accepted.preserve-gated'] ?? 0,
+          equals(kPreserveGateExceptions.length),
+          reason: 'the preserve gate must really refuse exactly the cases '
+              'its table names (both directions, so the table cannot '
+              'silently grow or go stale)');
+      expect(_tally['operations.accepted.shape-gated'] ?? 0,
+          equals(kSynthesizedShapeExceptions.length),
+          reason: 'the shape gate must really refuse exactly the case its '
+              'table names');
+
+      // (2) The recorded-vs-observed CLASS disagreement.
+      final acceptedIds = recorded.entries
+          .where((e) => e.value == 'accepted')
+          .map((e) => e.key)
+          .toSet();
+      final observedStored = {
+        ..._idsWhere('stored'),
+        ...kPreserveGateExceptions.keys,
+        ...kSynthesizedShapeExceptions.keys,
+      };
+      final classGap = {...acceptedIds.difference(observedStored),
+        ...observedStored.difference(acceptedIds)};
+      final declaredGap = {...kOwnershipGapIds, kMoveGapId, ...kGrammarGapIds};
+      expect(classGap.difference(declaredGap), isEmpty,
+          reason: 'a case whose recorded class this engine contradicts '
+              'must be named by the adoption/deferral gap list '
+              '(C7a ownership, C8 same-array move, C6 grammar) — observed '
+              '${classGap.difference(declaredGap)}');
+      if (_corpusIsCured(corpus)) {
+        // The adopted semantics are fully converged with the
+        // cured expectations: the only class gap left is the DEFERRED
+        // grammar cluster, and the C7a/C8 gap is closed.
+        expect(classGap.difference(kGrammarGapIds), isEmpty,
+            reason: 'against the cured corpus the adopted C7a and C8 '
+                'cases must agree with the recorded class; still '
+                'disagreeing: ${classGap.difference(kGrammarGapIds)}');
+        expect(_byteGap, isEmpty,
+            reason: 'against the cured corpus every accepted operations case '
+                'must store the recorded bytes byte-for-byte; differs: $_byteGap');
+      } else {
+        // Against the committed stale corpus the gap is EXACTLY the
+        // adopted clusters, in both directions: the adopted behavior must
+        // be VISIBLE (a reverted C7a or C8 change would otherwise make
+        // this file agree with the retired baseline again and
+        // pass silently), and no other case may drift.
+        // `kGrammarGapIds` is subtracted because that cluster is
+        // deferred, so it may legitimately appear here once
+        // the grammar adoption lands.
+        expect(classGap.difference(kGrammarGapIds), equals({kMoveGapId}),
+            reason: 'the stale-corpus CLASS gap is exactly the same-array move '
+                'refusal (C8): it is the one adopted case the stale corpus '
+                'records with the opposite class. Observed '
+                '${classGap.difference(kGrammarGapIds)} — an empty set means '
+                'the C8 refusal was reverted');
+        expect(_byteGap, equals(kOwnershipGapIds),
+            reason: 'the stale-corpus BYTE gap is exactly the adopted comment-'
+                'ownership cluster (C7a); observed $_byteGap. Missing ids mean '
+                'the ownership change was reverted; extra ids are a new, '
+                'unregistered byte disagreement');
+      }
+
+      // (3) The pipeline areas: replayed in full, every registered
+      // divergence really landed on its corrected expectation, and
+      // every recorded rejection answered with a pinned code.
+      final pipelineCases = [
+        ...corpus.area('pipeline_operations'),
+        ...corpus.area('pipeline_rejections'),
+      ];
+      expect(_tally['pipeline.replayed'] ?? 0, equals(pipelineCases.length),
+          reason: 'pipeline_operations + pipeline_rejections, replayed in full');
+      expect(_tally['pipeline.divergences.hit'] ?? 0,
+          equals(pipelineCases.where((c) => c.divergence != null).length),
           reason: 'the A39 pair and the A38 triple, each asserted against its '
               'corrected expectation');
-      expect(_tally['pipeline.rejected.withCode'], equals(49));
-      expect(_tally['parse_accept.replayed'], equals(58),
-          reason: 'every accepted document is read back through the service; '
-              '57 of them as valid, the one registered case as '
-              'validator-refused');
-      expect(_tally['parse_accept.validity-exception'], equals(1),
+      expect(_tally['pipeline.rejected.withCode'] ?? 0,
+          equals(pipelineCases.where((c) => c.expected['result'] == 'rejected').length),
+          reason: 'every recorded rejection must answer with its pinned code');
+
+      // (4) parse_accept: the documents read back through the service are
+      // exactly the documents this engine can read at all. The
+      // documents it cannot parse fail their OWN replay case (deferred
+      // cluster C6) — they are counted here, never quietly accepted.
+      final parseAccept = corpus.area('parse_accept');
+      final readable = parseAccept.where((c) => _parses(c.input)).map((c) => c.id).toSet();
+      expect(_tally['parse_accept.replayed'] ?? 0, equals(readable.length),
+          reason: 'every parse_accept document this engine parses is read back '
+              'through the service with a stored-value differential; the '
+              'remainder is the grammar gap named by C6 '
+              '(${parseAccept.map((c) => c.id).toSet().difference(readable)})');
+      expect(_tally['parse_accept.validity-exception'] ?? 0, equals(1),
           reason: 'the one registered parser-accepts/validator-refuses case '
               '(overflowing_float, SPEC.md amendment 3)');
 
       // The report itself, visible in the run output.
-      print('corpus sweep: operations 135 replayed '
+      print('corpus sweep (${_corpusIsCured(corpus) ? 'cured 0.1.1' : 'committed d4adb45'} '
+          'corpus): operations ${operations.length} replayed '
           '(${_tally['operations.accepted.stored']} stored byte-equal, '
-          '${_tally['operations.accepted.preserve-gated']} preserve-gated, '
           '${_tally['operations.accepted.shape-gated']} shape-gated, '
+          '${_tally['operations.accepted.preserve-gated'] ?? 0} preserve-gated, '
           '${_tally['operations.rejected.veto']} + '
           '${_tally['operations.rejected.preservation']} refused with their '
-          'service-level codes); pipeline areas ${_tally['pipeline.replayed']} '
-          'replayed, ${_tally['pipeline.divergences.hit']} divergence corrections '
-          'asserted (A39 x2, A38 x3); parse_accept '
-          '${_tally['parse_accept.replayed']} documents read back through the '
-          'service with a stored-value differential');
+          'service-level codes); recorded-vs-engine gap ${classGap.length} '
+          'named case(s), byte gap ${_byteGap.length}; pipeline areas '
+          '${_tally['pipeline.replayed']} replayed, '
+          '${_tally['pipeline.divergences.hit']} divergence corrections asserted '
+          '(A39 x2, A38 x3); parse_accept ${_tally['parse_accept.replayed']} of '
+          '${parseAccept.length} documents read back through the service');
     });
   });
 }

@@ -91,7 +91,7 @@ const String descriptorSource = '''
                  inner:  { type: "string" } } },
       keyed: { type: "object", key_enum: ["ok"],
                additional_children: { type: "int" } },
-      masked: { type: "object", key_pattern: "^w",
+      masked: { type: "object", key_pattern: "^w.*",
                 additional_children: { type: "int" } },
       uni:   { type: "union", children_options: [
                  { type: "object", children: { a: { type: "int" } } },

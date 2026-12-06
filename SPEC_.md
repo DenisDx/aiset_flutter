@@ -110,3 +110,94 @@ document. The import applies the following fill rules:
 The host map's exact content participates in the review binding: the preview's `AisetImportReview`
 token binds the map (or its absence), and a confirmation presenting
 a different map is refused with no write.
+
+## Import/compatibility update: Python-specific host capabilities are out of scope for aiset-flutter
+
+Affected: the compatibility handoff `proposal_aiset_flutter_update1.md` (and the
+original `spec_aiset_extensions.md` it digests) — specifically its "Tenant-aware remote
+documents" and "Layered composition and editing" requirements, which correspond to the
+Python A-P2 (per-principal document resolution), A-P3 (user/published/private layered
+documents with per-layer revisions, snapshot re-validation and mixed-layer rejection) and
+A-P4 (principal-specific descriptor views).
+
+Approval: user instruction 2026-12-05 — "нужно будет реализовать всё, но несколькими
+стадиями … нет, не нужен [tenant/layered core]. снимаем эти пункты, но в SPEC_.md
+пропишите что эти пункты были проигнорированы и мы их не повторяем потому что они python
+специфичные и не нужны в нашей версии".
+
+State: confirmed requirement (a deliberate, permanent scope exclusion — not
+yet-implemented work and not a defect).
+
+Change: aiset-flutter does NOT reproduce the Python host-integration capabilities
+A-P2/A-P3/A-P4 (per-principal/tenant document resolution, the user/published/private
+layered-document composition model with independent per-layer revisions and
+mixed-layer batch rejection, and principal-specific descriptor views that flip a subtree
+between `read_only` and writable). In the Python implementation these live in the host
+integration layer (`hosted.py`), not in the core `aiset` engine; they are therefore
+Python/host-specific and are not promoted into the `aiset_core` public contract. A Dart host
+that needs multi-tenant routing, layered composition or per-principal descriptor
+views composes them from existing primitives (register a distinct `AisetStorage` per
+tenant/principal; use the existing `SPEC.md` §7 mounted-layers model with its
+base-preferred merge and per-layer documents; model read-only-ness in the descriptor).
+This exclusion is limited to those host-integration capabilities; every
+other item of the compatibility handoff (the source-only JSON5 seam, opaque/byte storage with
+`validation authority = none`, and the sensitive-source policy) remains in scope and is
+scheduled in the coordinator's staged plan.
+
+Reference: `proposal_aiset_flutter_update1.md` "Coordinator sync plan" (P4 and P5 removed);
+`spec_aiset_extensions.md` §§ A-P2, A-P3, A-P4, D1.
+
+## Compatibility sync with aiset 0.1.1: adopted engine semantics
+
+Affected: SPEC.md §5 (key governance and numeric range), §7 (merge conflicts and
+application policy), §12 (write-path diagnostics), the `key_pattern`
+and `exact_range` provisions, and the capability projection in §12/§49.
+
+Approval: user decisions 2026-12-06 on the five questions raised by the
+`proposal_aiset_flutter_update1.md` P0 analysis ("по D-1–D-4 следуем вашим рекомендациям.
+По D-5: нужно убрать несогласованность, внедряем edit:true"), on the coordinator's
+recommendations.
+
+State: confirmed requirements (not yet implemented) — the implementation lands in
+the `proposal_aiset_flutter_update1.md` P0 stage together with the compatibility-corpus
+re-baseline; until then the engine keeps the previous behavior.
+
+Change:
+- `key_pattern` governance uses **fullmatch**, uniformly at every site that asks
+  "which keys does this object govern" (validation, node lookup, resolver, write gate). The
+  previous Dart prefix predicate (`matchAsPrefix`) is retired, together with
+  the registered corpus divergence A25 that recorded it.
+- The exact-representability range check applies to **integer-valued `number`** nodes as
+  well as `int`: a whole number outside the exactly-representable range is refused. This narrows
+  acceptance and aligns the two engines on which documents load.
+- Exceeding the structural depth limit on a write is reported as a **pre-write operation veto** at the
+  governed container (rule `operation`, path = the operation's container), not as a post-splice
+  `max_depth` issue at the deep path.
+- A `read_only` node that is **absent** from the document is creatable (the
+  established permissive reading: immutable once present), and the tree
+  capability map now reports `edit: true` for it, so the capability hint agrees
+  with the write gate. The previous split (gate allows creation, tree says `edit: false`)
+  is removed.
+
+Reference: `proposal_aiset_flutter_update1.md` (P0 decision set D-1, D-2, D-3, D-5); Python
+`src/aiset/validator.py`, `descriptor.py`, `service.py` at `294f3db`.
+
+## Compatibility sync with aiset 0.1.1: deliberate divergence on union drift-drop
+
+Affected: SPEC.md §12 (the `read_only` boundary on writes); the
+divergence mechanism of `SPEC_.md` amendment 38.
+
+Approval: user decision 2026-12-06 ("по D-4 следуем вашей рекомендации") — keep the strict
+Dart behavior and register the divergence rather than adopt the relaxation.
+
+State: confirmed requirement (not yet implemented as a registered divergence).
+
+Change: dropping an undeclared (drift) key inside a **union** whose non-active alternative is
+governed `read_only` or `const` stays **refused** (`FORBIDDEN`) in aiset-flutter. Aiset 0.1.1
+permits this write; the divergence is registered in the compatibility corpus
+catalog with the baseline evidence preserved, on the ground that a `read_only`/`const`
+fence of any alternative of the governed node protects that subtree, consistent with the
+ratified both-sides boundary rule for imports.
+
+Reference: `proposal_aiset_flutter_update1.md` (decision D-4); corpus case
+`op_drop_union_drifted_key`; Python `src/aiset/service.py` drop path at `294f3db`.

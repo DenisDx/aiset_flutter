@@ -27,7 +27,9 @@
 /// ## Provenance of the encoded baseline facts
 ///
 /// The pinned numbers were read out of the running pipeline by
-/// `/tmp/dev-probe/gen_pins_file.dart`. Where a fact is a *baseline* fact it was
+/// `/tmp/dev-probe/gen_pins_file.dart`, and re-derived for the F6 row by
+/// `/tmp/dev-probe/p0-1b2/gen_f6_pins.dart` after the adopted comment-ownership
+/// change (see the bullet below). Where a fact is a *baseline* fact it was
 /// established by **executing** the Python oracle (read-only, with
 /// `PYTHONDONTWRITEBYTECODE=1`; the clone was left pristine), from scenario
 /// sources dumped out of `preservation_scenarios.dart` so that both engines provably
@@ -43,15 +45,24 @@
 ///   cross-checked by `/tmp/dev-probe/probe_parity_check.dart`): **F1, F2, F3,
 ///   F5, F6, F7 and F8 are byte-identical to the Dart result**
 ///   (`dart==python -> true` for all seven); **F4 ends in
-///   `ParseError: Expected a value (line 8, column 15)`**.
+///   `ParseError: Expected a value (line 8, column 15)`**. That cross-check was
+///   made against `d4adb45` and **predates the adopted `0.1.1` engine semantics**:
+///   it no longer holds for F6 (and for any case whose stored bytes comment
+///   ownership changed).
 /// * **Comment ownership when an edited node is removed** —
 ///   `/tmp/dev-probe/probe_preservation_ownership.py` (Python) against
-///   `/tmp/dev-probe/probe_remove_mid.py` (Dart). The baseline takes a removed
-///   array item's **leading** comment away and **leaves its same-line
-///   trailing comment behind** on the next item's line, and a container's
-///   **block-end** comment stays when the container's own value is removed. Both
-///   engines agree byte for byte, so F6's surviving/moved/removed comment table is
-///   a baseline fact and not our invention.
+///   `/tmp/dev-probe/probe_remove_mid.py` (Dart). F6's
+///   surviving/moved/removed comment table follows the executed Python
+///   `0.1.1` (`294f3db`) reading of `SPEC.md` §3 rule 2: a comment is owned by
+///   the entry it belongs to, so a removed entry's **leading** *and* its
+///   **same-line trailing** comment both leave with it, and a container's
+///   **block-end** comment stays when the container's own value is removed.
+///   `d4adb45` left the same-line trailing comment behind, re-owned to the
+///   next item; that behavior was retired by the user decision of
+///   2026-12-06, so the earlier byte-identity cross-check against `d4adb45` is
+///   kept only as a record of how the table was first produced. The
+///   F6 row itself was regenerated from the running Dart pipeline
+///   (`/tmp/dev-probe/p0-1b2/gen_f6_pins.dart`), not hand-written.
 /// * **CRLF and inserted lines** — `/tmp/dev-probe/probe_python_crlf_insert.py`:
 ///   the baseline splices an appended entry with a bare `\n` even inside a
 ///   CRLF document (`bare LF in out: 1`), which is what our engine does too, so

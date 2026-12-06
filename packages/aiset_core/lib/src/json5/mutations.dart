@@ -87,73 +87,90 @@ final class _Editor {
 
   /// Removes one array item or object member together with the comments it
   /// owns, keeping the comments of its container and neighbours.
+  ///
+  /// The removed region ends after the entry's own trailing trivia *and* after
+  /// its separator, whichever is later: a same-line comment belongs to the
+  /// removed entry, so it leaves with the entry instead of surviving as an
+  /// orphan re-indented to the wrong column. A last entry that carries no
+  /// separator of its own borrows the previous entry's, but only when nothing
+  /// but whitespace sits between that separator and the removed line -
+  /// otherwise the previous entry's own trailing comment is swallowed with it.
   String applyRemove(String pointer) {
     final (:parent, :token) = document.findParent(pointer);
-    if (parent is ArrayNode) {
-      final index = _arrayIndex(parent, token, pointer);
-      final item = parent.items[index];
-      final leading = _leadingOf(item);
-      var start = _lineStartFor(_text, leading.isNotEmpty ? leading.first.span.startUnit : item.value.span.startUnit);
-      var end = _itemEnd(item);
-      final last = index == parent.items.length - 1;
-      if (last && parent.items.length > 1) {
-        start = _absorbPreviousSeparator(_text, start, parent.span.startUnit);
-        return _splice(start, end, '');
+    final entries = switch (parent) {
+      ArrayNode() => [for (final item in parent.items) _spansOfItem(item)],
+      ObjectNode() => [for (final member in parent.members) _spansOfMember(member)],
+      _ => throw Json5PathException("Path '$pointer' does not address a container"),
+    };
+    final index = switch (parent) {
+      ArrayNode() => _arrayIndex(parent, token, pointer),
+      ObjectNode() => _memberIndex(parent, token),
+      _ => throw Json5PathException("Path '$pointer' does not address a container"),
+    };
+    final (start: ownedFrom, end: valueEnd, comma: commaStart) = entries[index];
+    final start = _lineStartFor(_text, ownedFrom);
+    var end = valueEnd;
+    if (commaStart != null) {
+      end = _max(end, commaStart + 1);
+    } else if (index == entries.length - 1 && index > 0) {
+      final previous = entries[index - 1].comma;
+      if (previous != null && _pyStrip(_text.substring(previous + 1, start)).isEmpty) {
+        return _splice(previous, end, '');
       }
-      if (item.comma != null) {
-        end = item.comma!.span.startUnit + 1;
-      } else if (!last) {
-        end = _afterComma(_text, end);
-      }
-      final (from, to) = _tidyInline(_text, start, end);
-      return _splice(from, _extendLine(_text, to), '');
     }
-    if (parent is ObjectNode) {
-      final member = parent.member(token);
-      if (member == null) {
-        throw Json5PathException("Missing object key '$token'");
-      }
-      final leading = _leadingOf(member);
-      var start = _lineStartFor(_text, leading.isNotEmpty ? leading.first.span.startUnit : member.key.span.startUnit);
-      var end = _memberEnd(member);
-      var position = -1;
-      for (var i = 0; i < parent.members.length; i++) {
-        if (parent.members[i].label == token) {
-          position = i;
-          break;
-        }
-      }
-      final last = position == parent.members.length - 1;
-      if (last && parent.members.length > 1) {
-        start = _absorbPreviousSeparator(_text, start, parent.span.startUnit);
-        return _splice(start, end, '');
-      }
-      if (member.comma != null) {
-        end = member.comma!.span.startUnit + 1;
-      } else if (!last) {
-        end = _afterComma(_text, end);
-      }
-      final (from, to) = _tidyInline(_text, start, end);
-      return _splice(from, _extendLine(_text, to), '');
+    final (from, to) = _tidyInline(_text, start, end);
+    return _splice(from, _extendLine(_text, to), '');
+  }
+
+  int _memberIndex(ObjectNode parent, String token) {
+    for (var i = 0; i < parent.members.length; i++) {
+      if (parent.members[i].label == token) return i;
     }
-    throw Json5PathException("Path '$pointer' does not address a container");
+    throw Json5PathException("Missing object key '$token'");
+  }
+
+  /// The removal geometry of one array item: where the trivia it owns begins,
+  /// where its own text ends (after any trailing comment), and the
+  /// offset of its separator comma.
+  ({int start, int end, int? comma}) _spansOfItem(ItemNode item) {
+    final leading = _leadingOf(item);
+    return (
+      start: leading.isNotEmpty ? leading.first.span.startUnit : item.value.span.startUnit,
+      end: _itemEnd(item),
+      comma: item.comma?.span.startUnit,
+    );
+  }
+
+  /// The removal geometry of one object member; see [_spansOfItem].
+  ({int start, int end, int? comma}) _spansOfMember(MemberNode member) {
+    final leading = _leadingOf(member);
+    return (
+      start: leading.isNotEmpty ? leading.first.span.startUnit : member.key.span.startUnit,
+      end: _memberEnd(member),
+      comma: member.comma?.span.startUnit,
+    );
   }
 
   // -- applyMove ----------------------------------------------------------
 
-  /// Reorders one array item to [target], taking its comments with it and
-  /// rebuilding the array in its own layout.
+  /// Reorders one array item to [target], taking its comments with it
+  /// and rebuilding the array in its own layout.
   ///
-  /// As in the baseline, only the index token of [target] is used: the
-  /// position is applied to the array that holds [source].
+  /// [target] must address the same array [source] does: only its
+  /// index token is used as a position, so a target in another array would
+  /// be silently applied to the source array. Such a move is refused
+  /// `BAD_REQUEST`, matching the adopted engine semantics (`SPEC_.md`).
   String applyMove(String source, String target) {
     final (:parent, :token) = document.findParent(source);
     if (parent is! ArrayNode) {
       throw Json5PathException('Only array items can be moved');
     }
     final index = _arrayIndex(parent, token, source);
-    final targetToken = document.findParent(target).token;
-    final position = _arrayIndex(parent, targetToken, target, allowEnd: true);
+    final targetContainer = document.findParent(target);
+    if (targetContainer.parent != parent) {
+      throw Json5PathException('A move must reorder items within the same array');
+    }
+    final position = _arrayIndex(parent, targetContainer.token, target, allowEnd: true);
     final blocks = [for (final item in parent.items) _blockOf(item)];
     final moved = blocks.removeAt(index);
     // A position past the end means "last", as a Python insert does.
@@ -336,7 +353,7 @@ final class _Editor {
     }
     final entry = '$keyText: $valueText';
     if (parent.members.isEmpty) {
-      return _splice(parent.span.startUnit + 1, parent.span.endUnit - 1, entry);
+      return _insertIntoEmptyInline(parent, entry);
     }
     final last = parent.members.last;
     if (last.comma != null) {
@@ -351,6 +368,19 @@ final class _Editor {
       gap: ' ',
       entry: entry,
     );
+  }
+
+  /// Creates the first member of an inline empty object.
+  ///
+  /// The entry is inserted directly before the closing brace instead of
+  /// replacing everything between the braces, so whitespace the author put
+  /// inside the container survives the edit: `{ }` grows to `{ x: 1}` and
+  /// `{}` to `{x: 1}`. A space is kept only when the inner text ends
+  /// in a block comment, so the new key is not glued to `*/`.
+  String _insertIntoEmptyInline(ObjectNode parent, String entry) {
+    final at = parent.span.endUnit - 1;
+    final prefix = at > 0 && _text[at - 1] == '/' ? ' ' : '';
+    return _splice(at, at, '$prefix$entry');
   }
 
   /// Appends one entry after a last entry that carries no separator comma.
@@ -530,29 +560,45 @@ final class _Editor {
       _baseIndentAt(fragment.text, newMember.value.span.startUnit).length,
     ).split('\n');
     final mid = [
-      for (final c in _keepOnlyAbsent(_midOf(oldMember), submitted)) '${c.text} '
+      for (final c in _keepOnlyAbsent(_midOf(oldMember), _midOf(newMember))) '${c.text} '
     ].join();
     final trailing = [
-      for (final c in _keepOnlyAbsent(_trailingOf(oldMember), submitted)) ' ${c.text}'
+      for (final c in _keepOnlyAbsent(_trailingOf(oldMember), _trailingOf(newMember))) ' ${c.text}'
     ].join();
     value[0] = '${newMember.key.raw}: $mid${value[0]}';
     value[value.length - 1] = '${value[value.length - 1]}$comma$trailing';
     final lines = <String>[
+      ...[for (final c in _keepOnlyAbsent(_leadingOf(oldMember), _leadingOf(newMember))) c.text],
       ...[for (final c in _leadingOf(newMember)) c.text],
-      ...[
-        for (final c in _keepOnlyAbsent(_leadingOf(oldMember), submitted)) c.text
-      ],
       ...value,
     ];
     return lines.join('\n');
   }
 
-  /// Re-attaches an original comment unless the submitted text
-  /// already carries it, so a comment the client sent back is not duplicated.
-  static List<CommentNode> _keepOnlyAbsent(List<CommentNode> comments, String submitted) => [
-        for (final comment in comments)
-          if (!submitted.contains(comment.text)) comment,
-      ];
+  /// Re-attaches an original comment unless the submitted source already
+  /// carries it, so a comment the client sent back is not
+  /// duplicated.
+  ///
+  /// The identity is the pair (kind, verbatim text) of the baseline's own
+  /// comment, and it is consumed once per occurrence: sending the
+  /// comment text back inside the value claims one copy, so a
+  /// second copy is not re-attached. Substring containment is not
+  /// enough here - a submitted `// lead` and an old `// lead` are the
+  /// same comment whether or not the surrounding text mentions it.
+  static List<CommentNode> _keepOnlyAbsent(List<CommentNode> comments, List<CommentNode> sent) {
+    final available = <(CommentKind, String)>[for (final c in sent) (c.kind, c.text)];
+    final missing = <CommentNode>[];
+    for (final comment in comments) {
+      final identity = (comment.kind, comment.text);
+      final held = available.indexOf(identity);
+      if (held >= 0) {
+        available.removeAt(held);
+      } else {
+        missing.add(comment);
+      }
+    }
+    return missing;
+  }
 
   String _buildObjectBody(ObjectNode old, List<String> chunks, bool multiline,
       String baseIndent, String unit) {
@@ -738,14 +784,6 @@ int _absorbPreviousSpace(String text, int start) {
   if (start <= 0 || text[start - 1] != ' ') return start;
   final previous = start >= 2 ? text[start - 2] : '';
   return previous == '[' || previous == ',' ? start - 1 : start;
-}
-
-/// Uses the comma before a removed last entry instead of leaving a gap.
-int _absorbPreviousSeparator(String text, int start, int containerStart) {
-  final region = text.substring(containerStart, start);
-  final position = region.lastIndexOf(',');
-  if (position < 0) return start;
-  return _absorbPreviousSpace(text, containerStart + position);
 }
 
 /// Drops the separator space an inline removal leaves behind.

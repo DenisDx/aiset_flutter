@@ -251,15 +251,14 @@ void main() {
       expect(r.keptUndeclared, isEmpty);
       // The full stored text, pinned. The CRLF endings survive
       // (a splice never re-renders the file), the document header
-      // comment survives, every remaining MEMBER keeps its own bytes, and
-      // the comment that trailed the REMOVED member is re-owned to the
-      // next member instead of being deleted with it — the
-      // comment-ownership rule the CST engine already ships and
-      // the corpus pins, applied to a policy splice for free.
+      // comment survives, and every remaining member keeps its own bytes.
+      // The comment that trailed the REMOVED member leaves WITH that
+      // member: a same-line comment is owned by the entry it follows, so
+      // the policy splice removes the whole entry, exactly as
+      // `applyRemove` does (`SPEC.md` §3 rule 2, Python `0.1.1`).
       expect(a.storage.text, equals('{\r\n'
           '  // header note\r\n'
           '  a: 1,\r\n'
-          ' // trailing note\r\n'
           '  req: 7,\r\n'
           '  ro: "RO-TOPSECRET",\r\n'
           '  kon: "fixed"\r\n'

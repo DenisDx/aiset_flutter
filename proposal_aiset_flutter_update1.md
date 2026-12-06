@@ -1,0 +1,367 @@
+# aiset-flutter compatibility update
+
+Status: draft
+
+## Scope and requirements
+
+This handoff describes the semantic changes implemented in Python aiset 0.1.1
+for [spec_aiset_extensions.md](spec_aiset_extensions.md). Dart names and existing
+APIs may differ; preserve their compatibility. Apply a capability only where it
+is relevant to aiset-flutter. This document does not claim that Dart changes
+have already been implemented or that the Dart-specific work is approved.
+The host remains responsible for authentication, storage and deployment.
+
+### Source-only JSON5 operations
+
+Provide a storage-independent way to validate and edit a JSON5 source string
+against a descriptor, returning a source-preserving candidate. Preserve
+comments and unaffected source, descriptor restrictions and secret
+permissions; invalid edits must fail without modifying storage. Keep existing
+file and remote APIs working. A trusted composition primitive merges ordered
+sources with later layers preferred, resolves substitutions and validates the
+combined result. Its result may contain secrets and is not a client projection.
+
+### Tenant-aware remote documents
+
+Where a Dart service or adapter supports the corresponding host APIs, use the
+authenticated principal's tenant by default. An administrator may explicitly
+select a tenant when authorized by the host. A client-supplied tenant is not
+proof of authorization. Never expose another tenant's source or values.
+
+### Layered composition and editing
+
+Support a single composed view of user, published and private layers when the
+host exposes them. Merge in that order. Ordinary users may edit the user layer;
+published values are read-only to them, while authorized administrators may edit
+them without bypassing independently read-only descendants. Private data is
+server-side and absent from ordinary client descriptors, trees, values,
+errors and events. Server keys are absent from ordinary responses even for an
+administrator.
+
+Keep separate user, published and private revisions. A published update alone
+must not invalidate a user revision. The host validates a write against a
+consistent current snapshot and atomically checks all captured layer revisions
+when persisting exactly one layer; otherwise reject with a revision conflict or
+re-read and revalidate. Reject mixed-layer batches without writing any layer.
+Report a composed tree as such, never as an exact source file. Provide separate
+authorized original sources and source-preserving edits. Avoid silently
+replacing a stored substitution with a synthetic resolved tree value.
+
+Python's host integration uses explicit published, private and key JSON Pointer
+boundaries; it conservatively hides a dynamic container containing protected
+descendants and only accepts fixed object-child published boundaries. The host
+must classify all private nodes and server-generated keys, own quotas and
+backups, and filter its own notifications. A Dart client must respect the
+capabilities and projections it receives rather than infer privacy from values.
+
+### Sensitive source policy
+
+Show server-generated keys only to an authorized administrator after a clear
+warning and explicit confirmation. Cancellation makes no disclosure request.
+The default redacted source is explicitly read-only and must never be saved as
+an original. Reject the redaction marker in key fields, including template
+fallbacks and resolved values. Do not prohibit unrelated authorized edits solely
+because another layer contains a key. Where decryption is unavailable, an
+authorized view may display encrypted values without decrypting them.
+
+### Opaque storage
+
+Represent opaque source as arbitrary bytes, with byte-exact create, read and
+revision-checked replacement. Do not parse or partially validate the encrypted
+content; report server validation authority as `none`. The Python HTTP API
+transports bytes in a base64 `source` field, requires authentication and uses
+non-cacheable responses. The host owns atomic CAS, exclusive creation,
+aggregate quota including backups, and envelope validation.
+
+### Dart-specific additions from the original specification
+
+These are requested in Part B of the original specification, not implemented
+by the Python changes and not evidence of existing Flutter functionality:
+
+- Compose an `AppConfig` with `aiui_services` mounted from the remote service
+  document and the rest stored in the encrypted vault. Route edits by path.
+  A branch-first, vault-second save reports partial success if the second write
+  fails and supports idempotent retry. Export/import operates on the composed
+  whole; export excludes secrets by default.
+- Provide an encrypting storage decorator that round-trips the exact JSON5
+  source, obtains the key from the host, and sends only the encrypted envelope
+  to the server. Follow the envelope and cryptographic parameters in Part B;
+  never send the key or plaintext to the server.
+- Provide a token-supplying remote adapter with refresh/re-login hooks. Omit
+  `Authorization` when no token exists; invoke the configured 401 flow once
+  per session as specified.
+- Use the stable top-level `aiui_services` path in `AppConfig`; its cross-project
+  convention must also be documented in the aiui specification by its owner.
+
+The original specification's Python-first rule still applies: do not infer
+approval for a Dart-only core capability absent from Python from this handoff.
+Resolve that scope with the product owner before implementing such a capability.
+Do not treat the optional async-native Python store path as implemented: the
+existing ASGI adapter uses the shared synchronous dispatcher.
+
+## Implementation plan
+
+- [ ] Compare these contracts with existing Dart capabilities and agree the
+  applicable scope before changing public APIs.
+- [ ] Implement applicable source, storage, projection and editor changes while
+  preserving existing behavior.
+- [ ] Coordinate host integration and the `aiui_services` convention with their
+  respective owners.
+
+## Coordinator sync plan (draft; phases are NOT approved work — approve per phase)
+
+Preconditions. `aiset-flutter` is at `6955131` ("proposal_2"), clean except this
+untracked handoff. The Python reference clone is pulled to `294f3db` (aiset `0.1.1`),
+pristine. Agents never run git write operations: every checkpoint below is a
+commit/tag the user makes.
+
+Checkpoint discipline. Each phase ends with the tree green and is a separate commit, so
+any phase can be abandoned without poisoning the rest. Before each long or risky
+operation the coordinator appends a resume anchor to `memory/history.md` (tree md5s, suite
+state, in-flight sessions), because windows have died mid-cycle twice. Invariants re-checked at
+every checkpoint: `dart analyze` clean in all packages; `_commit(` in
+`service.dart` == 3; chrome-resource parity ARB == getters == 239; the Python clone stays
+pristine; `AGENTS.md`/`SPEC.md` untouched.
+
+| Phase | Capability (spec §) | Dart state today | Risk | Checkpoint |
+|---|---|---|---|---|
+| P0 | Compatibility re-anchor: regenerate `fixtures/BASELINE` + `fixtures/python_compat` from `0.1.1` (today `BASELINE` pins `d4adb45`, which is the known `corpus_generator_test` failure) | corpus exists; re-pin deliberately deferred by proposal_2 | low, but it **rewrites committed compatibility expectations** → needs the user's explicit approval | gate green with no skipped/-1 case |
+| P1 | A-P1 source-only seam: storage-independent validate + edit returning a source-preserving candidate | `validateDocumentSource` already validates text without storage; `buildCandidate` is internal; no public storage-free edit | low (additive API) | P1-commit |
+| P2 | A-P6 opaque documents: arbitrary bytes, byte-exact create/read/CAS-replace, `validation authority = none`, no parsing/partial validation | `ValidationAuthority.none` exists; the storage port and `AisetStoredDocument` are **text-only** (`sourceText`) → a port extension is required | medium: touches the storage port and every adapter | P2-commit |
+| P3 | D4 / sensitive source policy: redacted source is explicitly read-only and never saveable as an original; `REDACTED` rejected in key fields (incl. template fallbacks and resolved values); encrypted values displayable without decrypting | redaction exists for value views (`views.dart`, `get_tree.dart`); **no** marker and no write rejection | medium, security-relevant | P3-commit |
+| ~~P4~~ | ~~A-P2 per-principal/tenant resolution + A-P4 principal-specific descriptor views~~ | **EXCLUDED by user decision 2026-12-05** — Python/host-specific (`hosted.py`), not a core capability; recorded in `SPEC_.md`. A Dart host composes it from existing primitives (a distinct `AisetStorage` per tenant; descriptor `read_only`). | — | — |
+| ~~P5~~ | ~~A-P3 layered composition (user/published/private, per-layer revisions, mixed-layer rejection)~~ | **EXCLUDED by the same decision** — recorded in `SPEC_.md`. The existing `SPEC.md` §7 mounted-layers model stays as-is and is not extended toward the Python model. | — | — |
+| P6 | Part B Dart-specific: A-F1 composed `AppConfig` with a routed remote branch + honest two-phase partial-save and idempotent retry; A-F2 encrypting storage codec (`aiset_vault_v1`, scrypt n=32768/r=8/p=1, aes-256-gcm, key never to the server); A-F3 token-supplying remote adapter (omit `Authorization` when no token; run the 401 flow exactly once per session); A-F4 the `aiui_services` path convention | `aiset_remote` has profiles and static `headers` (auth is already host-supplied) but no token/refresh/401 lifecycle; no crypto dependency; no composed-multi-storage document | high: adds a cryptographic dependency and cross-implementation vectors | separate approved proposal, then its own loop |
+
+### P0 measured breakdown (coordinator, 2026-12-05, scratch-only — `fixtures/` untouched)
+
+The committed corpus pins Python `d4adb45`; `fixtures/BASELINE` and a regenerated
+`0.1.1` corpus (same generator `sha256`, 1126 cases) differ in **124 fixture
+files, 119 of them semantically**. Measured the real gap by running the corpus
+suites against scratch expectations with `AISET_COMPAT_FIXTURES` (no repo file written):
+**78 failing cases** — compat 16, descriptor 5, merge 1, resolver 2, validator 5,
+pipeline 49. Root-cause clusters (not 78 independent bugs):
+
+1. **`fileUnchanged` semantics** (25+): `0.1.1` reports a write whose stored bytes do
+   not change as file-unchanged; Dart's staged-batch result differs.
+2. **Extra `key_pattern@/masked/w1` validation issue** (4 dry-run cases): Python now
+   emits an additional key-pattern issue on the pipeline fixture document.
+3. **`bool` vs `int` merge equality** (`true` == `1` under Python `==`): a documented Python
+   weakness — a divergence candidate for the registered-divergence mechanism, not a Dart fix.
+4. **Descriptor `revision` hashes** (5): descriptor-revision computation changed in
+   `0.1.1`; wire-visible, so it must be decided, not silently re-pinned.
+5. **Aggregate effective-view change** (case `view_effective_snapshot`,
+   principal `demo`). Observed three-way, from the fixtures themselves (corrected after
+   inspection — an earlier draft of this note mis-stated it as a
+   "principal without read_secret denial", which is **wrong**: `demo` holds all
+   permissions, and both Python revisions already exclude `secret_token` from this
+   view):
+   - Python `d4adb45` (committed expectation): populated object **minus** secret
+     children.
+   - Python `0.1.1` (regenerated): **empty** object aggregate (`{"k":"object","v":[]}`).
+   - Current Dart: full map **including `secret_token`**.
+   So there are two distinct questions here, and neither is settled by
+   re-pinning: (a) does `0.1.1` now empty a populated secret-bearing
+   aggregate for `demo` (a Python-side behavior change to confirm as intended, part of the
+   `fbee278` mixed-secret hardening); and (b) does Dart disclosing `secret_token` in
+   the effective aggregate diverge from **both** Python revisions — a possible pre-existing
+   Dart disclosure gap independent of this handoff. Item (b) must be raised for security
+   review regardless of the P0 decision on (a). **Direction to be confirmed by the reviewer
+   before any action** — this note records the evidence, not yet a verdict.
+6. **Parser accept/reject moves**: `comment_before_colon`, `space_before_colon`,
+   `space_before_comma` moved reject→accept; `members_without_commas` moved accept→reject.
+
+Decision rule for P0 (already documented in this repo, so no new mechanism is needed): for
+each cluster either **adopt the Python behavior in Dart**, or register a
+**divergence with evidence** — the generator's own contract: "where the baseline
+output is a defect, the case asserts the correction authored in the catalog, and the
+baseline's observed result is written next to it under `baselineEvidence`" (`SPEC_.md`
+amendment 38; `docs/grammars.md` 107, 402). A cluster must never be resolved by merely
+re-writing expectations to match whichever side currently fails.
+
+Therefore **P0 is split**: P0-a = analysis + decision per cluster (reviewer, then the
+user approves the adopt/diverge choice); P0-b = the adopted fixes (coder, standard loop,
+security cluster first); P0-c = the corpus re-pin + `TEST.md`/`ARCHITECTURE.md` baseline
+sentence, as one commit that turns `corpus_generator_test` green and the gate
+skip-free. P0-c must come last, otherwise the gate would hide the gap.
+
+### P0-a RESOLVED and independently re-measured by the coordinator (2026-12-06)
+
+Reviewer `p0a-analysis` returned; I re-verified its load-bearing claims in code and
+then **re-measured the whole gate myself with the fixture repaired** (scratch
+repo copy `/tmp/dev-probe/p0b-scratch`, corpus regenerated into
+`/tmp/dev-probe/corpus-fixed` with `tool/pipeline_cases.dart:94` `key_pattern` changed
+`"^w"` → `"^w.*"`; **no repo file was touched by these measurements**).
+
+**Dominant root cause (the reviewer's F-01) — confirmed and it dwarfs the rest.** It was
+never an engine divergence: `tool/pipeline_cases.dart:94` (our own generator) declares
+`key_pattern: "^w"` — a prefix idiom that was legal while Python `key_pattern` used
+`re.search` and became illegal when `0.1.1` switched to `re.fullmatch`
+(`python src/aiset/validator.py:315-320`, `fullmatch=True`; commit `8876041`). One
+never-matching key pattern invalidates the shared pipeline fixture document on disk, so
+`0.1.1` refuses every operation on validation and `fileUnchanged` (a derived
+`true`) is a *symptom*. **`fileUnchanged` semantics did NOT change.** So my clusters
+"C1 fileUnchanged" and "C2 extra key_pattern issue" collapse into this one fixture bug,
+and the `view_effective_*` aggregates are the same document-invalid artifact
+(verified: OLD and NEW `view_effective_snapshot` have byte-identical `revision`/
+`descriptorRevision`; only `invalidOnDisk` flips).
+
+**My "security cluster" hypothesis is refuted by the reviewer with evidence.**
+There is no `0.1.1` secret-redaction change on this path and **no Dart disclosure gap**:
+on a **valid** document Python `0.1.1` hands `secret_token` to `demo` (which holds
+`settings_read_secret`) and withholds it from a principal without that permission — exactly what
+Dart's permission-gated projection does; the committed `d4adb45` expectation itself already
+contains `secret_token`. **No P0-b security sprint.** The one real, still-open
+security item is **coverage**, not behavior: case `view_effective_secret_denied` is registered
+divergence **A40 (SEC-01)**, and after the re-pin its evidence becomes an empty aggregate (the
+document is invalid for the unrelated regex reason), so the divergence would be
+**recorded as fixed by an accident of the corpus without ever being tested**. A40 must be
+re-executed on the repaired corpus and closed or re-filed **on evidence** — and the
+re-pin must not be allowed to green it while its asserted field is empty.
+
+**Re-measured residual: 78 → 34 failing cases.** 45 of the 78 were the regex artifact (43
+pipeline + 2 views) and ~30 of the remainder are the same
+invalid-document artifact (they vanish only with a *valid* document —
+the re-measurement shows they still fail for other, genuine reasons listed in the decision
+table the reviewer produced). The 34 residual failures cluster into the
+**real** sync work, each a distinct decision:
+
+- **Grammar (C6)** — `0.1.1` moved to standard JSON5: trivia before `:`/`,` now **accepted**, and
+  the comma-less member form `members_without_commas` now **rejected**. Dart has four genuine
+  parser defects, two of them *over-accepting* (the dangerous direction). **ADOPT all four**; `docs/grammars.md`
+  currently claims the grammar is "pinned case by case by the corpus" — that sentence
+  becomes false and must be rewritten in either decision.
+- **Source-byte correctness (C7a)** — 8 `operations/*` cases where `d4adb45` *corrupted* source (orphan comment re-indented to
+  column 1, a comment **duplicated**, a comment silently deleted) and `0.1.1` fixed it. I verified the OLD/NEW
+  `expected.output` directly for 4 of them (e.g. duplicate `// lead` → single). Dart currently
+  reproduces the OLD (buggy) bytes → **Dart violates its own preservation contract today**. This is the largest genuine
+  implementation item of P0-b and the **only cluster that changes stored bytes**.
+- **Descriptor revision (C4)** — `0.1.1` added `_composition_revision`: when typedefs/fragments are present the revision
+  hashes a tagged, length-prefixed composition, not the bare source. Exactly 5 of 48 `descriptor_compile` cases change, all fragment/typedef ones.
+  Dart hashes the **pre-composition** source (`compile.dart:364` uses `descriptorRevision(source)` although it receives `typedefSources`/`fragments`)
+  → **different composed descriptors share one `descriptorRevision`**, i.e. a client's `expected_descriptor_revision` CAS can pass against the
+  wrong schema. This is a **Dart correctness bug**, so **ADOPT (Dart change + re-pin together)**; a corpus-only re-pin would
+  assert a revision Dart cannot produce. Unverified prerequisite: byte-identical SHA-256 over the tagged/length-prefixed byte stream between Dart's
+  SDK-only `_Sha256` and Python `hashlib` — must be probed before coding. Blast radius: every surface that echoes `descriptorRevision`.
+- **Merge type equality (C3) — INVERTED from my brief.** I reproduced it directly in Dart:
+  `merge(1, true, preference: update)` → `1` and `merge(true, 1, preference: update)` → `true`, i.e. **`preference` is ignored for a bool/int
+  conflict** because `sameScalarValue` treats them as equal (and `test/merge_array_mode_test.dart:749-756` *pins that defect*). `0.1.1` **removed**
+  the weak-equality branch, so Python is now equivalent to strict typing and matches `SPEC.md` §7. **Dart is the defective side → ADOPT**, and do **not**
+  edit `sameScalarValue` itself: it also feeds changed-paths, import diff and the secret pass — the fix must be local to the merge conflict branch.
+- **`key_pattern` governance semantics (C2b)** — `0.1.1` unified all sites on `fullmatch`; Dart deliberately uses **prefix** (`patternGovernedKey` =
+  `matchAsPrefix`, our registered divergence **A25**). Adopting *narrows which keys existing user documents govern* — a semantic change for real descriptors,
+  not just fixtures. **User-level decision.**
+- **Error-code / rule-name changes (C7f, C7g, C7d, C7h)** — `const` writes reclassified `VALIDATION_ERROR` → `FORBIDDEN` (this aligns Python with
+  Dart's own architecture per `SPEC.md:340`, so ADOPT); union-null rule name `nullable` → `union` (adopt, and re-anchor A35); provenance wire shape single
+  `variable` → `variables[]` + `source` (Dart already emits both conditionally — adopt the exact emission rule); depth overflow `max_depth@/deep` →
+  `operation@/container` — **user-level** (which stable rule name hosts may branch on).
+- **New relaxation I isolated (worth deciding, not just adopting):** `op_drop_union_drifted_key` — dropping a drift key under a
+  union **whose second alternative is `read_only`**. `d4adb45` refused it `FORBIDDEN`; `0.1.1` (on a valid document) **stores the write**.
+  The case description still claims it "is denied", so this must be confirmed as intentional upstream (the union
+  `option_nodes` are identical between revisions, so the change is in the service authorization path) — **user/product decision with a
+  security flavor**: does `read_only` on a *non-active* alternative still fence a drift-key drop?
+- **Stale registered divergences (C7b)** — `0.1.1` fixed crash/bug classes that our catalog still asserts as divergences: **17 of 68** divergence
+  cases become stale (the gate reports 1 because it aborts on the first hit — the true number is 17, all in `resolver_effective`).
+  Mechanically remove those `divergence`/`baselineEvidence` blocks in P0-c, keeping a "closed in `0.1.1`" note so the anchors aren't lost.
+  Also: `numeric exact_range` now extends from `int` to integer-valued `number` nodes (C7c) — tightens a published numeric contract, **user-level**, and
+  `docs/grammars.md` §2.3 justifies its rule by baseline parity that no longer holds.
+
+**DECIDED by the user 2026-12-06** (D-1 fullmatch, D-2 exact_range on integer-valued `number`,
+D-3 depth as a pre-write `operation` veto, D-4 keep strict + register divergence,
+D-5 remove the inconsistency by adopting `edit: true` for an absent `read_only` node). Recorded as
+approved amendments in `SPEC_.md` (two entries: adopted engine semantics, and the union-drop
+divergence).
+
+**A40 re-verification — DONE by the coordinator, and it came out better than the blocking
+scenario.** My earlier reads of `view_effective_secret_denied` looked inside `expected`, but
+`baselineEvidence` sits at the **fixture top level**. Top-level evidence, repaired-regex
+corpus: committed `d4adb45` = `invalidOnDisk:false`, **19** effective keys, `secret_token`
+present with value `s3cr3t`, `secretVisible: true`; repaired `0.1.1` = `invalidOnDisk:false`,
+**18** keys, `secret_token` absent, marker `s3cr3t` nowhere in the evidence, `secretVisible:
+false`. So with a **valid** document the leak is real in the pinned baseline and **fixed in
+0.1.1**: the correction converges with the baseline, so **A40 must be closed as
+converged** (divergence block removed, like the C7b set) — not left asserted as
+a divergence whose evidence no longer diverges. The vacuity risk the reviewer flagged came
+from the *broken-regex* corpus (empty aggregate); the repair dissolves it. No non-vacuity
+guard is required to green this case, but a guard against asserting a divergence whose
+`baselineEvidence` equals the correction remains a reasonable idea for a later update proposal.
+
+**Two-sided greenness criterion for every P0 sub-stage** (a single monolithic corpus makes
+"green" ambiguous mid-sync; this is how each stage is judged stable):
+- unit/functional suites and `dart analyze` green — no behavior regression;
+- against the **cured** scratch expectations (`AISET_COMPAT_FIXTURES=/tmp/dev-probe/corpus-fixed/python_compat`)
+  the failure count **strictly decreases**: it was **34** at P0-a close, target **0**;
+- against the **committed stale** corpus, new failures appear **only** for the cases adopted in
+  that same stage (the gap becoming visible, not a regression);
+- `corpus_generator_test` stays the one known with-clone failure until P0-c re-pins it (already the
+  accepted status quo).
+At P0-c the committed corpus becomes the cured corpus, so both sides converge to zero.
+
+**P0-1 result + two NEW items found by the coordinator's verification (2026-12-06).**
+Coder `p0-1-bytes` returned no report (recurring silent-death), but its tree
+change is real and I verified it independently: analyze clean; catalog repair landed
+(`tool/pipeline_cases.dart:94` → `"^w.*"`); against the **cured** corpus `compat_corpus` went
+**16 → 8** and the 8 C7a formatting cases now pass. My brief listed 10 "stored-bytes" files from
+the audit's shape list; two of them are **not** C7a formatting:
+`remove_array_item_no_comma_middle` now ends `PARSE_ERROR` (that is grammar cluster **C6**, already
+decided as ADOPT and scheduled later) and `move_target_uses_source_container` now ends
+`BAD_REQUEST / PathError` — **a cluster nobody had identified (new: C8)**: `0.1.1` tightened `move`
+so the target container is validated, while `d4adb45` read only the target index and ignored the
+container. The catalog's own description even states the old laxness as the point
+("the target container is ignored, as in the baseline"). Needs a decision (recommend **adopt**:
+accepting a move whose target container does not exist is the wrong engine to trust).
+
+**The blocker found in verification (needs the user, not an agent).** Adopting C7a changed
+comment-ownership bytes, which collides with **three pins that the user committed on
+2026-12-02/03 as verified behavior**:
+- `test/functional/import_policies_test.dart` — "a replacement splices the undeclared member out and
+  keeps every other byte" pins the removed member's trailing comment being **re-owned** to the next
+  member (`' // trailing note\r\n'` survives, de-indented); `0.1.1` **deletes it with its owner**.
+- `test/functional/preservation_pipeline_test.dart` — F6 ×2 (`c6942c6d…` → `0421fd6d…`): the pinned
+  F6 accepted-bytes hash and the pinned post-refusal `revision` constant both embed the same
+  old behavior. The file's header records that this ownership table was cross-checked
+  byte-identical against Python `d4adb45` — "a baseline fact and not our invention". The baseline
+  has now moved, so those pins are stale **by construction**, not broken by the coder.
+Interpretation (my recommendation): `0.1.1`'s reading is the better one and is consistent with
+`SPEC.md:82` rule 2 ("Comments keep their ownership of the corresponding field or element") — a comment
+about a removed member should leave **with** that member, not silently become a
+comment about the *next* member. That means re-blessing the three pins as part of the adopted
+change. **But these are user-committed, user-visible contract expectations (the drop-policy
+comment behavior is even described in `docs/integration.md`), so it is a requirement
+call, not a code call.** Also noted for honesty: the F6 rejection test aborts at the
+pinned-`revision` assertion, which is *before* its byte-for-byte and hash
+all-or-nothing checks — so this run does not by itself demonstrate that those invariants
+still hold; they must be re-run after the pin decision.
+
+**Revised P0-b/P0-c ordering (this is the actionable consequence).** P0-b starts with
+**the fixture repair** (`tool/pipeline_cases.dart:94` → an anchored pattern) because it is what makes the remaining signal honest; then
+**C7a** (byte-correctness, the largest code item), **C3** (merge equality), **C4** (composition revision — with the
+cross-engine SHA-256 vector checked first), **C6** (JSON5 grammar, paired with the `docs/grammars.md` rewrite),
+then the code/rule-name adoptions (**C7f**, **C7d**, **C7h**). **P0-c cannot be executed until the pending user decisions are given**: C2b
+(prefix vs `fullmatch`), C7c (`number` exact-range), C7g (depth rule name), the union-drop relaxation, and **A40 re-verification must gate P0-c** — the
+final re-pin must be regenerated with the **oracle check ON** (my scratch runs used `--skip-oracle-check`, which `TEST.md` explicitly forbids
+for a real re-baseline, and I must not hand `fixtures/` a skipped-oracle `BASELINE`).
+
+Sequencing rules. P0 → P1 → P2 → P3 is the core-parity spine; P4/P5 are **out of scope**
+(user decision 2026-12-05, recorded in `SPEC_.md`) and are not implemented in Dart. Each
+remaining phase runs the full standard loop (coder → reviewer → tester → documenter → gate)
+on its own revision and ends at a **stable version**: the coordinator
+freezes and reports, then STOPS for the user to commit, and only continues on the user's
+go-ahead. P0 is independent and is the cheapest way to make the whole gate honest.
+P6 depends on P2/P3 and on the crypto and convention answers, and needs its own approval.
+
+## Acceptance and verification
+
+- Existing Dart tests and integrations remain green.
+- Source edits preserve unrelated JSON5 text and refuse invalid or unauthorized
+  changes; composed results are never mistaken for original source.
+- Different tenants remain isolated; admin target selection is authorized.
+- Private paths and values, including metadata and notifications, never reach
+  ordinary clients. Keys remain hidden until explicit confirmed disclosure;
+  redacted source and markers cannot be persisted as real keys.
+- Independent layer revisions, snapshot races and mixed-layer rejection behave
+  as specified, with no partial layer write.
+- Opaque random bytes round-trip exactly and are reported as unvalidated.
+- If approved, Dart-specific tests cover encryption without plaintext/key
+  disclosure, two-phase partial-save reporting and retry, secret-free exports,
+  token omission and one re-login trigger per session.
