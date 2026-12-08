@@ -248,6 +248,21 @@ table the reviewer produced). The 34 residual failures cluster into the
   conflict** because `sameScalarValue` treats them as equal (and `test/merge_array_mode_test.dart:749-756` *pins that defect*). `0.1.1` **removed**
   the weak-equality branch, so Python is now equivalent to strict typing and matches `SPEC.md` §7. **Dart is the defective side → ADOPT**, and do **not**
   edit `sameScalarValue` itself: it also feeds changed-paths, import diff and the secret pass — the fix must be local to the merge conflict branch.
+  - **C3 scope note (added 2026-12-08, user decision).** The paragraph above covers only the
+    `bool`/`int` pair. Implementing it locally left a second pair undecided: because `valuesDiffer`
+    kept the baseline's weak numeric equality, `merge(1, 1.0, preference: update)` returns the `int`
+    `1`, while Python `0.1.1` `_merge` has **no** equality test in that leaf branch
+    (`return _copy(base if prefer == BASE_FIRST else update)`) and returns the preferred `1.0`.
+    Measured on both engines (Dart probe + the reference clone directly), so this is real engine
+    divergence, not a reading difference. **The compatibility corpus cannot watch it**:
+    `describeMismatch` compares leaves with Dart `==` (`1 == 1.0`), and both
+    `merge_int_vs_double_base`/`merge_int_vs_double_update` pass under either behavior - so
+    deferring the choice would have silently blessed the divergent reading at P0-c instead of
+    leaving it visibly untested. **User decision 2026-12-08: adopt Python parity** - every
+    scalar pair whose values differ is a conflict and `preference` decides, confined to the merge
+    conflict branch, with `sameScalarValue`/`sameTreeValue` untouched (the constraint in the
+    paragraph above holds). Requirement text: `SPEC_.md` "adopted engine semantics", C3 bullet
+    (state: confirmed requirement, not yet implemented - lands in P0-3).
 - **`key_pattern` governance semantics (C2b)** — `0.1.1` unified all sites on `fullmatch`; Dart deliberately uses **prefix** (`patternGovernedKey` =
   `matchAsPrefix`, our registered divergence **A25**). Adopting *narrows which keys existing user documents govern* — a semantic change for real descriptors,
   not just fixtures. **User-level decision.**

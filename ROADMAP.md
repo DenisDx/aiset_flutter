@@ -194,6 +194,27 @@ is tagged, unless a later user instruction re-prioritizes.
    - **T-111** stale comments (two test-file comments): **fix in-place** when a documenter or coder
      touches the file (D4 answer: "do as you propose"). The coordinator will queue this as a tiny hygiene patch either
      in the final V1.0.0 doc pass (if documenter touches those test files) or immediately post-V1.0.0.
+   - **T-113** three pre-existing **horizontal** `RenderFlex` overflows in `aiset_flutter`, all
+     reproducible at `85a4ead`/`7b66ee0` so none is a regression of the pinned-chrome work, and none is a
+     `local_aiset_bug_report1.md`/`local_aiset_bug_report2.md` item: the Doctor repair-action Row
+     (`aiset_editor.dart:3423`, keys `doctor-safe-repair`/`doctor-apply`, 332–2306 px — at width 360 for every text
+     scalar and at 840/1280 from 2× up, whenever a Doctor report is open), the Doctor class Row
+     (`aiset_editor.dart:3564`, 16–412 px at ≤240 width, ≥2×), and `_DraftRow` (`editor_toolbar.dart:933`,
+     80–140 px at ≤240 width, 4×). The ui-1 exception-free acceptance grid does not cover them because it never
+     opens Doctor. **User decision 2026-12-08: record only, do not fix** — the same one-line
+     `Row`→`Wrap` treatment used for the `_SearchResults` header, the `_DraftPanel` header and the masked-secret
+     value row would apply, but it needs its own round (and a masking-semantics check on the secret row).
+   - **Pinned-chrome reserve: scope limit above 4.0× text scale** (reviewer/coder measurement conflict
+     resolved by the coordinator's own re-run 2026-12-08). `_kAisetChromeReserveRungs` is measured through 4.0×,
+     and the extrapolation continues the last segment's slope, which is the steepest one only for rungs
+     180/320/360/840 (at 240/500/700 the maximum slope is the 2.75→3.0 segment). Above 4.0× the reserve therefore
+     under-states the uncapped chrome rows and the pinned root `Column` overflows **vertically** — measured
+     8.5 px at 700/4.5×, 98 px at 700/5.0×, 120 px at 360/5.0×, 80 px at 1280/5.5×. No shipped surface runs a text
+     scalar above 4.0× (device accessibility caps near 2×; browser zoom can exceed it), and the acceptance
+     grid ends where the measurements do, so this is the table's declared scope, not a failing
+     check. **User decision 2026-12-08: leave it as a scope limit** — raising the grid requires adding
+     measured rungs (or a steepest-segment extrapolation), and both change when pinning engages, which
+     is a UI1-02-shaped behavior change that must not be folded into an unrelated round.
 
 6. **Filing upstream divergence A51** (D5 answer: "do as you see fit"): the proposal §D4 ESCALATE-2 resolution
    says "FILE A51 upstream" (read-only source nulling asymmetry — our conservative `rawSourceVisible==false` posture vs the baseline's

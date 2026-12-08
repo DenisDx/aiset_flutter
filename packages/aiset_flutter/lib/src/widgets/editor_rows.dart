@@ -48,20 +48,22 @@ part of 'aiset_editor.dart';
 
 // -- the row ------------------------------------------------------------------
 
-/// The width of the NAME column every settings row reserves for the
-/// setting's human title plus (when the technical details are shown) its
-/// stored key (`proposal_1.md` VISUAL row 2: "Align names and values
-/// across siblings").
+/// The CAP of the shared NAME column (`proposal_1.md` VISUAL row 2:
+/// "Align names and values across siblings").
 ///
-/// A SHARED constant is the whole mechanism: every sibling lays its
-/// value group out at `name column left + kAisetNameColumnWidth +
-/// _kAisetValueColumnGap`, so the value column starts at one x for the
-/// whole tree no matter how long a title is. A long title soft-wraps INSIDE
-/// the column (the column clips nothing), which is why the row block pays
-/// for it in height, not width.
+/// The column is CONTENT-SIZED, not fixed: `AisetEditorState.build`
+/// measures the names the VISIBLE rows actually paint and every row of
+/// that rendering shares the result — `min([this], widest
+/// painted name)`, then gated per row against what the value
+/// column needs beside it ([_AisetRowGrid]). So 260 is the MOST a name cell
+/// may be given and the number the two-column threshold is capped
+/// by — it is no longer the width itself, which is what
+/// `local_aiset_bug_report1.md` AISET-2 measures: the hard 260 px column
+/// began 272 px from the content edge whatever the title was, so a
+/// ~60–90 px title opened ~180–210 px of dead space on every row.
 ///
-/// Why 260: the widest ordinary title in the shipped demo fixtures
-/// is `Subtitle languages`
+/// Why 260 as the cap: the widest ordinary title in the shipped demo
+/// fixtures is `Subtitle languages`
 /// (`examples/basic_editor/assets/settings_descriptor.json5`), ~130 px at the
 /// 16 px `title` shape over ~840 px of English text — well over
 /// anything a descriptor realistically names one
@@ -78,12 +80,27 @@ part of 'aiset_editor.dart';
 /// the form, and `AisetSpacing` has no "name column" role to reuse
 /// (`spacing.fieldWidth` is the inline editor's field, a
 /// different thing). A host that restyles the editor's theme therefore
-/// changes the TEXT metrics inside the column (the column simply wraps
-/// sooner) and never needs a second geometry knob.
-const double _kAisetNameColumnWidth = 260;
+/// changes the TEXT METRICS the column is measured from — the column
+/// follows the painted names — and never needs a second
+/// geometry knob.
+const double _kAisetNameColumnMaxWidth = 260;
+
+/// The narrowest NAME CELL a row may be handed and still take the
+/// two-column shape.
+///
+/// The cell of a row at depth `d` is the shared column MINUS its depth
+/// indent (`shared − spacing.indent * d`): pulling the cell back by the
+/// indent is what keeps the value column at one x for every depth
+/// (report2/AISET-10, A-II), so a deeply nested row is left with
+/// a narrower cell than a shallow one. Below this floor the remainder is
+/// a fragment of a column and the row takes the content-aware flow shape
+/// instead — the honest degradation, and the one the report asks for
+/// ("Keep the compact flow shape for genuinely narrow rows, but align the
+/// value column whenever the fixed columns fit").
+const double _kAisetNameColumnUsableMinWidth = 48;
 
 /// The gap between the name column and the value group of a two-column
-/// row. A plain layout constant (see [_kAisetNameColumnWidth]): it is
+/// row. A plain layout constant (see [_kAisetNameColumnMaxWidth]): it is
 /// the visual separation of the two COLUMNS, not a chip or run
 /// gap, so reusing `spacing.chipGap` (6) would read as a
 /// coincidence and inventing a theme role would be the
@@ -204,40 +221,57 @@ class _NodeRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
     final paint = AisetPaint.of(context);
+    // The row-grid geometry of the current rendering: the
+    // ONE content-sized name column and the ONE content inset
+    // the editor's form wrapper measured and shares
+    // ([_AisetRowGrid]). Read ONCE here and threaded down, because a
+    // `StatelessWidget` has no `context` of its own to read at in
+    // a helper.
+    final grid = _AisetRowGrid.maybeOf(context);
+    final inset = grid?.contentInset ?? paint.density.rowHorizontal;
+    final nameCell = _nameCell(paint, grid?.sharedNameColumnWidth);
+    // The row's depth slot: one `spacing.indent` step per tree
+    // level. s4p-align ALIGN-01 keeps it as the ONE left edge every
+    // line of the row shares — report2/AISET-11 (B) moved it OUT of
+    // the block's padding and onto the lines INSIDE it, so the padded
+    // box is the tree's content column at every depth. That is what
+    // lets the separator sit inside the content column while the
+    // reveal highlight keeps spanning the row full-bleed, and
+    // it is what lets the value column ignore the depth (A-II): the
+    // slot is a KNOWN width the name cell absorbs.
+    final depthSlot = paint.spacing.indent * binding.depth;
     final defaultContent = Container(
-      // s4p-align ALIGN-01: the tree-depth indent belongs to the WHOLE
-      // row block, not to its first line: applied ONCE here it
-      // covers the first line, the description, the action
-      // affordances and the indicator chips alike, so every line
-      // of a row shares one left edge that grows with the depth.
-      // `Container` puts its `padding` INSIDE the `decoration`
-      // (the SDK wraps the padded child in the `DecoratedBox`),
-      // so the bottom separator and the reveal-highlight fill keep
-      // spanning the row full-bleed at every depth.
-      padding: EdgeInsets.only(
-          left: paint.density.rowHorizontal +
-              paint.spacing.indent * binding.depth,
-          right: paint.density.rowHorizontal,
-          top: paint.density.rowVertical,
-          bottom: paint.density.rowVertical),
+      // The inset is the tree's ONE content column
+      // (`density.rowHorizontal`, or the form's `gutter` inside the
+      // compact breakpoint — [_AisetRowGrid.insetFor]) applied to
+      // BOTH sides, so the content box, the separator inside it and
+      // the section heading beside it share one left and right
+      // edge. The DEPTH is not part of this padding: it is
+      // `depthSlot`, added to the lines inside the box.
+      padding: EdgeInsets.symmetric(
+          horizontal: inset, vertical: paint.density.rowVertical),
       // The reveal highlight is a DECORATION toggle only: a
       // key here would change `Widget.canUpdate` between frames
       // and remount the row subtree, destroying an open
-      // inline editor (amendment 17).
+      // inline editor (amendment 17). The box this paints is
+      // the ROW's own box — full width, every depth — which is
+      // the geometry report2/AISET-11 asks to keep. The bottom
+      // hairline left this decoration and became the inset
+      // `_separator` child, because a border belongs to its box
+      // and this box must stay full-bleed.
       decoration: BoxDecoration(
-        border: Border(
-            bottom: BorderSide(
-                color: paint.border,
-                width: paint.radii.borderWidth)),
         color: isHighlighted ? paint.revealHighlight : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _firstLine(chrome, paint),
+          _firstLine(chrome, paint, depthSlot, nameCell),
           if (_resolvedDescription(controller, binding) case final String help)
             Padding(
-              padding: EdgeInsets.only(top: paint.spacing.micro),
+              // ALIGN-01: the description line shares the row's depth
+              // edge.
+              padding: EdgeInsets.only(
+                  left: depthSlot, top: paint.spacing.micro),
               child: Text(
                 help,
                 key: ValueKey<String>('row-description:${binding.path}'),
@@ -245,8 +279,16 @@ class _NodeRow extends StatelessWidget {
                     .merge(TextStyle(color: paint.secondaryText)),
               ),
             ),
-          for (final issue in errors) _errorChip(issue, paint),
-          if (_actionLine(chrome, paint) case final Widget actions) actions,
+          // ALIGN-01: the error chips and the structural affordance line
+          // belong to the row's depth edge too.
+          for (final issue in errors)
+            Padding(
+              padding: EdgeInsets.only(left: depthSlot),
+              child: _errorChip(issue, paint),
+            ),
+          if (_actionLine(chrome, paint) case final Widget actions)
+            Padding(padding: EdgeInsets.only(left: depthSlot), child: actions),
+          _separator(paint),
         ],
       ),
     );
@@ -254,6 +296,80 @@ class _NodeRow extends StatelessWidget {
     return decorator == null
         ? defaultContent
         : decorator(context, binding.path, defaultContent);
+  }
+
+  /// The ONE name cell this row's two-column shape gets: the shared
+  /// column of the current rendering — measured from the names the
+  /// visible rows actually paint — LESS this row's depth slot.
+  ///
+  /// The subtraction is the whole of report2/AISET-10's A-II. The first
+  /// line spends `spacing.indent * depth` on its depth slot, so a cell
+  /// of `shared` would push the value group `indent * depth` further
+  /// right per level (the measured symptom the report names: x≈625 at
+  /// depth 0 vs x≈664 at depth 1). A cell of
+  /// `shared − indent * depth` puts the value group at
+  /// `inset + toggleSlot + shared + gap` for EVERY depth: the name
+  /// column is what the indent eats into, which is precisely
+  /// "indentation applies to the name only, not to the whole row's
+  /// value column", and the cross-sibling alignment the
+  /// shared column exists for is preserved.
+  ///
+  /// With no grid above the row — a `_NodeRow` mounted outside
+  /// `AisetEditor`'s form wrapper, which no shipped host does — this
+  /// falls back to the retired FIXED cap, i.e. the
+  /// pre-AISET-2 shape rather than a third one.
+  double _nameCell(AisetPaint paint, double? sharedNameColumnWidth) {
+    final shared = sharedNameColumnWidth ?? _kAisetNameColumnMaxWidth;
+    final cell = shared - paint.spacing.indent * binding.depth;
+    return cell < 0 ? 0 : cell;
+  }
+
+  /// The row's bottom rule, inset to the CONTENT column of the tree
+  /// instead of spanning the physical width of the form
+  /// (report2/AISET-11: "every row separator spans the full viewport
+  /// width, so at 390 px the tree looks full-bleed").
+  ///
+  /// It is the hairline the row block's `decoration` used to
+  /// paint: the same `paint.border` role, so a host `ColorScheme` still
+  /// drives it (pinned by `theme_resolver_test`), and the same
+  /// `radii.borderWidth` width. It is a plain content column rather
+  /// than a depth-indented line: the block's own padding is the inset
+  /// and the rule takes the full padded width, so every row draws
+  /// it at one left and right edge whatever its depth.
+  ///
+  /// A `ColoredBox` and not a `BorderSide` is the point: a border belongs
+  /// to the box that carries it, and the box that must stay full-bleed
+  /// for the reveal highlight is the row's, not the rule's.
+  Widget _separator(AisetPaint paint) {
+    // The hairline the row block's `decoration` used to carry, now a
+    // child of the PADDED content box, so the rule starts and ends at
+    // the inset the block already padded and stays at
+    // one x for every depth (report2/AISET-11's
+    /// "separators inset to the content column, not the physical
+    // screen edge").
+    //
+    // The `LayoutBuilder` is not decoration: a childless box in a
+    // `Column` SHRINK-WRAPS its cross axis, i.e. a plain
+    // `ColoredBox` here paints a 0 px rule. The builder reads the
+    // content width the padded box hands down and gives the rule
+    // exactly it.
+    //
+    // A `ColoredBox` and not a `BorderSide` is the point: a border
+    // belongs to the box that carries it, and the box that must stay
+    // full-bleed for the reveal highlight is the row's, not the
+    // rule's. Same `paint.border` role (so a host `ColorScheme`
+    // still drives it, pinned by `theme_resolver_test`) and
+    // same `radii.borderWidth` hairline.
+    return SizedBox(
+      key: ValueKey<String>('row-separator:${binding.path}'),
+      height: paint.radii.borderWidth,
+      child: LayoutBuilder(
+        builder: (context, constraints) => SizedBox(
+          width: constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
+          child: ColoredBox(color: paint.border),
+        ),
+      ),
+    );
   }
 
   /// The structural affordance line (slice 3c): add (a
@@ -338,16 +454,25 @@ class _NodeRow extends StatelessWidget {
     );
   }
 
-  /// The row's first line: the leading toggle slot and the
-  /// chip/title/value flow. The depth indent is NOT applied here —
-  /// s4p-align ALIGN-01 hoisted it to the row's outer container so
-  /// every line of the row carries it exactly once.
-  Widget _firstLine(AppLocalizations chrome, AisetPaint paint) {
+  /// The row's first line: the depth slot, the leading toggle slot and the
+  /// name/value flow.
+  ///
+  /// s4p-align ALIGN-01's one left edge per depth survives — the box pads
+  /// its content at a CONSTANT inset now (report2/AISET-11), so the
+  /// depth is one leading slot HERE and the same
+  /// `indent * depth` padding on each following line of the row.
+  /// What deliberately does NOT follow the depth is the SECOND column of
+  /// this line: [_titleAndValue] hands the name cell the shared
+  /// column MINUS this slot, so the value group starts at one
+  /// depth-independent x (report2/AISET-10, A-II).
+  Widget _firstLine(
+      AppLocalizations chrome, AisetPaint paint, double depthInset, double nameCell) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (depthInset > 0) SizedBox(width: depthInset),
         _toggleSlot(chrome, paint),
-        Expanded(child: _titleAndValue(chrome, paint)),
+        Expanded(child: _titleAndValue(chrome, paint, nameCell)),
       ],
     );
   }
@@ -400,49 +525,60 @@ class _NodeRow extends StatelessWidget {
   /// instead of shrinking the controls", so the shape is chosen from the
   /// width the row actually got:
   ///
-  ///  * WIDE — at least two name columns plus the gaps fit: a
-  ///    two-column `Row`. The name column has the FIXED
-  ///    [_kAisetNameColumnWidth], so every sibling's value group starts at
-  ///    the same x — that is "align names and values across
-  ///    siblings". A long title soft-wraps INSIDE the column
-  ///    (nothing is clipped), which is why the row pays for it in
-  ///    height.
-  ///  * COMPACT — the two columns would not fit side by side: the
+  ///  * WIDE — the name cell and a workable value column fit: a
+  ///    two-column `Row`. The cell is [_nameCell], i.e. the ONE
+  ///    content-sized column this rendering measured from the names it
+  ///    actually paints (see [_kAisetNameColumnMaxWidth]), LESS this
+  ///    row's depth slot — that subtraction is what keeps the value
+  ///    group at one x whatever the depth is
+  ///    (report2/AISET-10's A-II, and report1/AISET-2's
+  ///    "aligned names and values across siblings" WITHOUT the
+  ///    fixed 260 px of dead space). A long title soft-wraps INSIDE
+  ///    the column (nothing is clipped), which is why the row pays for it
+  ///    in height.
+  ///  * COMPACT — the cell or the value column would be a fragment: the
   ///    content-aware `Wrap` flow this file shipped before
   ///    (`proposal_1.md` 106-115: a group that does not fit moves to the
   ///    next line whole; controls are never shrunk). No control
   ///    width is reduced either way, and the choice reads the
   ///    row's OWN available width, so deep indentation narrows the
-  ///    columns instead of overflowing them.
+  ///    columns instead of overflowing them. This is the shape
+  ///    report2/AISET-10 asks to keep "for genuinely narrow rows".
   ///
-  /// The threshold is `2 * _kAisetNameColumnWidth + spacing.chipGap +
-  /// 2 * _kAisetValueColumnGap`, i.e. two full columns plus
-  /// the inner padding and the inter-column gap. It is deliberately
-  /// conservative: at that width the value column is
-  /// left one full name column plus the gaps wide, which fits
-  /// the widest single part of the value group (the inline editor's
-  /// `spacing.fieldWidth` = 240 field, the flag group, a
-  /// masked-secret value row).
+  /// The gate is written on the SAME width the columns are built from
+  /// (A-IV): the cell must keep a usable width
+  /// ([_kAisetNameColumnUsableMinWidth]) and the value column must be left
+  /// `spacing.fieldWidth` (240) — the widest single part of the value
+  /// group: the inline editor's own field, and thereby the flag group and
+  /// a masked-secret value row, exactly as the retired
+  /// `2 * 260 + chipGap + 2 * gap` threshold reasoned. A threshold
+  /// that no longer matched the column it gates would be a new
+  /// defect, so the fixed-260 arithmetic is gone with the fixed column.
   ///
-  /// ALIGN-01 is untouched by all of this: both columns live INSIDE the
-  /// row's indented content, so the content edge is still
-  /// `density.rowHorizontal + spacing.indent * depth` and the row's
-  /// decoration box stays full-bleed.
-  Widget _titleAndValue(AppLocalizations chrome, AisetPaint paint) {
+  /// Because the cell absorbs the depth slot, this gate is
+  /// DEPTH-INDEPENDENT: substituting `flow = content − slot − toggleSlot`
+  /// and `cell = shared − slot` cancels the slot on both sides, so every
+  /// row of one rendering takes the SAME shape. That is what keeps a
+  /// section from mixing a columnar row with a stacked one.
+  ///
+  /// ALIGN-01 survives: the depth still moves every line of the row, and
+  /// the row block's highlight box is still full-bleed. Only the
+  /// value column stops moving with it.
+  Widget _titleAndValue(
+      AppLocalizations chrome, AisetPaint paint, double cell) {
     final title = _resolvedTitle(controller, binding, chrome);
+    final valueFloor = paint.spacing.fieldWidth;
     return LayoutBuilder(
       builder: (context, constraints) {
         final columnsFit = constraints.maxWidth.isFinite &&
-            constraints.maxWidth >=
-                2 * _kAisetNameColumnWidth +
-                    paint.spacing.chipGap +
-                    2 * _kAisetValueColumnGap;
+            cell >= _kAisetNameColumnUsableMinWidth &&
+            constraints.maxWidth >= cell + _kAisetValueColumnGap + valueFloor;
         if (!columnsFit) return _flow(title, chrome, paint);
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: _kAisetNameColumnWidth,
+              width: cell,
               child: _nameColumn(title, chrome, paint),
             ),
             SizedBox(width: _kAisetValueColumnGap),
@@ -873,6 +1009,29 @@ class _NodeRow extends StatelessWidget {
 }
 
 // -- title/text resolution ------------------------------------------------------
+
+/// The name lines of one row as the SHARED name column sees them: the
+/// resolved title and, ONLY while the global technical-details disclosure
+/// paints it, the stored key — the same condition [_NodeRow._keyText]
+/// applies, so the column is measured from what is
+/// actually painted. Opening the disclosure therefore
+/// RE-MEASURES the column (a key line is a caption-shaped
+/// line that may be wider than the title it sits under);
+/// collapsing it narrows the column again.
+List<String?> _aiseizedNameLines(
+  AisetEditorController controller,
+  _NodeBinding row,
+  bool showTechnicalDetails,
+  AppLocalizations chrome,
+) {
+  final title = _resolvedTitle(controller, row, chrome);
+  final key =
+      showTechnicalDetails && row.key.isNotEmpty && row.key != title
+          ? row.key
+          : null;
+  return <String?>[title, key];
+}
+
 
 /// The row description line, or `null` when the node
 /// declares none: the descriptor `description` resolved for the
@@ -1811,6 +1970,203 @@ class _InlineStructuralFormState extends State<_InlineStructuralForm> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+// -- the shared row grid -------------------------------------------------------
+
+/// The row-grid geometry ONE rendering of the tree shares: the
+/// content-sized NAME column every row aligns its value to, and the
+/// horizontal CONTENT INSET every row and heading sits behind.
+///
+/// Both exist for one reason each:
+///
+///  * `sharedNameColumnWidth` is report1/AISET-2's fix. The retired
+///    mechanism was the fixed [_kAisetNameColumnMaxWidth]:
+///    alignment across siblings was bought by reserving 260 px on
+///    every row, so a ~60 px title opened ~180 px of dead
+///    space. This scope carries the SAME shared column, but
+///    measured from the names the visible rows actually paint
+///    ([_AisetRowGrid.measure]) and capped by
+///    [_kAisetNameColumnMaxWidth]. Alignment is preserved exactly (the
+///    doc above the constant is still the goal: "align names and
+///    values across siblings"); only the dead space goes away.
+///  * `contentInset` is report2/AISET-11's fix: at a compact width the
+///    tree owned no inset beyond the 8 px density token, so its text
+///    started at 8 px and its separators spanned the physical viewport
+///    next to a host that insets its own cards by 16. Inside the
+///    compact breakpoint the inset is the form's own `spacing.gutter`
+///    (16), outside it the row keeps its `density.rowHorizontal`
+///    padding. A host therefore still drives the wide tree with
+///    one token, and the compact inset is a documented breakpoint
+///    value rather than a second geometry knob.
+///
+/// The scope is installed by `AisetEditor`'s own form
+/// wrapper, INSIDE the width cap (so the inset rule reads the FORM
+/// width, not an uncapped host surface), and it is deliberately OPTIONAL for
+/// a row: [_NodeRow] without a grid above it falls back to the retired
+/// fixed column and to the token inset, i.e. the pre-round shape rather than
+/// a third one.
+@immutable
+class _AisetRowGrid extends InheritedWidget {
+  const _AisetRowGrid({
+    required this.sharedNameColumnWidth,
+    required this.contentInset,
+    required super.child,
+  });
+
+  /// The one NAME column width every row of this subtree aligns to,
+  /// measured from the names those rows paint.
+  final double sharedNameColumnWidth;
+
+  /// The horizontal inset of the tree's content column, applied to
+  /// the row block on BOTH sides and to the section headings, and
+  /// therefore also the x every separator starts and ends at.
+  final double contentInset;
+
+  /// The grid this row subtree renders under, or `null` when it is mounted
+  /// outside `AisetEditor`'s form wrapper.
+  static _AisetRowGrid? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_AisetRowGrid>();
+
+  /// The content inset of a form [formWidth] wide: the form's `gutter`
+  /// while the form is a compact one (it cannot show two columns
+  /// AND the tree is then read against the host's own inset cards), the
+  /// row's own density padding everywhere else.
+  ///
+  /// 480 px is the breakpoint: the widest single part of the
+  /// value group is the inline editor's `spacing.fieldWidth` (240) and the
+  /// widest ordinary name cell is the [_kAisetNameColumnMaxWidth] cap, so
+  /// BELOW 480 the two-column shape is already unreachable for a
+  /// deep row (see the gate in [_NodeRow._titleAndValue]) and the
+  /// tree is a stack, not a form. It is also the width class the
+  /// report's own repro is in (390 px).
+  static double insetFor({
+    required double formWidth,
+    required double rowHorizontal,
+    required double gutter,
+  }) {
+    if (formWidth.isFinite && formWidth <= _kAisetCompactFormWidth) {
+      return rowHorizontal > gutter ? rowHorizontal : gutter;
+    }
+    return rowHorizontal;
+  }
+
+  /// The shared name column of one rendering: the widest name the
+  /// visible rows paint, capped by [_kAisetNameColumnMaxWidth]
+  /// (report1/AISET-2's own suggestion: "size the shared
+  /// name column to the widest visible title ... capped at a sensible maximum
+  /// (e.g. 260)").
+  ///
+  /// There is deliberately NO lower clamp: a tree of one-word
+  /// titles gets the column its titles need, which is the whole
+  /// point of the change. What a narrow shared column
+  /// costs is the two-column SHAPE, and that is decided per row by the
+  /// cell/value gate in [_NodeRow._titleAndValue], which falls back to
+  /// the content-aware flow rather than aligning to a fragment.
+  ///
+  /// [names] is one entry per VISIBLE row: its title at the `title`
+  /// shape and, when the global technical-details disclosure shows it, its
+  /// stored key at the `caption` shape — the key is the SECOND line of the
+  /// name column, so it claims the column too, and it is measured with its
+  /// OWN style because a key is not painted at the title's size.
+  static double measureSharedNameColumn({
+    required List<List<String?>> names,
+    required TextDirection textDirection,
+    required TextScaler textScaler,
+    required TextStyle titleStyle,
+    required TextStyle captionStyle,
+  }) {
+    var widest = 0.0;
+    for (final name in names) {
+      final title = _intrinsicWidth(name[0], titleStyle, textDirection, textScaler);
+      // The key line is the smaller caption shape; it shares the
+      // column, so the column is the wider of the two.
+      final key = _intrinsicWidth(name[1], captionStyle, textDirection, textScaler);
+      final row = title > key ? title : key;
+      if (row > widest) widest = row;
+    }
+    return widest > _kAisetNameColumnMaxWidth ? _kAisetNameColumnMaxWidth : widest;
+  }
+
+  /// The single-line intrinsic width of [text] at [style], or 0 for nothing to
+  /// reserve. `maxLines: 1` with no width constraint is what asks the
+  /// paragraph for its natural width; a name longer than the cap is
+  /// reported at its true width and the caller clamps it.
+  static double _intrinsicWidth(
+    String? text,
+    TextStyle style,
+    TextDirection direction,
+    TextScaler scaler,
+  ) {
+    if (text == null || text.isEmpty) return 0;
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: direction,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  @override
+  bool updateShouldNotify(_AisetRowGrid oldWidget) =>
+      oldWidget.sharedNameColumnWidth != sharedNameColumnWidth ||
+      oldWidget.contentInset != contentInset;
+}
+
+/// The form width at or below which the tree takes its compact content
+/// inset (report2/AISET-11). See [_AisetRowGrid.insetFor].
+const double _kAisetCompactFormWidth = 480;
+
+/// The row-grid scope: measures the names the visible rows paint and
+/// hands the shared column plus the content inset down to them.
+///
+/// A plain `StatelessWidget` + `LayoutBuilder` rather than a
+/// `Table`/`SliverGrid` because the tree is a `Column` of rows a host may
+/// wrap individually (`rowDecorator`) and the rows scroll inside the
+/// pinned layout: a shared column needs one shared NUMBER, and
+/// measuring the names is the cheapest way to get one without rebuilding
+/// the tree as a table. The measurement is single-line text metrics over
+/// the VISIBLE rows only, ONCE per build of the form — it is O(rows)
+/// `TextPainter.layout()` calls of unconstrained single-line paragraphs,
+/// which is what `Text` itself pays for every one of those lines
+/// during the same frame.
+///
+/// It sits INSIDE the form's width cap so its `LayoutBuilder`
+/// reads the FORM width (the width the pinned rows wrap at), never an
+/// uncapped host surface.
+class _RowGridScope extends StatelessWidget {
+  const _RowGridScope({required this.names, required this.child});
+
+  /// One entry per visible row: `[title, storedKey-or-null]`, the two lines
+  /// the name column can paint.
+  final List<List<String?>> names;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final paint = AisetPaint.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => _AisetRowGrid(
+        sharedNameColumnWidth: _AisetRowGrid.measureSharedNameColumn(
+          names: names,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          titleStyle: paint.typography.title,
+          captionStyle: paint.typography.caption,
+        ),
+        contentInset: _AisetRowGrid.insetFor(
+          formWidth: constraints.maxWidth,
+          rowHorizontal: paint.density.rowHorizontal,
+          gutter: paint.spacing.gutter,
+        ),
+        child: child,
       ),
     );
   }

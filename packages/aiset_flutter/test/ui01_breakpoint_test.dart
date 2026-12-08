@@ -243,11 +243,24 @@ void main() {
       expect(rectAt(tester, 'row-type:$row').top, greaterThan(title.bottom),
           reason: 'the trailing metadata wraps rather than clipping the row');
       // The compact shape starts the value back at the row's
-      // CONTENT edge (the token indent, not a 260 px name
-      // column), so no part is stranded past the surface.
+      // CONTENT edge (the token indent, not a name column), so no
+      // part is stranded past the surface.
+      //
+      // TEST RETARGETED by `ui-2-layout` (report2/AISET-11): the content
+      // edge used to be `density.rowHorizontal + indent * depth`
+      // because the row block padded itself by the density token
+      // plus the depth. The depth is now a slot INSIDE a
+      // constant content inset, and that inset is the
+      // form's `gutter` (16) while the form is a compact
+      // one — which is the defect AISET-11 reports (row text at
+      // 8 px next to a host card inset by 16). The DEPTH term and the
+      // toggle slot are unchanged, so the invariant this
+      // test is about (the compact value sits at the row's
+      // content edge, not at the wide column's x) still
+      // discriminates.
       final tree = rectAt(tester, 'aiset-editor-tree');
       final fallback = AisetTheme.fallback;
-      final contentEdge = fallback.density.rowHorizontal +
+      final contentEdge = fallback.spacing.gutter +
           fallback.spacing.indent * 2 +
           fallback.spacing.toggleSlot;
       expect(rectAt(tester, 'row-value:$row').left - tree.left,
@@ -322,10 +335,30 @@ void main() {
       // the shape does not move the description's DEPTH INDENT —
       // a within-tree relationship — so each side is anchored on
       // its own row box (which stays full-bleed to the tree).
-      expect(narrowDescription.left - narrowCollapsed.left,
-          closeTo(wideDescription.left - wideCollapsed.left, 0.01),
+      //
+      // TEST RETARGETED by `ui-2-layout` (report2/AISET-11): the two
+      // sides used to be equal absolutely, because the row
+      // block's inset was the SAME `density.rowHorizontal` at
+      // every width. The compact form now insets its content
+      // column by the form `gutter` (the defect AISET-11
+      // reports: 8 px of text against a host's 16 px cards), so the
+      // invariant is the DEPTH INDENT, measured from each side's own
+      // content inset — which is exactly what this test
+      // discriminates: any shape change that moved the
+      // description relative to its row's content edge still fails.
+      final fallback = AisetTheme.fallback;
+      expect(
+          narrowDescription.left -
+              narrowCollapsed.left -
+              fallback.spacing.gutter,
+          closeTo(
+              wideDescription.left -
+                  wideCollapsed.left -
+                  fallback.density.rowHorizontal,
+              0.01),
           reason: 'the layout shape must not move the depth indent of the '
-              'description line');
+              'description line (each side measured from its own '
+              'content inset)');
 
       // -- the same two surfaces, details OPEN --
       // The key/type text has to go SOMEWHERE; row 2's rule is that a
@@ -395,7 +428,13 @@ void main() {
               'squeezed onto the title\'s line');
       // …and it starts at the row's CONTENT edge, i.e. a wrapped
       // run is not indented behind the title.
-      final contentEdge = fallback.density.rowHorizontal +
+      //
+      // TEST RETARGETED by `ui-2-layout` (report2/AISET-11): the content
+      // edge of a COMPACT form is the form's `gutter`
+      // (16), not the `density.rowHorizontal` token (8) —
+      // that inset change IS the fix, and the depth slot
+      // plus the toggle slot it also names are unchanged.
+      final contentEdge = fallback.spacing.gutter +
           fallback.spacing.indent * 2 +
           fallback.spacing.toggleSlot;
       expect(value.left - tree.left, closeTo(contentEdge, 0.01),

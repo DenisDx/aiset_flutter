@@ -455,9 +455,11 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
 - [x] **T-92 / S4h** superseded by the T-92 line above — same scope, the
       gate ran on 2026-11-19 with the same residuals listed there.
 - [ ] **T-112** aiset_flutter defect reports 1+2 queue (user 2026-12-06/07; cite as `report1/AISET-N`/`report2/AISET-N` — numbers collide with proposal_1.md's AISET-1..7):
-      **ui-1 + ui-1-fixes COMPLETE, reviewer ACCEPT-FOR-COMMIT 2026-12-08, awaiting the user's
-      commit** (reserve model, overflow guard, band coverage, fallback order, search-field
-      focus/Tab/semantics, technical-details into pinned chrome). Note: the whole
+      **COMMITTED by the user as `7b66ee0` (2026-12-08)** — ui-1 + ui-1-fixes + P0-2a + P0-2b
+      (reserve model, overflow guard, band coverage, fallback order, search-field
+      focus/Tab/semantics, technical-details into pinned chrome). Verified before the commit:
+      `flutter test -j2` +450, analyze 26 deprecated/0 err/0 warn, examples +47/+9,
+      core gate stale 117 with 0 non-corpus + cured 14 mapped. Note: the whole
       pinned-chrome feature and its four test files are UNCOMMITTED working-tree work —
       `85a4ead` still has the pre-ui-1 `SingleChildScrollView` layout, so this lands as
       new behavior, not a modification of shipped code.
@@ -496,3 +498,30 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       band deliberately caps and self-scrolls, so a band-internal horizontal
       overflow is outside what the reserve model claims. Not covered by the ui-1 grid:
       that grid never opens Doctor.
+- [ ] **T-114** Implement the ratified C3 numeric-spelling parity (user decision 2026-12-08,
+      option A "adopt Python parity"). Requirement text:
+      `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine semantics", C3 bullet
+      (state there: confirmed requirement, not yet implemented).
+      Change: `packages/aiset_core/lib/src/merge/base_update.dart` `valuesDiffer` must stop
+      treating a pair that differs only in numeric spelling (`1` vs `1.0`) as one value, so
+      `merge(1, 1.0, preference: update)` returns the `double` (Python `0.1.1` `_merge` has no
+      equality test in its leaf branch). Keep the relaxation LOCAL to the merge conflict branch:
+      `sameScalarValue`/`sameTreeValue` (changed-paths, import diff, secret identity, `SPEC.md` §49.3
+      array identity) stay untouched — that boundary is itself a ratified constraint.
+      Retarget the unit pins that recorded the retired reading
+      (`test/functional/merge_scalar_conflict_test.dart`, `test/merge_array_mode_test.dart`) and say
+      explicitly in the report that this is a ratified adoption, not a test rewritten
+      to hide a defect. Scheduled inside **P0-3**.
+      Verification note: the compatibility corpus cannot guard this rule
+      (`describeMismatch` compares leaves with Dart `==`), so unit tests are the only pin; a
+      representation-aware corpus comparator would be separate work if the user ever wants it.
+- [ ] **T-115** Queue order after `ui-2`, per the user's decision 2026-12-08
+      ("finish the UI reports first, then core"): **ui-3** (report1/AISET-3 `showAbsent` UI +
+      report2/AISET-6 expand-all/collapse-all, ARB 239→241) → **ui-4** (report2/AISET-8 chips
+      ≥44×44 hit-rect) → **ui-5** (report2/AISET-7 per-cell selection, not a global `SelectionArea`)
+      → then core: **p0-2c** (union's own `nullable`, variant A) → **P0-3** (C6 JSON5 grammar +
+      `docs/grammars.md` + divergence-block closure sweep + T-114) → **P0-c** (corpus re-pin with the
+      oracle ON, refresh BOTH anchors `fixtures/BASELINE` and `fixtures/preservation/manifest.json`,
+      docs pass). Commit cadence: one commit per round (user, 2026-12-08).
+      Heavy core suites and the flutter suite must never run concurrently on this box (CPU
+      contention produces phantom failures) — the order above is also a serialization constraint.

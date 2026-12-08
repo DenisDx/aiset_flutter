@@ -440,9 +440,27 @@ supply, and what you may address from a test):
   descriptor's own resolved title for that node, published as
   `Semantics(header: true)`. The root is not a section and gets no heading, and a
   heading never appears twice for one container.
-- At wider widths a row is **two columns**: a fixed 260-px name column and an
-  expanded value/metadata group, so sibling values line up on one edge. Below that
-  threshold the row falls back to the content-aware wrap flow rather than a blanket stack.
+- At wider widths a row is **two columns**: a name column and an expanded value/metadata
+  group, so sibling values line up on one edge. That column is **shared and content-sized** —
+  one width per rendering, taken from the widest name the visible rows actually paint at the
+  `title` shape (plus the `caption` key line while technical details are open), so 260 px is
+  its **cap** rather than its width and a short title no longer opens a column of dead space.
+  **Depth moves the name, not the value**: a row's cell is that shared column less its own
+  depth slot (`spacing.indent * depth`), so the value and metadata group starts at the
+  same x at every depth. That x holds for one rendering and can move when the visible name set
+  changes — expanding or collapsing a subtree, or opening the technical-details
+  disclosure, which makes the key lines count too. The **wide/compact gate** reads that same
+  measured cell: a row whose own cell drops below the usable floor (48 px), or that cannot
+  leave the value column as much room as the inline editor's own field (`spacing.fieldWidth`)
+  takes, falls back to the content-aware wrap flow rather than a blanket stack, and there
+  the value follows its own title.
+- The tree sits behind one **content inset**, and the section headings follow it: at a form
+  width of 480 px or less it is `spacing.gutter` (16 by default, never less than the row's own
+  `density.rowHorizontal`), so on a phone the tree reads as one column beside the host's own
+  inset cards; above that width `density.rowHorizontal` (8 by default) applies. The row
+  separator (`row-separator:<path>`) is drawn inside that content column instead of spanning
+  the viewport, while the row box and its reveal-highlight decoration deliberately stay
+  full-bleed.
 - A **technical-details disclosure** at the top of the tree (collapsed by default) reveals
   the raw key token and the type chip. Security, read-only, required, const, pending and
   invalid badges **always** render, collapsed or not. Opening or closing it resets

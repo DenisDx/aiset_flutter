@@ -158,13 +158,17 @@ Approval: user decisions 2026-12-06 on the five questions raised by the
 По D-5: нужно убрать несогласованность, внедряем edit:true"), on the coordinator's
 recommendations.
 
-State: implemented (2026-12-07, `aiset_core`/`aiset_flutter`). C7a/D-6 and C8
+State: implemented (2026-12-07, `aiset_core`/`aiset_flutter`), with one
+exception listed at the end of this paragraph. C7a/D-6 and C8
 landed in the P0-1 stage (user commit `85a4ead`, reviewer-accepted); D-1, D-2,
 D-3 and D-5 landed in the P0-2a/P0-2b stages (reviewer p0-2b: no behavior bugs, a
-doc-comment/cleanup follow-up landed the same day); C3 (bool rule), C4 and C7h are
-likewise implemented, with the one `1`/`1.0` parity caveat recorded in its
-bullet below. The compatibility-corpus re-baseline (P0-c) still lags: until it runs, the
-committed expectation data pins the retired baseline for these cases.
+doc-comment/cleanup follow-up landed the same day); C4 and C7h are likewise
+implemented. C3's `bool` rule is implemented, but C3's **numeric-spelling**
+rule (the last bullet below) is a confirmed requirement that is
+NOT yet implemented: the engine still keeps the retired `d4adb45` reading,
+where `merge(1, 1.0, update)` returns the `int`. The compatibility-corpus
+re-baseline (P0-c) also still lags: until it runs, the committed expectation data
+pins the retired baseline for these cases.
 
 Change:
 - `key_pattern` governance uses **fullmatch**, uniformly at every site that asks
@@ -183,21 +187,27 @@ Change:
   with the write gate. The previous split (gate allows creation, tree says `edit: false`)
   is removed.
 
-- Merge scalar conflict: a pair that differs only in numeric
-  spelling (`1` against `1.0`) stays one value and keeps the base
-  representation; a pair involving a `bool` against a non-`bool`
-  is a type conflict and the write preference selects the winner
-  (`SPEC.md` §7). `merge(1, 1.0, update)` returns the `int`, and
-  `merge(1.0, 1, update)` returns the `double`: the representation that
-  is a *conflict* is resolved by preference, while the representation
-  that is *not* a conflict is preserved. The `bool` rule is
-  the ratified C3/D-6 adoption and matches Python 0.1.1 exactly. The
-  retained `1`/`1.0` numeric equality is **not** engine parity:
-  Python 0.1.1 `_merge` has no equality test in that leaf branch and would
-  return the preferred side (`1.0`), while this product
-  keeps the `d4adb45` reading. This is a **known Dart↔0.1.1 divergence pending
-  a product decision** (the compatibility corpus cannot see it because its leaf
-  comparison is representation-blind); P0-c must not silently bless it. (C3.)
+- Merge scalar conflict (`SPEC.md` §7): every scalar pair whose values
+  differ is a conflict, and `preference` selects the winner. A pair that
+  differs only in numeric **spelling** (`1` against `1.0`) is therefore also a
+  conflict: `merge(1, 1.0, update)` returns the `double`
+  `1.0` and `merge(1, 1.0, base)` returns the `int` `1`, and the mirror
+  case `merge(1.0, 1, update)` returns the `int`. This is Python 0.1.1 parity
+  (its `_merge` leaf branch holds no equality test at all, so the
+  preferred side always wins) and it **supersedes the `d4adb45` reading**,
+  under which weak numeric equality made such a pair one value and
+  kept the base representation. A `bool` against a non-`bool` is likewise a
+  conflict resolved by `preference` (the ratified C3/D-6 adoption). The
+  relaxation is confined to the merge conflict branch: the
+  shared `sameScalarValue`/`sameTreeValue` equality used by changed-paths,
+  import diff and secret identity keeps its existing weak numeric equality,
+  which `SPEC.md` §49.3 pins separately.
+  *Verification constraint:* the compatibility corpus cannot watch this rule,
+  because its leaf comparison is representation-blind (Dart `==`, so
+  `1 == 1.0`); both `merge_int_vs_double_base` and `merge_int_vs_double_update`
+  pass under either reading. This behavior is pinned by unit
+  tests, and any future corpus-side check of it must compare numeric
+  representations explicitly rather than through the existing comparator. (C3.)
 - Descriptor composition revision: a compiled descriptor's
   revision covers the **whole composition** — the descriptor source plus
   the ordered `typedef_sources` plus, per fragment, its mount and its source

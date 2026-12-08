@@ -1326,6 +1326,18 @@ class _AisetEditorState extends State<AisetEditor> {
     ];
     // The tree body itself: the section headings and every node
     // row.
+    // report1/AISET-2 + report2/AISET-10 (A-I): the names the
+    // SHARED column is measured from — one entry per VISIBLE row, in
+    // the same `order` the rows are built from, so the column the
+    // rows align to is exactly the column the reader's
+    // titles need. Computed per build of the form; the cost is the
+    // same single-line text metrics each of those titles is
+    // laid out with anyway.
+    final rowNames = <List<String?>>[
+      for (final path in order)
+        _aiseizedNameLines(
+            controller, model[path]!, _technicalDetails, chromeOf(context)),
+    ];
     final treeRows = <Widget>[
       // `proposal_1.md` VISUAL row 2: the tree reads as a form with
       // clear section headings, so every TOP-LEVEL CONTAINER's
@@ -1475,10 +1487,11 @@ class _AisetEditorState extends State<AisetEditor> {
               if (!surfaceHeight.isFinite ||
                   !_aisetUsePinnedChrome(surfaceHeight, formWidth, scale)) {
                 return _formColumn(
+                  names: rowNames,
                   // The pre-AISET-1 shape, unchanged: everything
                   // inside ONE `SingleChildScrollView`, so a host that
                   // scrolls the editor itself loses nothing.
-                  SingleChildScrollView(
+                  child: SingleChildScrollView(
                     key: const ValueKey<String>('aiset-editor-scroll'),
                     child: Column(
                       key: const ValueKey<String>('aiset-editor-tree'),
@@ -1522,6 +1535,7 @@ class _AisetEditorState extends State<AisetEditor> {
                 );
               }
               return _formColumn(
+                names: rowNames,
                 // `proposal_1.md` VISUAL row 2's centered, capped
                 // form is ONE `Column` again, and it is now the
                 // whole pinned layout: `aiset-editor-tree` keeps
@@ -1530,7 +1544,7 @@ class _AisetEditorState extends State<AisetEditor> {
                 // `editor_row_alignment_test.dart` read its left
                 // edge and its width, and the row-alignment
                 // measures are taken relative to it).
-                Column(
+                child: Column(
                   key: const ValueKey<String>('aiset-editor-tree'),
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1624,10 +1638,26 @@ class _AisetEditorState extends State<AisetEditor> {
   /// tree share ONE capped width — the dividers and
   /// the columns of the rows line up across the
   /// chrome boundary, which is what "a centered form" means.
-  static Widget _formColumn(Widget child) => Center(
+  /// The ui-2 round added the row GRID to this wrapper, for one
+  /// reason: the shared name column and the content inset are
+  /// properties of the FORM, so the one place that knows the form
+  /// width is the place that must publish them (see
+  /// `_RowGridScope` in `editor_rows.dart`). Both layout
+  /// shapes go through here, so the tree rows of the pinned shape and
+  /// of the fallback shape align to the same measured column.
+  static Widget _formColumn(
+          {required List<List<String?>> names, required Widget child}) =>
+      Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: _kAisetFormMaxWidth),
-          child: SizedBox(width: double.infinity, child: child),
+          // The row grid is installed INSIDE the cap so
+          // the scope's own `LayoutBuilder` reads the FORM width
+          // (the width every row and every pinned chrome
+          // row wraps at), never an uncapped host surface.
+          child: SizedBox(
+            width: double.infinity,
+            child: _RowGridScope(names: names, child: child),
+          ),
         ),
       );
 
@@ -2847,11 +2877,20 @@ class _SectionHeading extends StatelessWidget {
     final paint = AisetPaint.of(context);
     final binding = model[sectionPath]!;
     final title = _resolvedTitle(controller, binding, chrome);
+    // report2/AISET-11: the heading belongs to the tree's CONTENT
+    // column, so it carries the SAME horizontal inset as a row
+    // block. Before this it started at the form
+    // edge (0 px at depth 0) while the rows under it were padded,
+    // which is half of what read as full-bleed on a phone.
+    final inset =
+        _AisetRowGrid.maybeOf(context)?.contentInset ??
+            paint.density.rowHorizontal;
     return Padding(
       // The heading sits between the section's last sibling
       // and its first row; `rowGap` is the shipped small vertical
       // gap, so this adds no new spacing token.
-      padding: EdgeInsets.only(top: paint.spacing.rowGap),
+      padding: EdgeInsets.only(
+          left: inset, right: inset, top: paint.spacing.rowGap),
       child: Semantics(
         // The key addresses the heading of a SECTION, so it is the
         // section pointer rather than the row that follows it.

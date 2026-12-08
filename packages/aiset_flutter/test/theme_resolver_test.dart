@@ -338,12 +338,31 @@ void main() {
       // resolver (equal to the token border under every projected or
       // default theme — see the pin group and the note in
       // theme_resolve.dart).
+      //
+      // TEST RETARGETED by `ui-2-layout` (report2/AISET-11): this read
+      // the rule off the ROW BLOCK's `BoxDecoration.border.bottom`, i.e.
+      // off the full-bleed box. The rule is no longer that box's border —
+      // the box keeps only the reveal-highlight fill so its geometry
+      // survives — it is the keyed `row-separator:<path>` box
+      // inset to the content column. The COLOR CONTRACT asserted here
+      // is unchanged: a host scheme drives it.
+      final separator = tester.widget<ColoredBox>(
+          find.descendant(
+              of: key('row-separator:/ui/volume'),
+              matching: find.byType(ColoredBox)));
+      expect(separator.color, hostOutline,
+          reason: 'the inset rule is still `paint.border` = '
+              'scheme.outline, not a literal');
+      // And the row block itself keeps NO border: the
+      // highlight box is the row's full-bleed box, the rule is content.
       final row = tester.widget<Container>(find
           .ancestor(
               of: key('row-title:/ui/volume'), matching: find.byType(Container))
           .first);
-      final border = (row.decoration as BoxDecoration).border! as Border;
-      expect(border.bottom.color, hostOutline);
+      final decoration = row.decoration as BoxDecoration;
+      expect(decoration.border, isNull,
+          reason: 'the separator left the row decoration (AISET-11), so a '
+              'host border here would be a second, full-bleed rule');
       final metadata = tester.widget<DecoratedBox>(find
           .ancestor(
               of: key('row-type:/ui/volume'),

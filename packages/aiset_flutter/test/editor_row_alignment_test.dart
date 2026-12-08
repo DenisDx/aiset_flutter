@@ -1,4 +1,5 @@
 import 'package:aiset_flutter/aiset_flutter.dart';
+import 'package:aiset_flutter/src/widgets/theme_resolve.dart' show AisetPaint;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -49,11 +50,6 @@ void main() {
   double contentLeft(int depth) =>
       density.rowHorizontal + spacing.indent * depth;
 
-  /// The name column's fixed width, mirrored from the private
-  /// `_kAisetNameColumnWidth` in `editor_rows.dart`. A layout
-  /// constant, not a theme token (see the doc there).
-  const double kNameColumnWidth = 260;
-
   /// The gap between the name column and the value group, mirrored
   /// from `_kAisetValueColumnGap`.
   const double kValueColumnGap = 12;
@@ -89,6 +85,14 @@ void main() {
   // viewport. A centered form preserves every
   // depth-indent and title/value/toggle-slot relationship inside the
   // tree — that is exactly what these assertions are for.
+  /// [keyName]'s rect, anchored on the form's own
+  /// left edge, so a centered or capped surface shifts no
+  /// measurement.
+  Rect rectRel(WidgetTester tester, Rect tree, String keyName) {
+    final r = tester.getRect(key(keyName));
+    return Rect.fromLTWH(r.left - tree.left, r.top, r.width, r.height);
+  }
+
   double leftOf(WidgetTester tester, String keyName) =>
       tester.getTopLeft(key(keyName)).dx -
       tester.getTopLeft(key('aiset-editor-tree')).dx;
@@ -202,78 +206,169 @@ void main() {
   // -- ALIGN-03: values align across siblings (row 2) ----------------------
 
   group('ALIGN-03: the value column starts at one x across siblings', () {
+    // TEST RETARGETED by `ui-2-layout` (report1/AISET-2 +
+    // report2/AISET-10). This group used to pin the
+    // RETIRED mechanism twice over: the value column at
+    // `contentLeft(depth) + toggleSlot + 260 + gap`, i.e. BOTH a
+    // FIXED 260 px name column (AISET-2's dead gutter) AND a value x
+    // that moved by one `indent` per depth (AISET-10's measured
+    // symptom: "x≈625 at depth 0 vs x≈664 at depth 1").
+    // The contract it now pins is the one the two reports ask
+    // for: ONE value column for the WHOLE tree, whatever
+    // the depth, and a column width the painted
+    // names actually need. The alignment assertion is not
+    // weakened: it is the same equality over the same sibling sets,
+    // now across depths as well as within one.
     testWidgets('sibling rows whose titles differ in width put '
-        'their `row-value` at the SAME left edge at the capped '
-        'wide width — in both disclosure states', (tester) async {
+        'their `row-value` at ONE left edge at the capped wide width, at '
+        'EVERY depth and in both disclosure states — and the shared '
+        'column is the widest painted name, not the retired '
+        '260 px cap', (tester) async {
       await pumpEditor(tester);
 
       // The tree is the capped 840 form here (viewport
-      // 1200), so every row really is in the TWO-COLUMN shape:
-      // the content box is 840 - 2 * rowHorizontal =
-      // 824 wide, and after the toggle slot it hands the flow
-      // 824 - toggleSlot = 798 >= 2 * 260 + 6 + 2 * 12 =
-      // 550, which is the threshold.
+      // 1200), so every row really is in the TWO-COLUMN shape.
       final tree = tester.getRect(key('aiset-editor-tree'));
       expect(tree.width, closeTo(840, 0.01),
           reason: 'precondition: a capped, centered wide form');
 
-      // `/ui` is the depth-1 CONTAINER sibling (its value
-      // is the `{…}` marker); `/pinned`, `/locked` and `/must`
-      // are the depth-1 LEAF siblings. Four different title
-      // widths, one expected value x.
-      //
-      // COLLAPSED (the shipped default) first: the name column holds
-      // only the title, and the value group still starts
-      // at the same fixed x.
-      for (final path in ['/ui', '/pinned', '/locked', '/must']) {
-        expect(leftOf(tester, 'row-value:$path'),
-            closeTo(contentLeft(1) + spacing.toggleSlot + kNameColumnWidth + kValueColumnGap, 0.01),
-            reason: 'every sibling\'s value column starts at the name '
-                'column edge + the fixed name column + the '
-                'inter-column gap, whatever the title width '
-                '($path)');
-      }
-      // The point of the whole exercise, stated WITHOUT
-      // reference to the constant: the four values share one x.
-      final collapsedXs = [
-        for (final path in ['/ui', '/pinned', '/locked', '/must'])
-          leftOf(tester, 'row-value:$path'),
+      // Depth 0, 1 and 2 in one set: `/ui` and `/pinned`
+      // are depth-1 siblings, `/ui/volume` a depth-2
+      // child, the root row depth 0. Four different title
+      // widths, THREE different depths, one expected value x.
+      const depth1 = ['/ui', '/pinned', '/locked', '/must'];
+      const depth2 = [
+        '/ui/volume', '/ui/voice', '/ui/mode', '/ui/sound', //
+        '/api/token', '/api/host', '/tags/0', '/profiles/p1',
       ];
-      expect(collapsedXs.toSet().length, 1,
-          reason: 'identical value x across siblings: $collapsedXs');
+      final all = <String>[
+        '',
+        ...depth1,
+        ...depth2,
+      ];
+
+      // COLLAPSED (the shipped default) first: the name column holds
+      // only the title.
+      final xs = [for (final path in all) leftOf(tester, 'row-value:$path')];
+      expect(xs.toSet().length, 1,
+          reason: 'ONE value x across siblings AND across depths: $xs');
+
+      // A-I: the shared column is the widest name the
+      // tree paints, so a short title no longer opens a fixed
+      // gutter. Derived INDEPENDENTLY of the implementation: the
+      // painted `row-title:` texts, measured at the theme's own
+      // `title` shape and the ambient text scale.
+      final paint = AisetPaint.of(tester.element(key('aiset-editor-tree')));
+      final scaler = MediaQuery.textScalerOf(
+          tester.element(key('aiset-editor-tree')));
+      double widest = 0;
+      for (final path in all) {
+        final text = tester
+            .widget<Text>(key('row-title:$path'))
+            .data!;
+        final tp = TextPainter(
+          text: TextSpan(text: text, style: paint.typography.title),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        if (tp.width > widest) widest = tp.width;
+        tp.dispose();
+      }
+      // value x = inset + toggleSlot + COLUMN + gap,
+      // so the column is what is left after the three known terms.
+      final column = xs.first -
+          density.rowHorizontal -
+          spacing.toggleSlot -
+          kValueColumnGap;
+      expect(column, closeTo(widest, 1.0),
+          reason: 'the shared column IS the widest painted name '
+              '($widest px), not a reserved constant');
+      expect(column, lessThan(260),
+          reason: 'non-vacuity: this fixture\u2019s names fit inside LESS than '
+              'the retired 260 px column, so a re-hardcoded 260 fails here');
+
+      // And the depth-1 / depth-2 rows really DO have
+      // different content edges — the equality above is
+      // therefore about the value column, not about a tree that
+      // stopped indenting at all (report2/AISET-10:
+      // "indentation applies to the name only").
+      expect(leftOf(tester, 'row-title:/ui/volume'),
+          greaterThan(leftOf(tester, 'row-title:/ui')),
+          reason: 'the name still carries its depth indent');
+      expect(leftOf(tester, 'row-title:/ui'),
+          greaterThan(leftOf(tester, 'row-title:')));
 
       // EXPANDED: the key line joins the name column and
       // the type chip joins the value group; the COLUMNS
       // do not move.
       await showTechnicalDetails(tester);
-      for (final path in ['/ui', '/pinned', '/locked', '/must']) {
-        expect(leftOf(tester, 'row-value:$path'),
-            closeTo(collapsedXs.first, 0.01),
+      for (final path in all) {
+        expect(leftOf(tester, 'row-value:$path'), closeTo(xs.first, 0.01),
             reason: 'opening the details must not move the value column '
                 '($path)');
       }
-
-      // Depth 2 is its own aligned set: the children of `/ui`
-      // and `/api` plus the array item all share one x that
-      // is exactly one `indent` step right of the depth-1 x.
-      final depth2 = [
-        '/ui/volume',
-        '/ui/voice',
-        '/ui/mode',
-        '/ui/sound',
-        '/api/token',
-        '/api/host',
-        '/tags/0',
-        '/profiles/p1',
-      ];
-      for (final path in depth2) {
-        expect(leftOf(tester, 'row-value:$path'),
-            closeTo(collapsedXs.first + spacing.indent, 0.01),
-            reason: 'a depth-2 sibling aligns one indent step from the '
-                'depth-1 column ($path)');
-      }
     });
 
+    testWidgets('the COMPACT flow shape survives at a narrow form: no '
+        'row aligns to a shared column x, each value follows '
+        'its own title, and nothing escapes the surface '
+        '\u2014 report2/AISET-10, A-III', (tester) async {
+      tester.view.physicalSize = const Size(360, 4000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final controller = await openRenderController();
+      await tester.pumpWidget(AisetEditor(controller: controller));
+      await tester.pump();
+
+      final tree = tester.getRect(key('aiset-editor-tree'));
+      expect(tree.width, closeTo(360, 0.01),
+          reason: 'precondition: a genuinely narrow form');
+
+      // Two depth-2 siblings whose titles differ by 16 px:
+      // in the TWO-COLUMN shape both values sit at one shared x; in the
+      // flow shape each value takes the place right after its own
+      // title (or a run of its own, starting at the content edge).
+      final volumeTitle = rectRel(tester, tree, 'row-title:/ui/volume');
+      final volumeValue = rectRel(tester, tree, 'row-value:/ui/volume');
+      final voiceTitle = rectRel(tester, tree, 'row-title:/ui/voice');
+      final voiceValue = rectRel(tester, tree, 'row-value:/ui/voice');
+
+      // The shape's own rule (A-III): a value never
+      // is stranded past its title\u0027s line
+      // without moving down instead.
+      for (final (title, value) in [
+        (volumeTitle, volumeValue),
+        (voiceTitle, voiceValue),
+      ]) {
+        final followsOnTheLine = value.left >= title.right;
+        final movedToItsOwnRun = value.top >= title.bottom;
+        expect(followsOnTheLine || movedToItsOwnRun, isTrue,
+            reason: 'a flow part either follows its title or takes a '
+                'run of its own');
+      }
+      // Non-vacuity in the OTHER direction: a shared
+      // column x at this width would mean the fixed
+      // name column was forced where the two columns
+      // cannot fit (the shape this test exists to distinguish).
+      expect(volumeValue.left == voiceValue.left, isFalse,
+          reason: 'two titles of two different widths put their values at '
+              'two different x\u0027es in the flow shape');
+      // Nothing is stranded past the surface, and the
+      // compact content inset is the form gutter the
+      // rows are padded by (report2/AISET-11).
+      expect(volumeValue.right, lessThanOrEqualTo(tree.right + 0.01));
+      expect(voiceValue.right, lessThanOrEqualTo(tree.right + 0.01));
+      final contentEdge = AisetTheme.fallback.spacing.gutter +
+          AisetTheme.fallback.spacing.indent * 2 +
+          AisetTheme.fallback.spacing.toggleSlot;
+      expect(voiceValue.left, closeTo(contentEdge, 0.01),
+          reason: 'the value that had to wrap starts at its row\u0027s '
+              'content edge, not behind the title');
+      expect(tester.takeException(), isNull,
+          reason: 'the compact stack overflows nothing at 360 px');
+    });
   });
 
   // -- ALIGN-02: one leading slot for container AND leaf rows -------------
