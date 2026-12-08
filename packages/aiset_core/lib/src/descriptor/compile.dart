@@ -274,7 +274,12 @@ DescriptorNode? _dynamicChild(DescriptorNode node, String token) {
     return null;
   }
   final pattern = node.keyPattern;
-  if (pattern != null && pattern.isNotEmpty && !_prefixMatch(pattern, token)) return null;
+  // The ONE governance entry point: a pattern outside the accepted
+  // dialect governs no key here either, exactly as in the validator,
+  // the resolver and the write gate (`SPEC.md` §5, D-1).
+  if (pattern != null && pattern.isNotEmpty && !governsKey(pattern, token)) {
+    return null;
+  }
   return additional;
 }
 
@@ -296,9 +301,6 @@ bool _isPlainIndex(String token) {
   }
   return token == '0' || !token.startsWith('0');
 }
-
-bool _prefixMatch(String pattern, String subject) =>
-    RegExp(pattern).matchAsPrefix(subject) != null;
 
 // -- compilation ----------------------------------------------------------
 
@@ -361,7 +363,7 @@ CompiledDescriptor compileDescriptor(
   return CompiledDescriptor(
     root: root,
     source: source,
-    revision: descriptorRevision(source),
+    revision: compositionRevision(source, typedefSources, fragments),
     project: data['project'] is String ? data['project'] as String : null,
     configVersion: data['config_version'] is String
         ? data['config_version'] as String
@@ -828,6 +830,16 @@ bool _defaultSatisfies(Object? value, DescriptorNode node) {
   switch (node.type) {
     case 'int':
       if (!_withinExactRange(value)) return false;
+      break;
+    case 'number':
+      // A whole-number default is refused past the
+      // interoperable exact range here too: the constraint walk
+      // reports the same value as `exact_range`
+      // (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+      // semantics", decision D-2), and a descriptor whose own default the
+      // validator would reject is not a valid descriptor. A fractional
+      // default is not the range rule's subject.
+      if (_isExactInteger(value) && !_withinExactRange(value)) return false;
       break;
     case 'object':
       final map = value as Map<String, Object?>;

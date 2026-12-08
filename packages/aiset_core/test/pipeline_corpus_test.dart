@@ -101,8 +101,11 @@ void main() {
           reason: 'REV-01 needs the absent, stale-source and '
               'stale-descriptor refusals');
 
-      // Every rejection and every dry run proves the byte-identity of the
-      // stored source and of the service's own session view.
+      // Every rejection and every dry run proves the byte-identity
+      // of the stored source and of the service's own session view.
+      // A registered divergence whose correction is a STORE would need
+      // an explicitly report-id-anchored exemption here; none exists today,
+      // so the guard stays strict for every rejection and dry run.
       for (final testCase in [...rejected, ...dry]) {
         final expected = testCase.expected;
         if (expected['result'] == 'setup_error') continue;

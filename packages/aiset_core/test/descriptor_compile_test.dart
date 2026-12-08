@@ -100,20 +100,35 @@ void main() {
       expect(compiled.nodeAt('/s/other'), isNull);
     });
 
-    test('a key_pattern is matched as a prefix, not a full match', () {
-      // The baseline tests keys with re.match, which anchors at the start
-      // and lets the rest go unmatched. A pattern that must cover the whole key
-      // says so with `$`.
+    test('a key_pattern must exhaust the key: a full match, not a prefix', () {
+      // `SPEC.md` §5, `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted
+      // engine semantics" (decision D-1). The governance is
+      // a full match on both engines, so a leading-anchored
+      // pattern governs only the keys it exhausts; the
+      // retired prefix reading let `^w` govern `worker`.
+      // Because the predicate anchors both ends itself, a
+      // `$` at the end of a pattern is redundant rather than
+      // required — the `^w$` case below is a spelling of
+      // the same answer, not the way to get it.
       final compiled = compileDescriptor(
           '{ descriptor_version: "1.0", root: { type: "object", children: {'
               ' s: { type: "object", key_pattern: "^w", additional_children: { type: "int" } } } } }');
-      expect(compiled.nodeAt('/s/worker')!.type, equals('int'));
-      expect(compiled.nodeAt('/s/x-worker'), isNull);
+      expect(compiled.nodeAt('/s/w')!.type, equals('int'));
+      expect(compiled.nodeAt('/s/worker'), isNull,
+          reason: 'a prefix-only match governs nothing');
       final anchored = compileDescriptor(
           '{ descriptor_version: "1.0", root: { type: "object", children: {'
               ' s: { type: "object", key_pattern: "^w\$", additional_children: { type: "int" } } } } }');
       expect(anchored.nodeAt('/s/w')!.type, equals('int'));
-      expect(anchored.nodeAt('/s/worker'), isNull);
+      expect(anchored.nodeAt('/s/worker'), isNull,
+          reason: 'the explicit dollar-anchored spelling keeps the same answer');
+      // The anchored idiom that meant "starts with w" before now
+      // needs `.*` to mean the same thing.
+      final covered = compileDescriptor(
+          '{ descriptor_version: "1.0", root: { type: "object", children: {'
+              ' s: { type: "object", key_pattern: "^w.*", additional_children: { type: "int" } } } } }');
+      expect(covered.nodeAt('/s/worker')!.type, equals('int'));
+      expect(covered.nodeAt('/s/x-worker'), isNull);
     });
 
     test('an empty key addresses a child named by the empty string', () {

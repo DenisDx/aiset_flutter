@@ -454,3 +454,45 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
 - [ ] **T-91 / S4g** demo app: seed ColorScheme Material 3 base, AppBar, proper spacing; settings document extended with an `appearance` section (mode:system|light|dark, seed color, font size, density) and many more fields for amendment-48 (a dozen or more: all families, placeholders, secret, read-only/const, union, nested); day/night: system default on Android/iOS; a header icon toggles themeMode on Web; themeMode + colors persisted to settings via Apply (round trip). path_provider fix in the example only (library ban stands, shells_test.dart:333). README documents both (T-88).
 - [x] **T-92 / S4h** superseded by the T-92 line above — same scope, the
       gate ran on 2026-11-19 with the same residuals listed there.
+- [ ] **T-112** aiset_flutter defect reports 1+2 queue (user 2026-12-06/07; cite as `report1/AISET-N`/`report2/AISET-N` — numbers collide with proposal_1.md's AISET-1..7):
+      **ui-1 + ui-1-fixes COMPLETE, reviewer ACCEPT-FOR-COMMIT 2026-12-08, awaiting the user's
+      commit** (reserve model, overflow guard, band coverage, fallback order, search-field
+      focus/Tab/semantics, technical-details into pinned chrome). Note: the whole
+      pinned-chrome feature and its four test files are UNCOMMITTED working-tree work —
+      `85a4ead` still has the pre-ui-1 `SingleChildScrollView` layout, so this lands as
+      new behavior, not a modification of shipped code.
+      report2/AISET-9 **RESOLVED** (closing the CORRECTION NOTE below): the pointer tap already
+      focused the field in-harness, so the report's symptom is the field being scrolled away
+      (report1/AISET-1's second half), now pinned. The real defect was semantic — the
+      field's node reported `isEnabled=false` because `EditableText` publishes
+      `enabled: _hasInputConnection`, which never becomes true without a live input client;
+      fixed with the field's own `Semantics(enabled: true, textField: true)` ancestor, and
+      measured to leak nothing outward (in the same tree `toolbar-apply` and row toggles still
+      report `enabled=false`). Tab is pinned twice: the `FocusNode.nextFocus()` walk in a
+      bare tree, and a real `Tab` key event reaching the field under a `MaterialApp` host.
+      ui-2 merged layout round: report1/AISET-2 (fixed 260 px name column) + report2/AISET-10 (shared value column across depths) + report2/AISET-11 (compact-width form inset, separator inset);
+      ui-3 view-commands round: report1/AISET-3 (`showAbsent` toggle — controller/model exist, no UI) + report2/AISET-6 (Expand all / Collapse all toolbar buttons; ARB 239→241 legit move — UI1-ARB-01 + TEST.md count; host strip in aiui removable after; must not widen expansion vs absent-read_only create semantics — SPEC_.md D-5);
+      ui-4 report2/AISET-8 chip touch targets ≥44×44 (hit-rect test, not painted-rect);
+      ui-5 report2/AISET-7 read-only cell selection (per-cell, NOT a global SelectionArea — would swallow inline-editor drags and defeat masked secrets); overlaps T-77 a11y hit-zone debt.
+      Earlier in this cycle AISET-9 was recorded as `UNRESOLVED-VERIFIED`
+      (the inert-field claim could not be settled statically) and an even earlier
+      draft wrongly called it a verified non-issue — that retraction stands as a
+      process note. The ui-1-fixes arbiter test settled it; see
+      the RESOLVED entry above and memory/history.md 2026-12-07/08.
+- [ ] **T-113** Horizontal RenderFlex overflow class in `aiset_flutter` (found while
+      making the ui-1 acceptance grid exception-free; ALL THREE are
+      pre-`85a4ead`, verified by re-running the probe against the pre-round lib,
+      so none is a ui-1 regression; reviewer sweep captured each site's `file:line`
+      over 90 configurations):
+      - `lib/src/widgets/aiset_editor.dart:3423` Doctor repair-action Row
+        (keys `doctor-safe-repair`, `doctor-apply`): 332 px at 360/1.0×, up to
+        2306 px; overflows at 360 for every text scalar and at 840/1280 from 2× up,
+        whenever a Doctor report is open.
+      - `lib/src/widgets/aiset_editor.dart:3564` Doctor class Row: 16–412 px at ≤240 width, ≥2×.
+      - `lib/src/widgets/editor_toolbar.dart:933` `_DraftRow` Row: 80–140 px at ≤240 width, 4×.
+      Fix is the same one-line `Row`→`Wrap` treatment already applied to the
+      `_SearchResults` header, the `_DraftPanel` header and the masked-secret value row in
+      ui-1-fixes — but it needs a scope decision first, and the new pinned-chrome
+      band deliberately caps and self-scrolls, so a band-internal horizontal
+      overflow is outside what the reserve model claims. Not covered by the ui-1 grid:
+      that grid never opens Doctor.

@@ -48,10 +48,11 @@ import 'test_utils/render_fixtures.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  /// The narrow proposal width: the one surface where the
-  /// PRE-EXISTING draft-panel header overflow (finding
-  /// P1V2-DRAFT-360-01, `editor_toolbar.dart:779`, out of this
-  /// slice's scope) can be tripped by a test that stages.
+  /// The narrow proposal width. It used to be the surface where the
+  /// draft-panel header overflow (finding P1V2-DRAFT-360-01) was
+  /// reported by any test that staged; that header is a
+  /// `Wrap` now, so the constant only names the narrow half of the
+  /// narrow-vs-wide pair this file measures.
   const double kNarrowWidth = 360;
 
   Future<AisetEditorController> pumpEditor(
@@ -171,7 +172,10 @@ void main() {
   // -- 1. activation -----------------------------------------------------
 
   group('a closed-set chip answers the keyboard', () {
-    for (final (width, label) in const [(360.0, '360'), (1280.0, '1280')]) {
+    for (final (width, label) in const [
+      (kNarrowWidth, '360'),
+      (1280.0, '1280')
+    ]) {
       testWidgets('at ${label}px ENTER on the opposite bool chip selects it, '
           'and ENTER on Stage records the draft — nothing saves',
           (tester) async {
@@ -200,29 +204,19 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await settle(tester);
 
-        // Finding P1V2-DRAFT-360-01 (pre-existing, NOT caused by
-        // this slice): at a 360px surface the `_DraftPanel` HEADER `Row`
-        // (`editor_toolbar.dart:779`, out of this slice's scope) overflows by
-        // 74px the moment a draft exists, because the title
-        // and the `Clear` button are both intrinsic-width children of a
-        // plain Row. Verified against the pre-row-2 code: the
-        // identical 74px overflow. This test DRAINS exactly that
-        // one known exception (asserting it is the
-        // ONLY one) so the keyboard path it covers
-        // is still exercised at 360; the fix belongs to the
-        // toolbar file, not here.
-        final pending = tester.takeException();
-        if (width == kNarrowWidth) {
-          expect('$pending', contains('A RenderFlex overflowed by 74 pixels'),
-              reason: 'the 360px keyboard run must trip ONLY the known '
-                  'draft-panel header defect (finding '
-                  'P1V2-DRAFT-360-01); anything else is a new failure');
-          expect(tester.takeException(), isNull,
-              reason: 'exactly one known exception, no others');
-        } else {
-          expect(pending, isNull,
-              reason: 'the wide run trips no layout error at all');
-        }
+        // Finding P1V2-DRAFT-360-01 IS FIXED: the
+        // `_DraftPanel` header used to be a plain `Row` whose
+        // intrinsic-width children overflowed a 360 px surface
+        // by 74 px the moment a draft existed, and this test used to
+        // DRAIN exactly that one known exception ("the fix belongs
+        // to the toolbar file, not here"). The header is a `Wrap`
+        // now (`editor_toolbar.dart`), so the keyboard run is
+        // expected to trip NO layout error at either width —
+        // the assertion is stronger than the old
+        // "exactly one known exception".
+        expect(tester.takeException(), isNull,
+            reason: 'the keyboard path trips no layout error at any width '
+                '(P1V2-DRAFT-360-01 fixed by the Wrap header)');
 
         expect(controller.pendingOperations, hasLength(1),
             reason: 'the keyboard path staged exactly one operation');

@@ -316,8 +316,8 @@ final class AisetService {
 
   /// The node the descriptor makes answerable for the value at [pointer]: its
   /// declared node, or — for a position the pointer lookup does not resolve,
-  /// such as an undeclared key — the parent's governance (`SPEC_.md` 38,
-  /// report A25).
+  /// such as an undeclared key — the parent's governance (the one
+  /// `key_pattern` predicate of D-1; `SPEC.md` §5).
   ///
   /// This is the ONE resolution every SEC-01 read surface answers the
   /// secret question with — the value views and the root gate of

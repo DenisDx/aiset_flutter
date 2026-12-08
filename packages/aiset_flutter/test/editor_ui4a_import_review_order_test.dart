@@ -337,7 +337,7 @@ void main() {
       final epochBefore = controller.draftEpoch;
       expect(stagedBefore, 1, reason: 'fixture: one operation is staged');
 
-      await tester.tap(key('search-field'), warnIfMissed: false);
+      await tester.tap(key('search-field'));
       await tester.pump();
       await tester.enterText(key('search-field'), 'vol');
       await settle(tester);
@@ -360,7 +360,7 @@ void main() {
 
       // Refocus the search field (the review does not steal it; the
       // explicit refocus only makes the precondition observable).
-      await tester.tap(key('search-field'), warnIfMissed: false);
+      await tester.tap(key('search-field'));
       await tester.pump();
       expect(search.focusNode.hasFocus, isTrue,
           reason: 'precondition: focus is on the search field at the moment of '

@@ -38,29 +38,36 @@ Map<String, Object?> tArr(List<Map<String, Object?>> items) =>
     {'k': 'array', 'v': items};
 
 /// One provenance entry, in the shape the baseline records.
+///
+/// A multi-reference entry has no `variable`: the
+/// C7h emission rule puts every occurrence into `variables` as
+/// `{name, source}` records plus the level `source`, and those
+/// cases are plain (generator-executed) — the retired A22
+/// correction blocks and their `multiProv` builder were
+/// removed with the 0.1.1 convergence.
 Map<String, Object?> prov({
   required String kind,
   String? variable,
   String? source,
-  List<String>? variables,
 }) =>
     tObj({
       'kind': tStr(kind),
       if (variable != null) 'variable': tStr(variable),
-      if (variables != null) 'variables': tArr([for (final v in variables) tStr(v)]),
       if (source != null) 'source': tStr(source),
     });
 
-/// A corrected provenance map for a value built from several variables.
-Map<String, Object?> multiProv(String path, List<String> names, {String? source}) =>
-    tObj({
-      path: tObj({
-        'kind': tStr('environment'),
-        'variable': tStr(names.first),
-        'variables': tArr([for (final name in names) tStr(name)]),
-        if (source != null) 'source': tStr(source),
-      }),
-    });
+/// A corrected provenance map for a value built from several references:
+/// the emission rule aiset 0.1.1 fixed and this product adopted
+/// (C7h, `SPEC_.md` "adopted engine semantics") — every contributing
+/// reference in text order as `{name, source}` records, plus the level
+/// `source` of the highest-precedence contributor, and NO singular
+/// `variable` key in this shape.
+///
+/// The corpus areas that needed it are now plain cases:
+/// the executed 0.1.1 result is this shape, so the
+/// generator records it as the expectation and the
+/// divergence blocks are removed (the A22-class
+/// correction converged upstream, like the C7b set).
 
 Map<String, Object?> issue(
   String rule,
@@ -226,6 +233,18 @@ final String keyPatternDescriptor = '''
          additional_children: { type: "string", env: { allowed: true } } },
 } } }
 ''';
+
+/// [keyPatternDescriptor] with the pattern written to
+/// cover the key it governs.
+///
+/// `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+/// semantics" (decision D-1) makes `key_pattern` a
+/// full match, so `^ok` governs `ok` alone. The pair case needs a
+/// pattern that exhausts `okA`: the anchored `^ok.*` is the
+/// spelling that keeps it about a key the object DOES
+/// govern.
+final String keyPatternDescriptorMatched = keyPatternDescriptor
+    .replaceFirst('key_pattern: "^ok"', r'key_pattern: "^ok.*"');
 
 /// A union whose two alternatives declare the same key with different
 /// conversions; the case where resolution has to pick one.
@@ -393,48 +412,29 @@ List<CorpusCase> _textCases() {
         const ['inline-default', 'empty'], '\${V:-}', valueLayers()),
     t('text_default_with_spaces', 'The inline default keeps its spaces.',
         const ['inline-default', 'whitespace'], '\${V:-a b}', valueLayers()),
-    t(
-      'text_adjacent_placeholders',
-      'Two placeholders with nothing between them.',
-      const ['syntax', 'adjacent', 'provenance', 'A22'],
-      '\${A}\${B}',
-      valueLayers(environ: {'A': '1', 'B': '2'}),
-      divergence: _corrected(
-        id: 'A22',
-        report: 'A22',
-        note: 'The baseline records provenance inside the substitution loop, so only the last '
-            'placeholder of a string survives: this value is attributed to B alone. The Dart '
-            'implementation names every contributing variable and keeps '
-            'the single-variable shape byte-identical.',
-        corrected: {
-          'ok': true,
-          'output': '12',
-          'issues': <Object?>[],
-          'provenance': multiProv('/value', ['A', 'B']),
-        },
-      ),
-    ),
+    // A22 is CLOSED in aiset 0.1.1: the baseline now
+    // accumulates every contributing reference and records
+    // the whole list plus the highest-precedence source
+    // (`resolver.py` `_record_contributors`). The ratified adoption
+    // (C7h, `SPEC_.md` "adopted engine semantics") moved this
+    // product onto that exact emission rule, so the corrected
+    // expectation and the observed baseline result are
+    // one shape — the divergence blocks this used to carry would
+    // trip the staleness guard and are removed. A
+    // single reference still keeps the plain `{variable}`
+    // shape with `source` omitted for the environment; a
+    // multi-reference value names every reference in text order,
+    // repeats included, and carries NO singular `variable`.
+    t('text_adjacent_placeholders', 'Two placeholders with nothing between them.',
+        const ['syntax', 'adjacent', 'provenance', 'A22-closed'],
+        '\${A}\${B}',
+        valueLayers(environ: {'A': '1', 'B': '2'})),
     t('text_repeated_placeholder', 'The same variable twice.', const ['repeated'],
         '\${V}/\${V}', valueLayers(environ: one)),
-    t(
-      'text_many_placeholders',
-      'Three placeholders in one string.',
-      const ['adjacent', 'provenance', 'A22'],
-      '\${A}-\${B}-\${C}',
-      valueLayers(environ: {'A': '1', 'B': '2', 'C': '3'}),
-      divergence: _corrected(
-        id: 'A22',
-        report: 'A22',
-        note: 'Same defect as text_adjacent_placeholders: three variables contribute, one is '
-            'recorded.',
-        corrected: {
-          'ok': true,
-          'output': '1-2-3',
-          'issues': <Object?>[],
-          'provenance': multiProv('/value', ['A', 'B', 'C']),
-        },
-      ),
-    ),
+    t('text_many_placeholders', 'Three placeholders in one string.',
+        const ['adjacent', 'provenance', 'A22-closed'],
+        '\${A}-\${B}-\${C}',
+        valueLayers(environ: {'A': '1', 'B': '2', 'C': '3'})),
     t(
       'text_nested_placeholder',
       'A placeholder whose default opens another placeholder.',
@@ -532,32 +532,9 @@ List<CorpusCase> _textCases() {
     t(
       'text_provenance_multiple_variables',
       'Provenance of a string built from two variables.',
-      const ['provenance', 'multiple', 'A22'],
+      const ['provenance', 'multiple', 'A22-closed'],
       'x \${A} y \${B} z',
       valueLayers(overrides: {'A': '1'}, environ: {'B': '2'}),
-      divergence: _corrected(
-        id: 'A22',
-        report: 'A22',
-        note: 'The baseline assigns provenance inside the substitution loop, so only the LAST '
-            'placeholder survives: the entry says the value came from variable B and records '
-            'nothing about A, which came from an explicit host override. SPEC.md 6 requires '
-            'provenance to say which layer supplied a value, and the answer here is two layers. '
-            'The Dart implementation records every contributing variable and the highest-precedence '
-            'source among them, keeping the single-variable shape byte-identical to the baseline.',
-        corrected: {
-          'ok': true,
-          'output': 'x 1 y 2 z',
-          'issues': [],
-          'provenance': tObj({
-            '/value': tObj({
-              'kind': tStr('environment'),
-              'variable': tStr('A'),
-              'variables': tArr([tStr('A'), tStr('B')]),
-              'source': tStr('override'),
-            }),
-          }),
-        },
-      ),
     ),
     t('text_provenance_override', 'An override is named as the source.',
         const ['provenance'], '\${A}', valueLayers(overrides: {'A': '1'})),
@@ -765,22 +742,9 @@ List<CorpusCase> _conversionCases() {
     c(
       'conv_multiple_in_one_string',
       'Two references in one string converted to int.',
-      const ['convert', 'int', 'multiple', 'provenance', 'A22'],
+      const ['convert', 'int', 'multiple', 'provenance', 'A22-closed'],
       '{ number: "\${A}\${B}" }',
       valueLayers(environ: {'A': '1', 'B': '2'}),
-      divergence: _corrected(
-        id: 'A22',
-        report: 'A22',
-        note: 'The converted value came from two variables; the baseline provenance names only '
-            'the last one.',
-        corrected: {
-          'ok': true,
-          'effective': tObj({'number': tInt('12')}),
-          'issues': <Object?>[],
-          'provenance': multiProv('/number', ['A', 'B']),
-          'inputsUnchanged': true,
-        },
-      ),
     ),
   ];
 }
@@ -1261,66 +1225,50 @@ List<CorpusCase> _governedKeyCases() => [
           },
         ),
       ),
+      // Registered divergence A25 ("which keys does this object
+      // govern" was answered three different ways by the baseline) is
+      // CLOSED in aiset 0.1.1: the default-filling, node-selection,
+      // node-lookup and validation paths were unified on
+      // `re.fullmatch`, and the adopted decision D-1 (`SPEC_.md`
+      // "Compatibility sync with aiset 0.1.1: adopted engine semantics")
+      // moved this product onto the same single predicate. These two
+      // cases now pin the unified answer directly, with no correction.
       _effective(
         'governed_key_enum_forbidden_gets_no_default',
         'A key outside key_enum is not governed, so no default is materialized for it.',
-        const ['keys', 'key-enum', 'A25'],
+        const ['keys', 'key-enum'],
         descriptor: keyEnumDescriptor,
         config: '{ s: { forbidden: {} } }',
         layers: valueLayers(),
-        divergence: _corrected(
-          id: 'A25',
-          report: 'A25',
-          note: 'The baseline implements "which keys does this object govern" three times with '
-              'three answers. Default filling ignores key_enum, so a key the '
-              'descriptor forbids receives a materialized default and provenance that claims it '
-              'came from a default; node selection for resolution ignores key_pattern, so a '
-              'key outside the pattern is still substituted. The Dart implementation applies the '
-              'same governed-key rule in both places.',
-          corrected: {
-            'ok': true,
-            'effective': tObj({
-              's': tObj({'forbidden': tObj({})}),
-            }),
-            'issues': <Object?>[],
-            'provenance': tObj({
-              '/s/forbidden': prov(kind: 'file'),
-            }),
-            'inputsUnchanged': true,
-          },
-        ),
       ),
       _effective(
         'governed_key_pattern_mismatch_not_resolved',
         'A key that fails key_pattern is not governed, so its placeholder stays literal.',
-        const ['keys', 'key-pattern', 'A25'],
+        const ['keys', 'key-pattern'],
         descriptor: keyPatternDescriptor,
         config: '{ s: { badA: "\${V}" } }',
         layers: valueLayers(environ: {'V': 'x'}),
-        divergence: _corrected(
-          id: 'A25',
-          report: 'A25',
-          note: 'Same item as governed_key_enum_forbidden_gets_no_default: resolution ignores '
-              'key_pattern, so a key the descriptor does not govern has its '
-              'placeholder substituted while node lookup and validation both refuse the '
-              'key.',
-          corrected: {
-            'ok': true,
-            'effective': tObj({
-              's': tObj({'badA': tStr('\${V}')}),
-            }),
-            'issues': <Object?>[],
-            'provenance': tObj({
-              '/s/badA': prov(kind: 'file'),
-            }),
-            'inputsUnchanged': true,
-          },
-        ),
       ),
+      // The D-1 boundary of the same pair, seen from the resolver:
+      // `^ok` still PREFIXES the key `okA`, and under the
+      // retired prefix predicate this case resolved the
+      // placeholder (which is what the id records). A full match
+      // refuses it, so the key is ungoverned and the placeholder stays
+      // literal — the same answer `badA` gets, reached from the
+      // other direction. The id is kept so the case holds its slot.
       _effective('governed_key_pattern_match_resolved',
-          'A key that matches key_pattern is governed and resolved.',
+          'A key that only prefixes key_pattern is not governed, so its '
+              'placeholder stays literal.',
           const ['keys', 'key-pattern'],
           descriptor: keyPatternDescriptor, config: '{ s: { okA: "\${V}" } }',
+          layers: valueLayers(environ: {'V': 'x'})),
+      // The governed side, which the full match still
+      // resolves: `^ok.*` exhausts the key `okA`.
+      _effective('governed_key_pattern_exhausted_resolved',
+          'A key the pattern covers end to end is governed and resolved.',
+          const ['keys', 'key-pattern'],
+          descriptor: keyPatternDescriptorMatched,
+          config: '{ s: { okA: "\${V}" } }',
           layers: valueLayers(environ: {'V': 'x'})),
     ];
 

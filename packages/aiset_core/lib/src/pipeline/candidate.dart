@@ -138,6 +138,13 @@ CandidateOutcome buildCandidate({
     final operation = operations[position];
     try {
       current = _applyAuthorized(current, base, operation, registration, principal);
+      // D-3 (`SPEC_.md` "adopted engine semantics"): exceeding the
+      // structural depth limit is a PRE-WRITE veto on the operation, not
+      // a post-splice `max_depth` issue at the deep path. The check runs on
+      // the candidate this operation produced, so the batch is
+      // refused before anything is reported or committed; the whole-document
+      // `max_depth` rule of the validator stays for every other route.
+      _refuseOverDeepCandidate(current, operation, limits);
     } on AisetVeto catch (veto) {
       if (veto.preservationConflict) {
         return CandidateOutcome._(
@@ -190,6 +197,73 @@ CandidateOutcome buildCandidate({
   }
   return CandidateOutcome._(
       candidateText: current, candidateDocument: candidate, issues: issues);
+}
+
+/// D-3 (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+/// semantics"): the write path refuses a candidate that exceeds the
+/// structural depth limit BEFORE it is reported or committed, as an
+/// `operation` veto on the operation's governed container — not as a
+/// post-splice `max_depth` issue at the deep path.
+///
+/// The check runs once per staged operation, over the subtree that operation
+/// inserted or rewrote: the batch loop turns the thrown [AisetVeto]
+/// into `operation@<operation path>` plus `vetoedOperation`, so the whole batch
+/// is refused and nothing is written (`SPEC.md` §12). Because only the
+/// addressed subtree is re-walked, an operation that does not
+/// deepen the document can never be blamed for depth it
+/// did not introduce. The `max_depth` rule itself stays a validator rule for
+/// whole-document checks — only the write-path reporting moves.
+void _refuseOverDeepCandidate(
+  String candidateText,
+  AisetOperation operation,
+  Limits limits,
+) {
+  final isSetOrAdd = operation.kind == AisetOperationKind.set ||
+      operation.kind == AisetOperationKind.add;
+  if (!isSetOrAdd) {
+    return; // only these introduce a (deeper) value; move/rename cannot
+  }
+  final valueText = operation.valueText;
+  if (valueText == null || valueText.trim().isEmpty) return; // reported elsewhere
+  // Parse just the submitted value: its own nesting is all this
+  // operation adds, so the whole candidate never needs a
+  // second walk.
+  final Object? value;
+  try {
+    value = Json5Document(valueText, origin: '<value>').storedValue();
+  } on Json5SourceException {
+    return; // a value that does not parse is reported by the ordinary stage
+  }
+
+  // `checkLimits` counts the document root at depth 0 and one more per level,
+  // and reports at `depth > maxDepth`. The value this operation writes is
+  // mounted at the address it names, so its own depth plus the number of
+  // tokens in that pointer is the absolute depth the whole-
+  // document walk would give the deepest new position.
+  // (A `set` of `/obj` of `{a:{b:{c:"1"}}}` puts `"1"` at
+  // depth 1 + 3 = 4; an `add` of `/list/-` mounts the item at
+  // depth 2 because the append token is itself one level.)
+  final mountDepth = parsePointer(operation.path, allowAppend: true).length;
+
+  var deepest = mountDepth;
+  void walk(Object? node, int depth) {
+    if (depth > deepest) deepest = depth;
+    if (node is Map<String, Object?>) {
+      for (final item in node.values) {
+        walk(item, depth + 1);
+      }
+    } else if (node is List<Object?>) {
+      for (final item in node) {
+        walk(item, depth + 1);
+      }
+    }
+  }
+
+  walk(value, mountDepth);
+  if (deepest > limits.maxDepth) {
+    throw AisetVeto(
+        'Depth exceeds ${limits.maxDepth} at \'${operation.path}\'');
+  }
 }
 
 /// The resolution and constraint walk over a candidate tree.

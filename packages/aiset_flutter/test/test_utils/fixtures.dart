@@ -37,7 +37,7 @@ const String kDescriptor = '''
       locked: { type: "string", read_only: true },
       must: { type: "int", required: true },
       tags: { type: "array", title: "Tags", children: { type: "string" } },
-      profiles: { type: "object", key_pattern: "^p", additional_children: { type: "int" } },
+      profiles: { type: "object", key_pattern: "^p.*", additional_children: { type: "int" } },
       extra: { type: "string" },
     },
   }

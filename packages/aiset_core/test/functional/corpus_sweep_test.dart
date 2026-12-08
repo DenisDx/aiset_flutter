@@ -378,7 +378,19 @@ void main() {
       expect(divergences('pipeline_operations'), equals(2),
           reason: 'the A39 family: op_drop_under_closed_object and '
               'op_batch_mixed_undeclared_and_live');
-      expect(divergences('pipeline_rejections'), equals(3),
+      // The A38 family is exactly three. The registered
+      // union drift-drop divergence (D-4, `SPEC_.md`
+      // "deliberate divergence on union drift-drop") is the catalog's
+      // fourth; it becomes a fixture divergence only when the corpus
+      // is re-pinned from the catalog, so it is named apart rather than
+      // folded into the family count (which would otherwise
+      // silently break at the re-pin).
+      expect(
+          corpus
+              .area('pipeline_rejections')
+              .where((c) => c.divergence != null && c.id != 'op_drop_union_drifted_key')
+              .length,
+          equals(3),
           reason: 'the A38 family: the two read-only and the one '
               'secret-descendant container writes');
     });

@@ -31,5 +31,6 @@ part 'compile.dart';
 part 'diagnostics.dart';
 part 'grammar.dart';
 part 'localized_text.dart';
+part 'pattern.dart';
 part 'revision.dart';
 part 'validate.dart';

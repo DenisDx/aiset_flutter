@@ -162,10 +162,67 @@ Object? _merge(
       arrayMode,
     );
   }
-  if (isArrayValue(base) || isArrayValue(update) || !sameScalarValue(base, update)) {
+  if (isArrayValue(base) || isArrayValue(update) || valuesDiffer(base, update)) {
     return _copy(prefer == MergePreference.base ? base : update);
   }
   return _copy(base);
+}
+
+/// Whether two stored SCALARS are different for the purposes of a
+/// merge conflict (`SPEC.md` §7: on a scalar conflict `preference` decides).
+///
+/// Ratified adoption of aiset 0.1.1, which removed the baseline's weak
+/// equality (Python `bool` is a subclass of `int`, so `True == 1`
+/// there): under that equality a bool/int pair looked "equal" and
+/// the preferred side was silently dropped. A type-distinct
+/// numeric pair (`1` against `true`) is now a conflict like
+/// any other and `preference` names the winner
+/// (`SPEC_.md` "adopted engine semantics"; `SPEC.md` §7).
+///
+/// `1` and `1.0` stay ONE value: a pair that differs only in numeric
+/// spelling is not a conflict here, so the base representation survives.
+/// This is a deliberate Dart-side carry-over of the retired weak equality,
+/// NOT engine parity: Python 0.1.1 `_merge` has no equality test in this leaf
+/// branch at all (`merge.py`: `return _copy(base if prefer == BASE_FIRST
+/// else update)`), so it returns the preferred side — `merge(1, 1.0, update)`
+/// is `1.0` there and `1` here. The compatibility corpus cannot detect the
+/// divergence because its leaf comparison is representation-blind
+/// (`describeMismatch` compares with Dart `==`, so `1 == 1.0`). `SPEC_.md`
+/// "adopted engine semantics" records this as a known engine divergence
+/// pending a product decision (C3).
+///
+/// Nested structures follow from the walk, not from this
+/// predicate: [_merge] recurses into two objects key by key and reaches this
+/// scalar answer at the leaf, so a
+/// base `{"a": {"x": 1}}` against an update `{"a": {"x": true}}`
+/// prefers at `x` exactly as a bare `1` vs `true`
+/// pair would. Two containers of DIFFERENT kinds (object vs array,
+/// scalar vs either) were already type conflicts the
+/// walk hands to `preference` before this predicate is asked, and
+/// it is never called with a map or a list.
+///
+/// This predicate is deliberately LOCAL to the conflict branch. The
+/// shared [sameScalarValue]/[sameTreeValue] helpers feed changed-paths,
+/// import diff and the secret pass, whose weak numeric equality is
+/// pinned behavior of its own; it stays untouched.
+bool valuesDiffer(Object? a, Object? b) {
+  if (a is bool || b is bool) {
+    // A bool is never equal to another kind, and two bools compare as
+    // themselves: `true` vs `1` differs, `true` vs `true` does not.
+    if (a is bool && b is bool) return a != b;
+    return true;
+  }
+  if (a is TemplateRef || b is TemplateRef) {
+    return !(a is TemplateRef && b is TemplateRef && a == b);
+  }
+  if (isMissing(a) || isMissing(b)) return !identical(a, b);
+  // Non-bool scalars keep the `d4adb45` reading — the retired baseline
+  // `_merge` tested `base != update` in this branch, and `1 != 1.0` was false
+  // there, so the pair is one value and the base spelling survives. Python
+  // 0.1.1 (`294f3db`) dropped that test; see the divergence note above. Every
+  // ordinary inequality (`"1"` vs `1`, `"a"` vs `"b"`, `null` vs a value) is
+  // its own conflict in either reading.
+  return !sameScalarValue(a, b);
 }
 
 /// The element-wise combination of two arrays under [mode]

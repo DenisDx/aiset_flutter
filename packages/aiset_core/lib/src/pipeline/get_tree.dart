@@ -983,16 +983,21 @@ final class _TreeWalk {
 
     // `edit`: this value may be rewritten. The root pointer is not an
     // ordinary edit target. `read_only`/`const` follow `_authorizeWrite`'s
-    // conjunctions, which refuse a stored `read_only` and an
-    // ABSENT `const` - the corner this row reports as
-    // F-V2C-4 (kept): a declared-ABSENT `read_only` child
-    // IS creatable by `set` and its row says `edit:false`.
-    // The map is a HINT and `applyOperations` stays
-    // authoritative (HUI-09); flipping it needs the design
-    // decision, not this slice.
+    // conjunctions exactly: the gate refuses a `read_only` write only
+    // while the node ADDRESSES a stored position and refuses an ABSENT
+    // `const`, so a declared-ABSENT `read_only` child is creatable and this
+    // row says `edit: true` for it (D-5, ratified
+    // `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+    // semantics"; the retired F-V2C-4 hint-vs-gate split said
+    // `edit: false` while the gate let the `set` through). The
+    // presence asked here is the same one `remove` and `exists` ask, and
+    // it is the tree-side answer of the gate's `addressesNode` predicate,
+    // which agrees with it by
+    // construction. The map is a HINT and `applyOperations` stays
+    // authoritative (HUI-09); ratified, they now agree.
     final edit = pointer.isNotEmpty &&
         declared != null &&
-        !declared.readOnly &&
+        !(declared.readOnly && !isMissing(stored)) &&
         !declared.hasConst &&
         writable(declared);
 

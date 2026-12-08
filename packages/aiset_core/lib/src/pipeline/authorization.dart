@@ -566,10 +566,13 @@ DescriptorNode? _parentNode(CompiledDescriptor descriptor, String parentPointer)
 /// Whether an object governs undeclared [key] through its dynamic children.
 ///
 /// One predicate answers the governance question everywhere in this product —
-/// `SPEC_.md` 38, report A25: the baseline implements it three times, with
-/// `re.search` in the validator and a prefix match in the node lookup and the
-/// resolver, so the three call sites disagree about which keys an object
-/// governs.
+/// the validator, the descriptor node lookup, the resolver and this
+/// write gate all route through [governsKey], the
+/// dialect-check-then-full-match entry point (`SPEC.md` §5,
+/// `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+/// semantics", decision D-1; the baseline's retired
+/// `d4adb45` split of `re.search` against a prefix match, report A25,
+/// is closed upstream and by that predicate).
 bool _governsKey(DescriptorNode node, String key) {
   if (node.additionalChildren == null) return false;
   final allowed = node.keyEnum;
@@ -579,16 +582,12 @@ bool _governsKey(DescriptorNode node, String key) {
   return true;
 }
 
-/// Whether [pattern] admits [key]: a match at the start of the key, in the
-/// accepted dialect of `docs/grammars.md` §1.
-bool keyMatchesPattern(String pattern, String key) {
-  if (!checkPatternDialect(pattern).ok) return false;
-  try {
-    return RegExp(pattern).matchAsPrefix(key) != null;
-  } on FormatException {
-    return false;
-  }
-}
+/// Whether [pattern] admits [key]: the ONE governance entry point
+/// [governsKey] — the accepted dialect of `docs/grammars.md` §1
+/// checked once, then the full match. Kept as the pipeline's name
+/// for the question (it is the host-facing export); it adds no
+/// rule of its own.
+bool keyMatchesPattern(String pattern, String key) => governsKey(pattern, key);
 
 /// Whether the subtree under [node] declares a secret anywhere.
 ///

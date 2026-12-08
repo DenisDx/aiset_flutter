@@ -177,6 +177,38 @@ enum PropertyType {
   number,
 }
 
+/// Whether [pattern] governs [key] as a `key_pattern`.
+///
+/// The match must cover the WHOLE key: `key_pattern` is a full match, never a
+/// prefix and never a search, so a leading-anchored pattern governs only the
+/// keys it exhausts; a pattern that must cover the whole key does not have to
+/// say so twice (`SPEC.md` §5, `SPEC_.md` "Compatibility sync with aiset 0.1.1:
+/// adopted engine semantics", decision D-1).
+///
+/// This is the one matching predicate behind every "which keys does this
+/// object govern" question in the product. Callers do not use it
+/// directly: the single governance ENTRY POINT is [governsKey]
+/// (dialect check, then this match), and the descriptor node lookup,
+/// the validator, the resolver and the write gate all route through it,
+/// so an object can never govern a key that one of those
+/// sites rejects.
+///
+/// The full match anchors the pattern at both ends instead of testing
+/// the end offset of a prefix match: only the engine's own backtracking decides
+/// an alternation such as `a|ab` against `ab`, which a full match admits and a
+/// single prefix attempt refuses. A pattern that cannot be compiled
+/// governs nothing: the descriptor compiler rejects the patterns that fail to
+/// compile, and a pattern that compiles but falls outside the accepted
+/// dialect is refused at the [governsKey] entry point (the dialect check runs
+/// once there), so every governance site gives the same answer for it.
+bool patternGovernsKey(String pattern, String key) {
+  try {
+    return RegExp('^(?:$pattern)\$').hasMatch(key);
+  } on FormatException {
+    return false;
+  }
+}
+
 /// Whether [value] has the shape [type] declares.
 bool matchesPropertyType(PropertyType type, Object? value) => switch (type) {
       PropertyType.text => value is String,

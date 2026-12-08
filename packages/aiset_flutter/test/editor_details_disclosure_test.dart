@@ -119,7 +119,7 @@ void main() {
   }
 
   Future<void> typeQuery(WidgetTester tester, String query) async {
-    await tester.tap(key('search-field'), warnIfMissed: false);
+    await tester.tap(key('search-field'));
     await tester.pump();
     await tester.enterText(key('search-field'), query);
     await settle(tester);
@@ -503,7 +503,7 @@ void main() {
 
     // A real focus with a half-typed buffer, somewhere the
     // disclosure's rebuild could plausibly break it.
-    await tester.tap(key('search-field'), warnIfMissed: false);
+    await tester.tap(key('search-field'));
     await tester.pump();
     await tester.enterText(key('search-field'), 'vol');
     await settle(tester);

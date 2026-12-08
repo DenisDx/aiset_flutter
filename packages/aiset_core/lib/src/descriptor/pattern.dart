@@ -1,8 +1,54 @@
-part of 'validator.dart';
+part of 'descriptor.dart';
 
 /// The accepted pattern length when the caller passes no profile
 /// (`docs/grammars.md` §1.4, `SPEC.md` amendment 26).
 const int defaultMaxPatternLength = 512;
+
+/// Whether [pattern] governs [key] as a `key_pattern`: THE single governance
+/// entry point of the product.
+///
+/// One predicate answers every "which keys does this object govern"
+/// question — the descriptor node lookup (`compile.dart`), the validator,
+/// the resolver and the write gate (`authorization.dart` routes
+/// through it) — and it is exactly two steps:
+/// the accepted-dialect check of [checkPatternDialect] run ONCE, then
+/// the full match of [patternGovernsKey]. A pattern outside the dialect
+/// governs nothing anywhere; a pattern inside it governs the same
+/// keys everywhere. That uniformity holds for the DIALECT dimension within a
+/// single pattern-length profile: the validator additionally applies the
+/// document's own `limits.maxPatternLength` budget, so under a custom
+/// budget a longer-but-in-dialect pattern is a `pattern_length`
+/// diagnostic there (fail-safe) rather than silent disagreement about what it
+/// governs. The split this closes was registered as report A25
+/// (the baseline's `re.search` against a prefix match); after the
+/// ratified full-match adoption (D-1) the remaining split was
+/// the DIALECT dimension — a compilable-but-outside-dialect pattern
+/// such as `(?=a)a` governed in the bare node lookup/resolver while the
+/// validator and the gate refused it. `SPEC.md` §5,
+/// `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+/// semantics" (D-1, and the one-predicate state ratified by it).
+///
+/// [maxPatternLength] is the §1.4 budget the validator carries from
+/// its [Limits] profile; every other site asks the default profile,
+/// which is what the descriptor compiler accepted the pattern against.
+/// The scan is one pass over the pattern text and the match
+/// costs a fresh compiled `RegExp` per call; measured
+/// (2026-12-07, Dart 3.13.7 VM, `p0-2b-notes.md`): scan + match is
+/// about 165–300 ns per call and FASTER overall than the previous
+/// bare unanchored-regex path (regex compilation dominates either
+/// way). A memoized `RegExp` cache would save about a third
+/// of that at single-call granularity and is explicitly NOT
+/// added: nothing in the product calls this in a
+/// measurable hot loop (the tree walk asks once per node, the validator
+/// once per stored key), and the simplicity of a stateless
+/// predicate is the point of a one-entry rule.
+bool governsKey(String pattern, String key,
+    {int maxPatternLength = defaultMaxPatternLength}) {
+  if (!checkPatternDialect(pattern, maxPatternLength: maxPatternLength).ok) {
+    return false;
+  }
+  return patternGovernsKey(pattern, key);
+}
 
 /// Why a regular expression is outside the accepted dialect
 /// (`docs/grammars.md` §1.2 and §1.3).
@@ -494,10 +540,3 @@ RegExp? compilePattern(String pattern) {
 /// The value constraint is a search, not a full match, on both engines
 /// (`SPEC.md` amendment 5, `pattern`).
 bool patternMatches(RegExp pattern, String subject) => pattern.hasMatch(subject);
-
-/// Whether [pattern] matches at the start of [key]: the governance
-/// semantics for `key_pattern`, the same predicate the descriptor node
-/// lookup and the resolver use, so one object answers "which keys do I
-/// govern?" identically everywhere (`SPEC_.md` amendment 38, report A25).
-bool patternGovernedKey(RegExp pattern, String key) =>
-    pattern.matchAsPrefix(key) != null;

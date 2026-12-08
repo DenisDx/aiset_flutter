@@ -165,7 +165,7 @@ void main() {
   /// Types [query] into the search field through the IME path
   /// tap-then-type, the live-as-you-type re-run fires on `onChanged`.
   Future<void> typeQuery(WidgetTester tester, String query) async {
-    await tester.tap(key('search-field'), warnIfMissed: false);
+    await tester.tap(key('search-field'));
     await tester.pump();
     await tester.enterText(key('search-field'), query);
     await settle(tester);

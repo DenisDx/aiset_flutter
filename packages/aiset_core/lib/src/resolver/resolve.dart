@@ -264,7 +264,10 @@ bool _hasReference(String text) => _scanReference(text, 0) != null;
 String _substitute(String text, String path, _Pass pass) {
   final out = StringBuffer();
   var cursor = 0;
-  final contributed = <String>{}; // ordered set: one variable twice is one source
+  // One record PER OCCURRENCE, in text order: `${V}/${V}`
+  // contributed `V` twice, as the baseline's own
+  // contributor list does (C7h).
+  final contributors = <({String name, VariableSource source})>[];
   var best = VariableSource.empty;
   var rank = _sources.length;
   while (true) {
@@ -273,7 +276,7 @@ String _substitute(String text, String path, _Pass pass) {
     out.write(text.substring(cursor, found.start));
     final lookup = pass.resolver.lookup(found.name, inlineDefault: found.inlineDefault);
     out.write(lookup.value);
-    contributed.add(found.name);
+    contributors.add((name: found.name, source: lookup.source));
     final position = _sources.indexOf(lookup.source);
     if (position >= 0 && position < rank) {
       rank = position;
@@ -282,10 +285,10 @@ String _substitute(String text, String path, _Pass pass) {
     cursor = found.end;
   }
   out.write(text.substring(cursor));
-  if (contributed.isNotEmpty) {
-    pass.provenance[path] = contributed.length == 1
-        ? Provenance.environment(contributed.first, best)
-        : Provenance.fromVariables(contributed.toList(), best);
+  if (contributors.isNotEmpty) {
+    pass.provenance[path] = contributors.length == 1
+        ? Provenance.environment(contributors.first.name, contributors.first.source)
+        : Provenance.fromContributors(contributors, best);
   }
   return out.toString();
 }
@@ -383,19 +386,27 @@ Object? _resolveMember(
     // The descriptor does not govern this key, so nothing here is a
     // template to substitute: resolution continues with no node,
     // which still reports a bare placeholder that can never be
-    // answered (`SPEC_.md` 38, report A25).
+    // answered (governance is the one [governsKey] predicate of
+    // D-1; the A25 three-site split this call used to document is
+    // closed upstream and by that predicate).
     return _resolve(value, null, childPath, pass);
   }
   return _resolve(value, node.additionalChildren, childPath, pass);
 }
 
 /// Whether an object governs undeclared [key] through `additional_children`.
+///
+/// The `key_pattern` answer is the one governance entry point
+/// [governsKey] — the accepted dialect checked once, then the full
+/// match — shared with the descriptor node lookup, the validator and the
+/// write gate (`SPEC.md` §5, `SPEC_.md` "Compatibility sync with
+/// aiset 0.1.1: adopted engine semantics", decision D-1).
 bool _governsKey(DescriptorNode node, String key) {
   if (node.additionalChildren == null) return false;
   final allowed = node.keyEnum;
   if (allowed != null && allowed.isNotEmpty && !allowed.contains(key)) return false;
   final pattern = node.keyPattern;
-  if (pattern != null && pattern.isNotEmpty && RegExp(pattern).matchAsPrefix(key) == null) {
+  if (pattern != null && pattern.isNotEmpty && !governsKey(pattern, key)) {
     return false;
   }
   return true;
@@ -556,9 +567,10 @@ Object? _withDefaults(Object? stored, DescriptorNode? node, String path, _Pass p
       if (names.contains(key)) return;
       final childPath = '$path/${escapePointerToken(key)}';
       final child = node.additionalChildren;
-      // A key the descriptor does not govern is passed through untouched:
+      // A key the descriptor does not govern (the one
+      // [governsKey] predicate of D-1) is passed through untouched:
       // materializing a default for it would invent a value for a field the
-      // grammar forbids (`SPEC_.md` 38, report A25).
+      // grammar forbids.
       if (child == null || !_governsKey(node, key)) {
         result[key] = value;
         return;

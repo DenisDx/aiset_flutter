@@ -98,6 +98,326 @@ part 'editor_panel.dart';
 /// ("use the host's existing theme... rather than a new palette").
 const double _kAisetFormMaxWidth = 840;
 
+// -- the pinned chrome geometry (AISET-1, `local_aiset_bug_report1.md`) ----
+//
+// Pinning chrome above a scrollable tree needs one rule the
+// single-scroll editor never needed: the pinned area below the command
+// run grows with the DOCUMENT (an open Doctor report, an import
+// review), and an UNCAPPED pinned area is AISET-1's defect
+// inverted — the chrome squeezing the tree out of a short
+// viewport. So `_ChromeBand` gets one ceiling, and every
+// number below is a ceiling and never a claim: content shorter
+// than the ceiling takes its own height, which is why no open panel
+// still leaves the tree the whole surface.
+//
+// The ratio and the absolute cap are the ones the sibling
+// operation panels already ship (`AisetEditorPanel.heightForViewport`,
+// `editor_panel.dart`): several bounded surfaces stacked above one
+// scrollable are only navigable if each is a fraction of the screen.
+
+/// The share of the editor's height the chrome band may take.
+const double _kAisetChromeViewportFraction = 0.4;
+
+/// The absolute ceiling of the chrome band.
+const double _kAisetChromeMaxHeight = 600;
+
+// The pinned layout stacks THREE rows the document cannot resize —
+// the command run (with its inline `More` / `Document tools` lists,
+// never capped so an open overflow cannot be clipped), the search
+// field bar (report2/AISET-5's entry point) and the technical-details
+// disclosure — above the two areas whose height the document does
+// decide (the chrome band, the tree). Those rows therefore set
+// the floor of every cap below, and a `Column` with an `Expanded`
+// child overflows once they exceed the surface: below that the honest
+// shape is the shipped one-scroller editor, which the host or the user
+// scrolls as a unit.
+
+/// The uncapped pinned rows, measured in px at the WORST reachable
+/// chrome state, as a step table over the text scale.
+///
+/// Measurement method (the numbers below are MEASURED on this
+/// revision, not derived and not copied): the three uncapped rows'
+/// painted rects on the shipped render fixture —
+/// `(chrome-band top − form top)` for the command run plus
+/// `(tree-scroll top − chrome-band bottom)` for the field bar and the
+/// disclosure row — on a 40 000 px surface so nothing is capped and
+/// every row shows its natural height, in the worst state:
+/// `Document tools` AND `More` open at once (UI1-DOC-02 pins that as
+/// legal), one staged operation (the dirty chip), a Validate status
+/// line, a typed query (so the clear command and the hit rows exist)
+/// and, for the reader variant, the reveal-feedback line — the
+/// maximum over BOTH principals is what the tables
+/// carry. Widths 180/200/240/280/300/320/360/420/500/600/700/760/840,
+/// text scalars 1.0/1.15/1.3/1.5/2.0/2.5/2.75/3.0/4.0.
+///
+/// Why a table and not a linear reserve (review findings
+/// UI1-01/UI1-02): the rows are wrapped TEXT, so their height grows
+/// as (lines × line height) — lines themselves multiply with the
+/// scalar while the wrap width is fixed. A `C × scale` model is
+/// wrong at BOTH ends. At 360 px the measured command run plus
+/// field bar is 308/413/722/1135/1964 px at
+/// 1×/1.3×/2×/3×/4× (the review's own numbers); the disclosure
+/// adds 78/133/315/682/1195, so the pinned rows need
+/// 386/546/1037/1817/3159 px. The old
+/// `(formWidth >= 700 ? 280 : 400) * scale` gave 400/520/800/1200/1600:
+/// it UNDER-stated reality above ≈2.4× (UI1-02's
+/// `RenderFlex overflowed by 244 pixels on the bottom`) while
+/// OVER-stating it at 1× (UI1-01's band capped to nothing).
+///
+/// Each entry is the measured rung rounded UP, and
+/// [at] answers with the first rung AT OR ABOVE the requested
+/// scalar: within a segment the true height is a monotone staircase,
+/// so the next measured rung is an upper bound. Above the last
+/// rung (4.0×) [at] continues the LAST
+/// segment's slope, and the sentence “which is the
+/// steepest one, so the envelope holds there too” was
+/// FALSE — plain arithmetic on [_kAisetChromeReserveRungs]
+/// shows the last segment is the steepest one only
+/// for rungs 180/320/360/840; for 240/500/700 the maximum
+/// slope is their 2.75→3.0 segment (2160/1104/696 px per
+/// scale step against the last segment's 1690/831/661). At those
+/// three widths the continued slope is therefore shallower
+/// than a slope the same table already records, and the only
+/// headroom over it is the one caption line of
+/// [_aisetChromeReserveMargin]. An under-stated reserve in
+/// this direction is the UI1-02 class: the predicate can then
+/// pin a surface whose uncapped rows exceed what it budgeted, and
+/// the root `Column` clips the difference. Measured on this
+/// revision (bisecting [_aisetUsePinnedChrome]'s switching height
+/// and driving the worst chrome state there): exception-free
+/// through 4.0×, and a VERTICAL `RenderFlex` overflow above it
+/// (8.5 px at 700 px × 4.5×, 98 px at 700 px × 5.0×,
+/// 80 px at 1280 px × 5.5×). No shipped case runs a
+/// scalar above 4.0×, so this is the table's SCOPE
+/// (the acceptance grid ends where the measurements do),
+/// not a failing acceptance run: to raise the grid, ADD
+/// measured rungs — do not trust the last slope, and do not
+/// read the two guards in [_aisetChromeBandHeight] as a net
+/// under an under-stated reserve.
+class _AisetChromeReserveTable {
+  const _AisetChromeReserveTable({required this.scales, required this.px});
+
+  /// The measured text scalars, ascending.
+  final List<double> scales;
+
+  /// The measured uncapped-row px at each scalar, ascending.
+  final List<double> px;
+
+  /// The conservative reserve for text scale [scale]: the next
+  /// measured rung at or above [scale], plus
+  /// [_aisetChromeReserveMargin]. Above the table the LAST
+  /// segment's slope is continued, which is an upper bound only for
+  /// the rungs whose last segment IS their steepest — see the class
+  /// doc for which those are and what the measured consequence is.
+  double at(double scale) {
+    for (var i = 0; i < scales.length; i++) {
+      if (scale <= scales[i]) return px[i] + _aisetChromeReserveMargin(scale);
+    }
+    final n = scales.length - 1;
+    final slope = (px[n] - px[n - 1]) / (scales[n] - scales[n - 1]);
+    return px[n] + slope * (scale - scales[n]) +
+        _aisetChromeReserveMargin(scale);
+  }
+}
+
+/// The measured text scalars every bucket is stepped at.
+const List<double> _kAisetChromeReserveScales = <double>[
+  1.0,
+  1.15,
+  1.3,
+  1.5,
+  2.0,
+  2.5,
+  2.75,
+  3.0,
+  4.0,
+];
+
+/// One measured width rung of the envelope: the uncapped-row
+/// heights measured at exactly [width].
+class _AisetChromeReserveRung {
+  const _AisetChromeReserveRung({
+    required this.width,
+    required this.px,
+  });
+
+  /// The form width these rungs were measured at.
+  final double width;
+
+  /// The measured rungs at [_kAisetChromeReserveScales].
+  final List<double> px;
+}
+
+/// The measured envelope, NARROWEST FIRST, one entry per
+/// measured width.
+///
+/// Why "the widest rung at or below [formWidth]" is an upper
+/// bound and not a guess: these rows are wrapped text, and a wrapped
+/// block is never TALLER at a wider width — more width means fewer
+/// or equal lines at the same line height. So for a form of width F
+/// and the largest measured rung s ≤ F,
+/// `height(F) ≤ height(s) = px`. Choosing a narrower rung is also
+/// safe (it only over-states); choosing a
+/// WIDER rung is what produced UI1-02.
+const List<_AisetChromeReserveRung> _kAisetChromeReserveRungs =
+    <_AisetChromeReserveRung>[
+  _AisetChromeReserveRung(
+      width: 180,
+      px: <double>[649, 765, 870, 1038, 1779, 2569, 2954, 3458, 6467]),
+  _AisetChromeReserveRung(
+      width: 240,
+      px: <double>[526, 638, 760, 946, 1301, 1977, 2273, 2813, 4503]),
+  _AisetChromeReserveRung(
+      width: 320,
+      px: <double>[440, 504, 613, 739, 1131, 1560, 1787, 2000, 3443]),
+  _AisetChromeReserveRung(
+      width: 360,
+      px: <double>[386, 455, 546, 683, 1037, 1440, 1685, 1817, 3159]),
+  _AisetChromeReserveRung(
+      width: 500,
+      px: <double>[351, 397, 438, 523, 725, 1064, 1252, 1528, 2359]),
+  _AisetChromeReserveRung(
+      width: 700,
+      px: <double>[297, 323, 364, 425, 613, 837, 910, 1084, 1745]),
+  // The form cap: a surface WIDER than this still wraps
+  // the rows at exactly [_kAisetFormMaxWidth].
+  _AisetChromeReserveRung(
+      width: 840,
+      px: <double>[277, 323, 348, 384, 541, 773, 829, 964, 1541]),
+];
+
+/// The step table of the measured envelope [px].
+_AisetChromeReserveTable _aisetChromeReserveTable(List<double> px) =>
+    _AisetChromeReserveTable(scales: _kAisetChromeReserveScales, px: px);
+
+/// The headroom the reserve adds on top of the measured rung:
+/// one wrapped caption line at the current scalar. It absorbs a
+/// status or reveal message one run longer than the measured
+/// fixture's and any rounding of the staircase, and it is what
+/// keeps the claim "the rows can never exceed the reserve" rather
+/// than "the rows equal the measured fixture".
+double _aisetChromeReserveMargin(double scale) => 16 * scale;
+
+/// The reserve the uncapped pinned rows need at the form
+/// width [formWidth] (already capped by [_kAisetFormMaxWidth]) and
+/// text scale [scale].
+///
+/// Over-stating the reserve costs a fallback (everything is still
+/// reachable by scrolling); under-stating it costs a clipped or
+/// overflowing chrome, which is the defect UI1-01/UI1-02 are
+/// about — so the selected rung is always one measured at a
+/// width AT OR NARROWER THAN [formWidth].
+double _aisetChromeRowReserve(double formWidth, double scale) {
+  // A form NARROWER than the narrowest rung (180) keeps that rung, which
+  // OVER-states the reserve: pinning is then merely refused and the shipped
+  // one-scroller shape is used — fail-safe, so do NOT "fix" it by
+  // extrapolating below 180.
+  var chosen = _kAisetChromeReserveRungs.first;
+  for (final rung in _kAisetChromeReserveRungs) {
+    if (rung.width > formWidth) break;
+    chosen = rung;
+  }
+  return _aisetChromeReserveTable(chosen.px).at(scale);
+}
+
+
+/// The smallest band the pinned layout insists on: the status line
+/// and its chips (~28 px at 1×) must stay readable, because the
+/// conflict chip and the loaded-from note are the only surface
+/// for those facts. A band capped to
+/// nothing would hide them, which is worse than scrolling.
+const double _kAisetChromeBandMinUsable = 60;
+
+/// The smallest tree strip the pinned layout insists on (a few
+/// readable rows).
+const double _kAisetChromeTreeFloor = 120;
+
+/// Whether to pin the chrome on a surface of
+/// [surfaceHeight] × [formWidth] px at text scale [scale]: only while
+/// the uncapped rows, a USABLE band and a readable
+/// tree strip all fit, i.e. only while the pinned shape is
+/// provably feasible with the measured reserve.
+///
+/// The decision is deliberately one-sided: an over-sized
+/// reserve means the editor keeps the shipped one-scroller shape,
+/// where every pinned piece is instead merely one
+/// flick away — reachable, not clipped. An under-sized reserve is what
+/// let UI1-02's `RenderFlex overflowed by 244 pixels on the bottom`
+/// through, so the arithmetic here uses the measured step table
+/// ([_aisetChromeRowReserve]) rather than a growth guess, and
+/// [_aisetChromeBandHeight] clamps the band up to
+/// [_kAisetChromeBandMinUsable] so the "pinned but the band is
+/// nothing" state of UI1-01 cannot be produced even if a future
+/// chrome row is added without re-measuring.
+bool _aisetUsePinnedChrome(
+        double surfaceHeight, double formWidth, double scale) =>
+    surfaceHeight >=
+    _aisetChromeRowReserve(formWidth, scale) +
+        _kAisetChromeBandMinUsable +
+        _kAisetChromeTreeFloor;
+
+/// The ceiling of the pinned chrome band: the same rule the
+/// sibling operation panels ship, clamped by what the uncapped rows
+/// and the tree floor leave over, and NEVER below
+/// [_kAisetChromeBandMinUsable] while the pinned shape is chosen.
+///
+/// The painted band is `min(this ceiling, its content)`:
+/// `_ChromeBand` is a `ConstrainedBox` over a
+/// `SingleChildScrollView`, so the box shrink-wraps while the content
+/// fits and only the cap binds once it does not —
+/// which is why the ceiling needs no knowledge of the content
+/// height (measuring it would require a second layout pass
+/// over a chrome whose height the document decides).
+///
+/// The two clamps are the two defects this slice fixes:
+///
+///  * UI1-01: an over-stated reserve (the old linear model below
+///    ≈2.76× at compact widths) made `spare` small or negative, so the
+///    cap fell under the height of the status line and its chips
+///    and they were clipped to a sliver. The reserve is now the
+///    measured step table ([_aisetChromeRowReserve]) and the
+///    [_kAisetChromeBandMinUsable] floor below is a hard guard: a
+///    pinned band is never smaller than a readable status line, and
+///    the band's own inner scroll is what keeps a taller
+///    chrome reachable.
+///  * UI1-02: an UNDER-stated reserve (the same linear model above
+///    ≈2.76×) let the predicate choose the pinned shape although the
+///    uncapped rows plus a usable band plus the tree floor did not fit,
+///    and the root `Column` hard-clipped the overflow. The predicate
+///    now compares against the measured reserve, so a surface that
+///    cannot host `minUsable band + rows + tree floor` falls back,
+///    which in turn makes the `spare < 0` branch of this function
+///    unreachable — it stays as belt-and-braces.
+double _aisetChromeBandHeight(
+  double surfaceHeight,
+  double formWidth,
+  double scale,
+) {
+  // The panels' own rule first: the band is never more than
+  // 40 % of the surface or 600 px.
+  var ceiling = surfaceHeight * _kAisetChromeViewportFraction;
+  if (ceiling > _kAisetChromeMaxHeight) ceiling = _kAisetChromeMaxHeight;
+  // What the uncapped rows and the tree floor leave over.
+  final spare = surfaceHeight -
+      _aisetChromeRowReserve(formWidth, scale) -
+      _kAisetChromeTreeFloor;
+  if (ceiling > spare) ceiling = spare;
+  // The `spare < 0` case the doc above names, spelled
+  // out so the guard is not mistaken for dead weight: pinning requires
+  // `h >= reserve + 60 + 120`, i.e. `spare >= 60 > 0`, so this line
+  // can only bind for a future caller that skips
+  // `_aisetUsePinnedChrome`. Keep it (and do not read it as proof
+  // that the reserve is exact — see the table above).
+  if (ceiling < 0) ceiling = 0;
+  // A band shorter than the status line is not a band, and
+  // pinning is refused earlier (`_aisetUsePinnedChrome`)
+  // whenever a usable band AND the tree floor do not
+  // fit — so this floor only lifts a band whose surface really has
+  // the room for it.
+  if (ceiling < _kAisetChromeBandMinUsable) ceiling = _kAisetChromeBandMinUsable;
+  return ceiling;
+}
+
 /// The default editor: the mandatory-usable tree of the document
 /// with the minimal editable scalar path.
 ///
@@ -778,7 +1098,63 @@ class _AisetEditorState extends State<AisetEditor> {
       // `settings_load_lkg` and the panel renders the refusal (§D0).
       onLkg: _openLkg,
     );
-    final bodyRows = <Widget>[
+    // AISET-1 (`local_aiset_bug_report1.md`): the editor is PINNED
+    // CHROME above a SCROLLING TREE instead of ONE
+    // `SingleChildScrollView` of everything — the report's first
+    // suggested shape, `Column([toolbar, banners, search field,
+    // Expanded(<tree scroll>)])`, with the banners in one bounded
+    // band. See `build`'s return for the widget geometry;
+    // these are its row groups:
+    //
+    //  * `toolbar` — the command run, FIRST, and never capped or
+    //    scrolled: this is AISET-1's "the only way to Apply/Validate
+    //    or search is lost while reading a long tree". Its inline
+    //    `toolbar-operations` / `toolbar-document` lists lay out in
+    //    this row too, OUTSIDE the capped band below, so an open `More`
+    //    list is never clipped and never strands its own entries.
+    //  * `panelRows` + `statusRows` + `conflictRows`
+    //    (`aiset-editor-chrome` + `aiset-editor-chrome-scroll`
+    //    when pinned) — the operation panels of §D0's "between the
+    //    toolbar and the tree", the status line and chips and the
+    //    conflict banner: the chrome whose height the DOCUMENT decides
+    //    (a Doctor report, an import review), so this is the ONE
+    //    capped area — see `_ChromeBand` for the ceiling rule and the
+    //    reason the two rows named by the report are deliberately
+    //    left out of it.
+    //  * `bodyRows` — the content inside `aiset-editor-scroll` →
+    //    `aiset-editor-body`: the hits of the current query (the
+    //    other half of the split search panel: see
+    //    `editor_search.dart`), the pending-draft and diagnostics
+    //    panels, the document banner and every node row. This is the
+    //    ONLY thing a wheel or a drag scrolls in the
+    //    pinned shape; the fallback scrolls everything in one
+    //    `aiset-editor-scroll`.
+    //
+    // `detailsToggleRow` and `searchField` are the two uncapped
+    // ENTRY-POINT rows (report2/AISET-5: a view command that
+    // scrolls away is a command the reader cannot find): pinned they
+    // stack between the band and the tree, in the
+    // fallback they sit at their shipped slots, and either
+    // way each renders EXACTLY ONCE.
+    //
+    // The band, the search field, the disclosure and the tree each
+    // carry the SAME `_onBodyPointerDown` tap-outside
+    // `Listener` the single pre-AISET-1 body column wrapped, so a
+    // pointer-down anywhere but the command run still closes the
+    // `More` overflow while the toolbar — `More` itself and the
+    // entries of its open list — keeps its own gesture and TOGGLES
+    // instead of close-then-reopen (the earlier toolbar slice's rule,
+    // unchanged).
+    final panelRows = <Widget>[
+      // Source is a BOUNDED panel (its body has
+      // its own fixed-height viewport) and the four
+      // operation panels are the shared `AisetEditorPanel`
+      // scaffold, capped at min(40 % viewport, 600 px)
+      // and self-scrolling (`editor_panel.dart`). An open
+      // panel therefore costs the tree a bounded strip
+      // instead of pushing it off-stage, which is what makes it
+      // safe to pin here (AISET-1 asked for pinned chrome, not for
+      // a chrome that eats the screen).
       if (_sourceExpanded)
         _SourcePanel(
           loading: _sourceLoading,
@@ -849,16 +1225,58 @@ class _AisetEditorState extends State<AisetEditor> {
           onClose: _closeLkg,
           onUseAsImport: _lkgUseAsImportSource,
         ),
+    ];
+    // The status row: the loaded-from / last-command line and the
+    // state chips. Shipped (pre-AISET-1, `85a4ead` :852/:853) directly
+    // under the operation panels and directly ABOVE the search panel,
+    // and the fallback arm below keeps exactly that sequence.
+    final statusRows = <Widget>[
       _StatusLine(text: _statusMessage, isError: _statusIsError),
       _StatusChips(
         controller: controller,
         ownership: ownership,
         onConflictTap: _surfaceConflictBanner,
       ),
-      _SearchPanel(
+    ];
+    // The conflict banner: the one surface that says
+    // "your draft does not match the stored document": the one
+    // surface whose two actions (adopt / keep staged) are
+    // commands, and a command the reader has to scroll back for is
+    // the defect this slice fixes. In the PINNED shape it
+    // joins the capped band (its height is the document's, not the
+    // reader's, and the band's cap plus its own scroll is what
+    // keeps a big banner from taking the tree's viewport); in the
+    // FALLBACK shape it keeps its shipped slot (:871), right after
+    // the search panel.
+    final conflictRows = <Widget>[
+      if (showConflictBanner)
+        _ConflictBanner(
+          conflict: conflict,
+          onAdopt: _adoptConflict,
+          onKeepStaged: () => setState(() => _dismissedConflictKey = _conflictKey(conflict)),
+        ),
+    ];
+    // Five row groups, two shapes. The PINNED shape puts the
+    // command run, the capped band, the search FIELD bar and the
+    // technical-details disclosure above the scrolling
+    // tree, and that tree is `bodyRows` below; the FALLBACK shape
+    // stacks all of the same groups in the SHIPPED order inside
+    // one scroller. The relative order inside every group is the
+    // shipped one in both shapes, so a reader sees the same editor in
+    // either — one shape just keeps the entry points
+    // on screen.
+    //
+    // The hit list of the pinned field (see
+    // `editor_search.dart` for the documented
+    // DECISION why the hits scroll with the tree while the
+    // field is pinned). It is the FIRST scrolling row in the PINNED
+    // shape — the list belongs under the field it answers — and it
+    // keeps its shipped slot (inside the old `_SearchPanel`'s
+    // position, right after the field) in the fallback shape.
+    final resultsRow = <Widget>[
+      _SearchResults(
         controller: controller,
-        text: _search,
-        onQueryChanged: _setSearchQuery,
+        query: _search.value.text,
         resultsExpanded: _searchExpanded,
         onToggleResults: () => setState(() => _searchExpanded = !_searchExpanded),
         onReveal: _reveal,
@@ -866,14 +1284,12 @@ class _AisetEditorState extends State<AisetEditor> {
           if (!_revealed.remove(path)) _revealed.add(path);
         }),
         revealedValues: _revealed,
-        revealMessage: _revealMessage,
       ),
-      if (showConflictBanner)
-        _ConflictBanner(
-          conflict: conflict,
-          onAdopt: _adoptConflict,
-          onKeepStaged: () => setState(() => _dismissedConflictKey = _conflictKey(conflict)),
-        ),
+    ];
+    // The document-state panels the shipped stack keeps BELOW the
+    // search panel: the pending draft, the diagnostics list and the
+    // invalid-document banner (pre-AISET-1 `85a4ead` :877, :884, :892).
+    final documentRows = <Widget>[
       if (controller.isDirty)
         _DraftPanel(
           controller: controller,
@@ -890,17 +1306,27 @@ class _AisetEditorState extends State<AisetEditor> {
           onReveal: _reveal,
         ),
       if (bannerShowsInvalid) _DocumentBanner(reason: snapshot.invalidReason),
-      // `proposal_1.md` VISUAL row 2: the technical keys/types live in a
-      // global disclosure. The line sits at the TOP of
-      // the tree body — after the status/search/draft/diagnostics
-      // panels, before the first section heading and before the
-      // root row — so the reader decides about technical data once,
-      // before reading any row, and the control is found by
-      // label AND by key like everything else here.
+    ];
+    // `proposal_1.md` VISUAL row 2: the technical keys/types live in a
+    // global disclosure. Report2/AISET-5 moved it from the top of
+    // the tree body into the PINNED chrome, just after the search
+    // field: it is a view command, and the report's whole point is
+    // that a command which scrolls away is a command the reader
+    // cannot find. Its shipped RELATIVE slot is preserved in
+    // both shapes: after the status/search/draft/diagnostics
+    // panels, before the first section heading and before the
+    // root row — so the reader decides about technical data once,
+    // before reading any row, and the control is found by
+    // label AND by key like everything else here.
+    final detailsToggleRow = <Widget>[
       _TechnicalDetailsToggle(
         expanded: _technicalDetails,
         onToggle: () => setState(() => _technicalDetails = !_technicalDetails),
       ),
+    ];
+    // The tree body itself: the section headings and every node
+    // row.
+    final treeRows = <Widget>[
       // `proposal_1.md` VISUAL row 2: the tree reads as a form with
       // clear section headings, so every TOP-LEVEL CONTAINER's
       // own descriptor title sits above its first (own) row.
@@ -980,6 +1406,29 @@ class _AisetEditorState extends State<AisetEditor> {
       ],
     ];
 
+    // The scrolling content BELOW the pinned chrome: the hit list,
+    // the document-state panels and the tree rows. The PINNED
+    // arm puts exactly this inside `aiset-editor-body`; the
+    // FALLBACK arm stacks the same groups plus the disclosure and
+    // the band groups in the shipped order inside one scroller
+    // (see the sequence note there).
+    //
+    // The disclosure is NOT in this list: in the pinned shape it is
+    // one of the pinned rows, so rendering it here as
+    // well would give the tree two `details-technical-toggle` keys at
+    // once. Each shape renders it EXACTLY once.
+    final bodyRows = <Widget>[
+      ...resultsRow,
+      ...documentRows,
+      ...treeRows,
+    ];
+
+    final searchField = _SearchFieldBar(
+      text: _search,
+      onQueryChanged: _setSearchQuery,
+      revealMessage: _revealMessage,
+    );
+
     return ensureHostBasics(
       // R5 (T-91c2): the paint AND the ambient default must
       // resolve INSIDE the host basics the editor injects — the
@@ -992,75 +1441,256 @@ class _AisetEditorState extends State<AisetEditor> {
       Builder(
         builder: (context) => _withShellTextDefaults(
           context,
-          SingleChildScrollView(
-            key: const ValueKey<String>('aiset-editor-scroll'),
-            // `proposal_1.md` VISUAL row 2, first half: "use a
-            // centered, width-limited form". The constraint is a
-            // MAXIMUM, not a fixed width, so a narrower surface
-            // still gets the whole viewport and the fluid
-            // reflow `ui01_breakpoint_test` pins keeps
-            // holding; on a wide desktop surface the form stops
-            // stretching its dividers across the viewport.
-            //
-            // The wrapper is OUTSIDE the `Column`'s children:
-            //  * the scroll view is untouched, the child only
-            //    lays out narrower (so scrolling still works);
-            //  * the body `Listener` still covers the whole
-            //    tap-outside area of the form it wraps;
-            //  * the toolbar and every body row keep their
-            //    parent `Column`, their keys and their element
-            //    identity, so no row is rebuilt into a new slot: a
-            //    row's focus and its inline draft survive the
-            //    heading insertion (see
-            //    `test/editor_form_layout_test.dart`).
-            child: Center(
-              child: ConstrainedBox(
-                constraints:
-                    const BoxConstraints(maxWidth: _kAisetFormMaxWidth),
-                // `double.infinity` clamped by the max above: a
-                // `Column` with `CrossAxisAlignment.stretch` SHRINK-WRAPS
-                // its width under the loose constraints `Center`
-                // hands down, which would make every row and
-                // divider as wide as its own longest line
-                // instead of the form. The tight width is
-                // `min(surface, _kAisetFormMaxWidth)`, so a
-                // narrow surface still fills it and a wide one
-                // gets the capped, centered form.
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Column(
-                    key: const ValueKey<String>('aiset-editor-tree'),
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      toolbar,
-                      // Slice UI-1: the tree BODY is the
-                      // `toolbar-operations` tap-outside region. A
-                      // translucent pointer-down capture fires for
-                      // every down inside it — including one that a row's
-                      // own gesture wins — and changes no hit test of its
-                      // own (the toolbar and the open list are OUTSIDE
-                      // this subtree, so tapping `More` toggles instead
-                      // of close-then-reopen). The Column keeps its key
-                      // and its stretched width: nothing about the
-                      // pinned tree geometry moves.
-                      Listener(
-                        behavior: HitTestBehavior.translucent,
-                        onPointerDown: _onBodyPointerDown,
-                        child: Column(
-                          key: const ValueKey<String>('aiset-editor-body'),
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: bodyRows,
+          // Pinning only means something INSIDE A VIEWPORT: the band's
+          // ceiling is a share of the height the editor was
+          // GIVEN, and the tree's `Expanded` child needs a bounded
+          // parent, so both decisions come from
+          // `LayoutBuilder`. Two cases keep the shipped
+          // one-scroller shape (`aiset-editor-scroll` around
+          // chrome AND content), because there pinning is impossible
+          // rather than merely undesirable:
+          //  * an UNBOUNDED height — a host that puts the editor in a
+          //    `Column` inside its own page scroller. Its viewport is
+          //    above the editor, and an `Expanded` here would be the
+          //    classic Flutter overflow error, not a pinned header.
+          //  * a surface too SHORT for the THREE uncapped pinned
+          //    rows (command run, search field bar, technical
+          //    -details disclosure) plus a usable band and
+          //    a readable tree strip (`_aisetUsePinnedChrome`): the same
+          //    negative-free-space overflow. Scrolling the
+          //    whole form is the honest answer there — the
+          //    controls are still one flick away,
+          //    and nothing is clipped or unreachable.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final surfaceHeight = constraints.maxHeight;
+              final surfaceWidth = constraints.maxWidth;
+              final scale =
+                  MediaQuery.maybeTextScalerOf(context)?.scale(1.0) ?? 1.0;
+              // The width the pinned rows really wrap at: the
+              // centered form caps it at `_kAisetFormMaxWidth`.
+              final formWidth = surfaceWidth < _kAisetFormMaxWidth
+                  ? surfaceWidth
+                  : _kAisetFormMaxWidth;
+              if (!surfaceHeight.isFinite ||
+                  !_aisetUsePinnedChrome(surfaceHeight, formWidth, scale)) {
+                return _formColumn(
+                  // The pre-AISET-1 shape, unchanged: everything
+                  // inside ONE `SingleChildScrollView`, so a host that
+                  // scrolls the editor itself loses nothing.
+                  SingleChildScrollView(
+                    key: const ValueKey<String>('aiset-editor-scroll'),
+                    child: Column(
+                      key: const ValueKey<String>('aiset-editor-tree'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        toolbar,
+                        _tapOutside(
+                          Column(
+                            key: const ValueKey<String>('aiset-editor-body'),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // The SHIPPED pre-AISET-1 sequence, verified
+                              // against
+                              // `git show 85a4ead:packages/aiset_flutter/`
+                              // `lib/src/widgets/aiset_editor.dart`:
+                              // the operation panels (:781-851), the
+                              // status line (:852) and chips (:853),
+                              // the search panel (:858), the conflict
+                              // banner (:871), the draft panel (:877),
+                              // the diagnostics (:884), the document
+                              // banner (:892), the technical-details
+                              // disclosure (:900) and the rows. The
+                              // only thing the split changes HERE is
+                              // that the old single `_SearchPanel`
+                              // is its two halves, field then
+                              // results, in the very same slot.
+                              ...panelRows,
+                              ...statusRows,
+                              searchField,
+                              ...resultsRow,
+                              ...conflictRows,
+                              ...documentRows,
+                              ...detailsToggleRow,
+                              ...treeRows,
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              return _formColumn(
+                // `proposal_1.md` VISUAL row 2's centered, capped
+                // form is ONE `Column` again, and it is now the
+                // whole pinned layout: `aiset-editor-tree` keeps
+                // its meaning of "the width-capped form" (`
+                // test/ui01_breakpoint_test.dart` and
+                // `editor_row_alignment_test.dart` read its left
+                // edge and its width, and the row-alignment
+                // measures are taken relative to it).
+                Column(
+                  key: const ValueKey<String>('aiset-editor-tree'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Pinned row 1, never capped and never
+                    // scrolled: the command run plus the inline
+                    // `toolbar-operations` / `toolbar-document`
+                    // lists that open under it (they are children
+                    // of the toolbar's own `Column`), so an open `More`
+                    // list is complete rather than clipped, and
+                    // requirement 1's "the only way to
+                    // Apply/Validate is lost" cannot come back
+                    // through the back door.
+                    toolbar,
+                    // Pinned row 2: the chrome whose height the
+                    // DOCUMENT decides — the §D0 operation panels,
+                    // the status line and chips and the conflict
+                    // banner — capped and self-scrolling.
+                    _tapOutside(
+                      _ChromeBand(
+                        // The band is the chrome whose height the
+                        // DOCUMENT decides: the §D0 operation
+                        // panels, the status line and chips and, when
+                        // one is up, the conflict banner.
+                        rows: [...panelRows, ...statusRows, ...conflictRows],
+                        maxHeight:
+                            _aisetChromeBandHeight(surfaceHeight, formWidth, scale),
+                      ),
+                    ),
+                    // Pinned row 3: the search FIELD, in its own
+                    // uncapped row so it is on screen whatever the
+                    // band and the tree hold (AISET-1's second half).
+                    _tapOutside(searchField),
+                    // Pinned row 4: the technical-details disclosure
+                    // (report2/AISET-5: a view command is chrome, not
+                    // tree content). The band's own scroll stays
+                    // the safety valve for the rows the document
+                    // can grow without limit (an open
+                    // Doctor report or import review).
+                    _tapOutside(Column(children: detailsToggleRow)),
+                    // The content: the ONLY thing that scrolls
+                    // with a wheel or a drag. Its rows are the
+                    // search HIT list, then the document-state
+                    // panels (draft, diagnostics, invalid banner),
+                    // then the tree — the shipped sequence under
+                    // the search panel, minus the disclosure, which
+                    // is the pinned row just above. Dropping any
+                    // group from this arm would make a feature
+                    // unreachable on every desktop surface, so
+                    // `bodyRows` is built once and BOTH arms
+                    // stack from the same groups.
+                    Expanded(
+                      child: _tapOutside(
+                        SingleChildScrollView(
+                          key: const ValueKey<String>('aiset-editor-scroll'),
+                          child: Column(
+                            key: const ValueKey<String>('aiset-editor-body'),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: bodyRows,
+                          ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
     );
+  }
+
+  /// The `proposal_1.md` VISUAL row 2 width wrapper, outside whichever
+  /// layout shape [child] carries: "use a centered, width-limited
+  /// form". The constraint is a MAXIMUM, not a fixed width, so a
+  /// narrower surface still gets the whole viewport and the fluid
+  /// reflow `ui01_breakpoint_test` pins keeps holding; on a wide
+  /// desktop surface the form stops stretching its dividers across
+  /// the viewport.
+  ///
+  /// `double.infinity` clamped by the max above: a `Column` with
+  /// `CrossAxisAlignment.stretch` SHRINK-WRAPS its width under the
+  /// loose constraints `Center` hands down, which would make every
+  /// row and divider as wide as its own longest line instead of the
+  /// form. The tight width is `min(surface, _kAisetFormMaxWidth)`, so
+  /// a narrow surface still fills it and a wide one gets the
+  /// capped, centered form.
+  ///
+  /// AISET-1 moved the wrapper OUT of the scroll view and
+  /// above both layout shapes, so the pinned chrome and the scrolling
+  /// tree share ONE capped width — the dividers and
+  /// the columns of the rows line up across the
+  /// chrome boundary, which is what "a centered form" means.
+  static Widget _formColumn(Widget child) => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _kAisetFormMaxWidth),
+          child: SizedBox(width: double.infinity, child: child),
+        ),
+      );
+
+  /// The `toolbar-operations` tap-outside region (slice UI-1, §D0):
+  /// a translucent pointer-down capture fires for every down inside it
+  /// — including one that a row's own gesture wins — and changes no hit
+  /// test of its own.
+  ///
+  /// AISET-1 keeps that rule EXACTLY: one `_tapOutside`
+  /// per pinned area plus the tree, and the TOOLBAR deliberately
+  /// outside all of them, so tapping `More` (or an entry of the
+  /// open list) toggles through its own gesture instead of
+  /// close-then-reopen. Because the chrome band and the search
+  /// field are now separate rows instead of body rows of the
+  /// one scroll view, a tap on either still closes the
+  /// overflow, exactly as a tap on the old body column did.
+  Widget _tapOutside(Widget child) => Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: _onBodyPointerDown,
+        child: child,
+      );
+
+  /// Scrolls the search-results panel to the top of the
+  /// tree's viewport when the query changes
+  /// (`local_aiset_bug_report1.md` AISET-1).
+  ///
+  /// The single pre-split panel sat ABOVE the rows in the one
+  /// scroll view,
+  /// so typing dragged the whole page back up to the field and the hits
+  /// were simply what the reader saw next. With the field pinned
+  /// and the hits tree content, that accidental coupling is gone: this
+  /// restores the behavior deliberately, so a search typed at the
+  /// bottom of a long tree answers where the reader can
+  /// see it. A no-op while the field is empty (no panel), and
+  /// `duration: Duration.zero` because no motion token for
+  /// this exists to invent.
+  void _scrollSearchResultsIntoView() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_search.text.trim().isEmpty) return;
+      final panel = _elementByKey(const ValueKey<String>('search-results'));
+      if (panel == null || panel.renderObject == null) return;
+      Scrollable.ensureVisible(panel);
+    });
+  }
+
+  /// The built element carrying [key], or `null` when none is
+  /// mounted — the same plain element walk `_rowElement`
+  /// uses (the library has no test-side `find`), done once per
+  /// query change rather than per frame.
+  Element? _elementByKey(Key key) {
+    Element? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget.key == key) {
+        found = element;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+    return found;
   }
 
   /// The shell's OWN ambient `DefaultTextStyle` (T-90 / S4f,
@@ -1101,6 +1731,10 @@ class _AisetEditorState extends State<AisetEditor> {
   /// dropping the stale reveal feedback. The
   /// buffer assignment is value-equal-stable, so
   /// re-running the same query never rebuilds the field.
+  ///
+  /// AISET-1 adds the one thing the pinned field makes necessary:
+  /// bringing the hits to the reader (see
+  /// [_scrollSearchResultsIntoView]).
   void _setSearchQuery(String query) {
     if (_search.value.text != query) {
       _search.value = TextEditingValue(
@@ -1109,6 +1743,7 @@ class _AisetEditorState extends State<AisetEditor> {
       );
     }
     setState(() => _revealMessage = null);
+    _scrollSearchResultsIntoView();
   }
 
   /// Reveal (`SPEC.md` amendment 15, `SPEC_.md` amendment 44's
@@ -2316,6 +2951,67 @@ class _TechnicalDetailsToggle extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The capped, self-scrolling pinned CHROME BAND of AISET-1
+/// (`local_aiset_bug_report1.md`): the operation panels of §D0's
+/// "between the toolbar and the tree", the status line and its chips,
+/// and the conflict banner.
+///
+/// Why a band at all: pinning chrome above a scrollable tree moves the
+/// reported defect one level down unless the pinned area is bounded,
+/// because these rows grow with the DOCUMENT — a Doctor report of a
+/// document with hundreds of issues, an import review with a candidate
+/// tree — and a pinned column that claims its content height leaves a
+/// short viewport with no tree at all. So the band gets a ceiling
+/// (`_aisetChromeBandHeight`) and scrolls its own content inside it.
+///
+/// Why exactly these rows, and not the command run, the search
+/// field or the technical-details disclosure: `toolbar` and
+/// `_SearchFieldBar` are the two affordances AISET-1 names ("the
+/// command run … and the search field stay visible") and
+/// `_TechnicalDetailsToggle` is the view command report2/
+/// AISET-5 adds to that set, so all THREE are pinned as their own
+/// uncapped rows — the command run ABOVE the band, the field bar and
+/// the disclosure BELOW it — and the band's cap can never
+/// hide them. Everything inside the band is
+/// document-derived state, and reaching the rest of it through the
+/// band's own scroll is the trade the §D0 panels already make
+/// inside `AisetEditorPanel`.
+///
+/// The layout is `ConstrainedBox(maxHeight)` over a
+/// `SingleChildScrollView`: the band takes its content height while
+/// the content fits (no open panel costs the tree nothing) and
+/// switches to the ceiling plus an inner scroll once it does not. The
+/// scroll view's `Clip.hardEdge` default is what keeps a half-scrolled
+/// panel row out of the tree's pixels.
+///
+/// Owned keys: `aiset-editor-chrome` (the bounded box) and
+/// `aiset-editor-chrome-scroll` (its viewport) — both new,
+/// host-addressable surfaces of the pinned layout.
+class _ChromeBand extends StatelessWidget {
+  const _ChromeBand({required this.rows, required this.maxHeight});
+
+  /// The band's rows, in the shipped order.
+  final List<Widget> rows;
+
+  /// The ceiling of the band; its content scrolls inside it.
+  final double maxHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      key: const ValueKey<String>('aiset-editor-chrome'),
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: SingleChildScrollView(
+        key: const ValueKey<String>('aiset-editor-chrome-scroll'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        ),
       ),
     );
   }

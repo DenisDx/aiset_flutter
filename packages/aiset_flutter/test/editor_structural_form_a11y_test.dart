@@ -27,7 +27,7 @@ import 'test_utils/l10n_goldens.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  /// A dynamic-keyed object (`profiles`, `key_pattern ^p`) is the
+  /// A dynamic-keyed object (`profiles`, `key_pattern ^p.*`) is the
   /// add-on-dynamic-keyed-object state: its add affordance
   /// opens the `askKey=true` form with TWO fields. `tags` is the
   /// array (add asks no key) and is only here to keep the tree
@@ -41,7 +41,7 @@ void main() {
     type: "object",
     children: {
       tags: { type: "array", title: "Tags", children: { type: "string" } },
-      profiles: { type: "object", key_pattern: "^p", additional_children: { type: "int" } },
+      profiles: { type: "object", key_pattern: "^p.*", additional_children: { type: "int" } },
     },
   }
 }

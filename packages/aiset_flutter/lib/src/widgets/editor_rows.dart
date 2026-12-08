@@ -631,21 +631,35 @@ class _NodeRow extends StatelessWidget {
           ? _renderLeafValue(chrome, binding,
               valuesAsText: controller.valuesAsText)
           : chrome.hiddenSecretMask;
-      return Row(
-        mainAxisSize: MainAxisSize.min,
+      // `Wrap`, not `Row`: a `Row` hands its children an
+      // UNBOUNDED main-axis constraint, so the reveal
+      // affordance could never shrink to the width the value
+      // column has. Measured at 4× on a 360 px form the
+      // line asked for 294 px in a 274 px box and the framework
+      // reported `RenderFlex overflowed by 20 pixels on the
+      // right` (pre-existing: the same 20 px measure on
+      // `85a4ead`, i.e. this is not a UI-1 regression, but it is
+      // the same defect class as review finding UI1-01 and it
+      // breaks the exception-free sweep). A `Wrap` constrains
+      // each child to its own width, so the mask line and
+      // the reveal command take a run each instead of painting
+      // past the edge. `spacing` replaces the explicit gap
+      // SizedBox, so a one-run layout is pixel-identical to the
+      // old Row.
+      return Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: paint.spacing.chipGap,
+        runSpacing: paint.spacing.formGap,
         children: [
-          Flexible(
-            child: Text(
-              text,
-              // S4f: the mask/revealed line is PRIMARY text and
-              // paints `fieldText` at the field shape's own size.
-              key: ValueKey<String>('row-value:${binding.path}'),
-              style: paint.typography.field
-                  .merge(TextStyle(color: paint.primaryText)),
-              overflow: TextOverflow.ellipsis,
-            ),
+          Text(
+            text,
+            // S4f: the mask/revealed line is PRIMARY text and
+            // paints `fieldText` at the field shape's own size.
+            key: ValueKey<String>('row-value:${binding.path}'),
+            style: paint.typography.field
+                .merge(TextStyle(color: paint.primaryText)),
+            overflow: TextOverflow.ellipsis,
           ),
-          SizedBox(width: paint.spacing.chipGap),
           _TapArea(
             keyName: 'row-reveal:${binding.path}',
             hint: isRevealed ? chrome.actionHide : chrome.actionReveal,

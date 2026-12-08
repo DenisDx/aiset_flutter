@@ -36,13 +36,18 @@ export 'src/descriptor/descriptor.dart'
         DescriptorText,
         DescriptorTranslator,
         LocalizedText,
+        PatternCheck,
+        PatternRejection,
         PlainText,
         PropertyType,
+        checkPatternDialect,
         codePointLength,
         compileDescriptor,
         defaultDescriptorLanguage,
         descriptorRevision,
         descriptorVersion,
+        governsKey,
+        compositionRevision,
         lookupTags,
         matchesPropertyType,
         normalizeLanguageTag,
@@ -72,13 +77,10 @@ export 'src/resolver/resolver.dart'
 export 'src/validator/validator.dart'
     show
         Limits,
-        PatternCheck,
-        PatternRejection,
         ValidationIssue,
         ValidationOutcome,
         ValidationSeverity,
         checkLimits,
-        checkPatternDialect,
         validateDocument,
         validateValue;
 

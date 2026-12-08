@@ -854,7 +854,21 @@ class _DraftPanel extends StatelessWidget {
       children: [
         Padding(
           padding: EdgeInsets.symmetric(horizontal: paint.spacing.edge),
-          child: Row(
+          // `Wrap`, not `Row`: a `Row` hands its children an
+          // UNBOUNDED main-axis constraint, so the
+          // header text could never shrink to the width the panel has
+          // and took its natural single-line width. Measured:
+          // the header line overflowed a 360 px form by 74 px at
+          // 1× and by 1244 px at 4× once a draft existed (the
+          // horizontal sibling of review findings UI1-01/UI1-02,
+          // and pre-existing: the same numbers measure on `85a4ead`).
+          // A wrapped run is the overflow-safe shape the toolbar
+          // command run, the search bar and the search results
+          // header use. Same children, same order, same keys.
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: paint.spacing.controlGap,
+            runSpacing: paint.spacing.formGap,
             children: [
               _TapArea(
                 keyName: 'draft-toggle',

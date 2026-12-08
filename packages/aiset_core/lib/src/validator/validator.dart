@@ -41,5 +41,4 @@ import '../resolver/resolver.dart';
 part 'issues.dart';
 part 'limits.dart';
 part 'numbers.dart';
-part 'pattern.dart';
 part 'validate.dart';

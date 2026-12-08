@@ -111,8 +111,14 @@ int _compareIntegralFractional(Object? integral, Object? fractional) {
 /// Exact numeric equality with no bool/number coercion and no rounding.
 bool numbersEqual(Object? a, Object? b) => compareNumbers(a, b) == 0;
 
-/// Whether an integer-valued [value] is inside the
-/// interoperable exact range (`docs/grammars.md` §2.3 rule 3).
+/// Whether an integral [value] is inside the interoperable exact range
+/// (`docs/grammars.md` §2.3 rule 3, `SPEC.md` §5).
+///
+/// The check answers "can every party hold this whole number exactly",
+/// so it applies to a value the document holds as a whole number,
+/// whether it arrived as an integer or as an integer-valued
+/// `number`. A non-integral value is not this rule's business
+/// and answers `false`.
 bool withinExactRange(Object? value) {
   if (!isIntegralValue(value)) return false;
   final asBig = toExactBigInt(value);

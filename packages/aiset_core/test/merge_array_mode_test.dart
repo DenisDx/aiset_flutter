@@ -745,15 +745,24 @@ void main() {
         }
       }
       // And the array-merge key class must not leak into that branch: §49.3
-      // forbids reusing the canonical key there, so the baseline's
-      // `sameScalarValue` still decides and `1` with `true` is one
-      // equal scalar, never a two-element union.
+      // forbids reusing the canonical key there. The
+      // `1`-with-`true` "equality" that used to be asserted here was the
+      // retired weak scalar equality (the baseline's `True == 1`),
+      // which the ratified adoption removes: a type-distinct
+      // pair is a conflict and `preference` decides (`SPEC.md` §7,
+      // `SPEC_.md` "adopted engine semantics" — the C3/D-6
+      // merge-equality adoption). `1` and `1.0` stay ONE value: this is the
+      // retained Dart numeric equality, not engine parity — Python 0.1.1
+      // `_merge` has no equality test in that leaf branch and would return
+      // the preferred side (`SPEC_.md` "adopted engine semantics", C3: a
+      // divergence pending a product decision).
       for (final mode in [ArrayMergeMode.both, ArrayMergeMode.object]) {
         expect(merge(1, true, arrayMode: mode), equals(1),
             reason: '$mode applied the array-merge key to a conflict');
         expect(merge(1, true, preference: MergePreference.update, arrayMode: mode),
-            equals(1),
-            reason: '$mode changed the baseline scalar equality');
+            equals(true),
+            reason: 'a bool/int conflict goes to preference, '
+                'not to the retired weak equality');
         expect(merge(1, '1', arrayMode: mode), equals(1));
         expect(
           merge(1, '1', preference: MergePreference.update, arrayMode: mode),

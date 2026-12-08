@@ -848,12 +848,24 @@ int? _doctorExactInteger(String text) {
 /// re-reading of it. An integer outside the exact range is refused by
 /// [_doctorExactInteger] and is NOT widened to a `double` here: that
 /// collision is precisely the defect this surface corrects.
+///
+/// A literal that only a `double` names is refused when its
+/// value is a WHOLE number outside the interoperable exact range
+/// (`withinExactRange`): `SPEC_.md` "Compatibility sync with aiset 0.1.1:
+/// adopted engine semantics" (decision D-2) makes `exact_range` apply to an
+/// integer-valued `number` as well as to an `int`, so offering `1e20` for a
+/// `number` node would be offering a candidate the same validator refuses. A
+/// genuinely fractional double stays repairable — that value has no exact
+/// integer form for the rule to speak about.
 Object? _doctorExactNumber(String text) {
   final exact = _doctorExactInteger(text);
   if (exact != null) return exact;
   if (BigInt.tryParse(text) != null) return null; // exact range refused, never widened
   final asDouble = double.tryParse(text);
   if (asDouble == null || !asDouble.isFinite) return null;
+  // Only a whole number has an exact integer form for the range
+  // rule to speak about; a fraction stays repairable.
+  if (isIntegralValue(asDouble) && !withinExactRange(asDouble)) return null;
   return asDouble;
 }
 
@@ -936,8 +948,9 @@ bool _doctorDroppable(AisetDocumentRegistration registration, String pointer) {
 ///
 /// The chain is walked from the root down with the ONE governing-node resolution
 /// every SEC-01 surface asks — the declared node, or an undeclared/dynamic key's
-/// parent's governance — so a position is never secret to the doctor and open to
-/// a read surface (`SPEC.md` SEC-01, `SPEC_.md` amendment 38 report A25).
+/// parent's governance (the one `key_pattern` predicate of D-1; `SPEC.md` §5) —
+/// so a position is never secret to the doctor and open to
+/// a read surface (`SPEC.md` SEC-01).
 /// Because `secret` and `read_only` are inherited by the descriptor compiler, the
 /// ancestor walk is a second, cheap guard rather than the mechanism.
 bool _doctorBlocked(AisetDocumentRegistration registration, String pointer) {

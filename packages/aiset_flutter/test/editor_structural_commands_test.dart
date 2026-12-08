@@ -28,7 +28,7 @@ void main() {
   /// The structural-scenario descriptor: the indicator trio
   /// (`const` / `read_only` / `required`), a three-item string array
   /// (the move bounds observable), a dynamic-keyed object
-  /// (`profiles`, `key_pattern ^p`), an ABSENT dynamic-keyed
+  /// (`profiles`, `key_pattern ^p.*`), an ABSENT dynamic-keyed
   /// object (`boxes`) for the create-then-fill batch, a SECRET
   /// dynamic-keyed object (`vault`), a present secret
   /// (`api.token`), an absent declared secret (`net.pass`), absent
@@ -55,9 +55,9 @@ void main() {
       locked: { type: "string", read_only: true, title: "Locked" },
       must: { type: "int", required: true, title: "Must" },
       tags: { type: "array", title: "Tags", children: { type: "string" } },
-      profiles: { type: "object", key_pattern: "^p", additional_children: { type: "int" } },
-      boxes: { type: "object", key_pattern: "^b", additional_children: { type: "int" } },
-      vault: { type: "object", secret: true, key_pattern: "^v", additional_children: { type: "int" } },
+      profiles: { type: "object", key_pattern: "^p.*", additional_children: { type: "int" } },
+      boxes: { type: "object", key_pattern: "^b.*", additional_children: { type: "int" } },
+      vault: { type: "object", secret: true, key_pattern: "^v.*", additional_children: { type: "int" } },
       net: { type: "object", title: "Network", children: {
         host: { type: "string" },
         pass: { type: "string", secret: true },

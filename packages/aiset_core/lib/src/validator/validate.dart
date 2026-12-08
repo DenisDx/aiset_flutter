@@ -98,9 +98,13 @@ void _validateValue(
   if (node.type == 'any') return; // opaque: no type, null or constraint rule
 
   if (node.type == 'union') {
-    // A null reaches the alternatives here; the
-    // baseline reports `nullable` before it ever asks
-    // them (PENDING-A35). See _validateUnion.
+    // A null reaches the alternatives here exactly as a value of any other
+    // kind does: the union admits null when one of its alternatives does, and
+    // refuses it with the aggregated `union` issue when none does. The
+    // accept/reject answer is unchanged from the corrected behavior
+    // this file already had; only the NAME of the reported rule
+    // moved (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted
+    // engine semantics", decision C7d). See _validateUnion.
     _validateUnion(value, node, path, out, limits: limits);
     return;
   }
@@ -118,7 +122,15 @@ void _validateValue(
     return;
   }
 
-  if (node.type == 'int' && !withinExactRange(value)) {
+  // The whole-number representability rule covers `int` AND `number`:
+  // a value a `number` node holds as a whole number is exactly as
+  // unrepresentable as one an `int` node holds, so both are refused
+  // (`SPEC.md` §5, `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted
+  // engine semantics", decision D-2). A fractional value is not this rule's
+  // subject, so the check runs only on an integral one.
+  if ((node.type == 'int' || node.type == 'number') &&
+      isIntegralValue(value) &&
+      !withinExactRange(value)) {
     out.add(ValidationIssue(
         rule: 'exact_range',
         path: path,
@@ -194,10 +206,14 @@ void _validateObject(Map<String, Object?> value, DescriptorNode node, String pat
       return;
     }
     // One governance rule for undeclared keys: key_enum and
-    // key_pattern are checked together and identically to the
-    // descriptor node lookup and the resolver, so an object never governs a
-    // key one call site accepts and another rejects
-    // (`SPEC_.md` amendment 38, report A25).
+    // key_pattern are checked together, and key_pattern is the
+    // ONE entry point [governsKey] that the descriptor node lookup, the
+    // resolver and the write gate also route through, so an
+    // object never governs a key one call site accepts and another
+    // rejects (`SPEC.md` §5, `SPEC_.md` "Compatibility sync with aiset
+    // 0.1.1", decision D-1). The dialect problem itself is
+    // reported as its own rule, so the governance call is only
+    // reached for a pattern inside the dialect.
     final enumKeys = node.keyEnum;
     if (enumKeys != null && enumKeys.isNotEmpty && !enumKeys.contains(key)) {
       out.add(ValidationIssue(
@@ -207,7 +223,6 @@ void _validateObject(Map<String, Object?> value, DescriptorNode node, String pat
     if (pattern != null && pattern.isNotEmpty) {
       final check =
           checkPatternDialect(pattern, maxPatternLength: limits.maxPatternLength);
-      final compiled = check.ok ? compilePattern(pattern) : null;
       if (!check.ok) {
         out.add(ValidationIssue(
             rule: check.rejection == PatternRejection.tooLong
@@ -215,7 +230,8 @@ void _validateObject(Map<String, Object?> value, DescriptorNode node, String pat
                 : 'pattern',
             path: childPath,
             message: 'Key pattern is ${check.detail}'));
-      } else if (compiled == null || !patternGovernedKey(compiled, key)) {
+      } else if (!governsKey(pattern, key,
+          maxPatternLength: limits.maxPatternLength)) {
         out.add(ValidationIssue(
             rule: 'key_pattern',
             path: childPath,
@@ -316,19 +332,14 @@ void _validateUnion(
     Object? value, DescriptorNode node, String path, List<ValidationIssue> out,
     {required Limits limits}) {
   final options = node.optionNodes ?? const <DescriptorNode>[];
-  if (value == null) {
-    // Corrected behavior (PENDING-A35): a union admits a null value
-    // when one of its alternatives admits null. The executed
-    // baseline reports `nullable` for the union node before
-    // consulting any alternative, so a union of
-    // {null} and {int} still refuses null.
-    final admitsNull = options
-        .any((o) => o.type == 'null' || o.type == 'any' || o.nullable);
-    if (admitsNull) return;
-    out.add(ValidationIssue(
-        rule: 'nullable', path: path, message: 'Value must not be null'));
-    return;
-  }
+  // A null is tried against the alternatives like any other value:
+  // an alternative that admits null (`null`-typed, `any`, or `nullable`)
+  // admits it for the whole union, and when none does the aggregated
+  // issue carries the rule NAME `union`, not `nullable`
+  // (`SPEC.md` §5, `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted
+  // engine semantics", decision C7d; upstream A35 converged on this
+  // accept/reject answer, so the PENDING-A35 anchor is retired here — only
+  // the name of the reported rule moved).
   final fewestList = <ValidationIssue>[];
   var fewestCount = -1;
   for (final option in options) {

@@ -102,4 +102,129 @@ void main() {
       expect(compiled.source, equals(minimal));
     });
   });
+
+  group('composition revision (C4)', () {
+    // A composed descriptor's revision covers the typedef sources and the
+    // mounted fragments, not only the base source, so two
+    // descriptors that compile to different node trees never share one
+    // compare-and-set token (`SPEC_.md` "adopted engine semantics",
+    // decision C4; `descriptor.py:_composition_revision` at `294f3db`).
+    //
+    // These four tokens were cross-checked byte-exactly against
+    // aiset 0.1.1's own `_composition_revision` over the three inputs
+    // below, so the Dart protocol (the tagged, length-prefixed
+    // addend sequence) and Python's agree to the last byte.
+    const s1 = '{ descriptor_version: "1.0", root: { type: "object" } }';
+    const t1 = '{ typedef_version: "1.0", typedef: { A: { type: "int" } } }';
+    const f1Mount = '/frag';
+    const f1Source =
+        '{ descriptor_version: "1.0", root: { type: "string" } }';
+
+    const v1 = 'sha256:413208fca43aa88c76c5cb8eb1f61011'; // bare
+    const v2 = 'sha256:0db05a979ccc45fd9187756b0e668de9'; // + 1 typedef
+    const v3 = 'sha256:ec2443a0e20d77f9eeef9426c21f4d1e'; // + 1 fragment
+    const v4 = 'sha256:7fb4989cefcb491614c86665e551fbab'; // typedef + fragment
+
+    test('a bare composition keeps descriptorRevision exactly', () {
+      // The legacy branch: no typedef, no fragment → the
+      // existing single-file documents keep their stored byte-compat
+      // token. This is the one thing that MUST NOT move, so
+      // every existing CAS of a bare descriptor still matches.
+      expect(compositionRevision(s1, const [], const []),
+          equals(descriptorRevision(s1)));
+      expect(compositionRevision(s1, const [], const []), equals(v1));
+    });
+
+    test('one typedef source moves the token to the composition', () {
+      expect(compositionRevision(s1, const [t1], const []), equals(v2));
+    });
+
+    test('one mounted fragment moves the token', () {
+      expect(
+          compositionRevision(
+              s1, const [], const [DescriptorFragment(mount: f1Mount, source: f1Source)]),
+          equals(v3));
+    });
+
+    test('a typedef source and a fragment compose into one digest', () {
+      expect(
+          compositionRevision(
+              s1,
+              const [t1],
+              const [DescriptorFragment(mount: f1Mount, source: f1Source)]),
+          equals(v4));
+    });
+
+    test('the length prefixes make the byte stream unambiguous', () {
+      // The addend protocol never lets a `(kind, value)` split read
+      // as another: `("AB","C")` then `("typedef","" ...)`
+      // concatenated cannot collide with `("A","BC")`.
+      String concat(List<(String, String)> pairs) {
+        final bytes = <int>[];
+        for (final pair in pairs) {
+          final k = utf8.encode(pair.$1);
+          final v = utf8.encode(pair.$2);
+          for (var i = 7; i >= 0; i--) {
+            bytes.add((k.length >>> (i * 8)) & 0xFF);
+          }
+          bytes.addAll(k);
+          for (var i = 7; i >= 0; i--) {
+            bytes.add((v.length >>> (i * 8)) & 0xFF);
+          }
+          bytes.addAll(v);
+        }
+        return sha256Hex(bytes);
+      }
+
+      expect(concat([('AB', 'C')]), isNot(equals(concat([('A', 'BC')]))),
+          reason: 'two different splits must not share one digest');
+      // Order matters: swapping the two addends changes the token.
+      final ab = concat([('A', 'x'), ('B', 'y')]);
+      final ba = concat([('B', 'y'), ('A', 'x')]);
+      expect(ab, isNot(equals(ba)));
+    });
+
+    test('order and multiplicity of the inputs are visible', () {
+      const t2 = '{ typedef_version: "1.0", typedef: { B: { type: "string" } } }';
+      // typedef index labels are positional, so
+      // reversing two sources changes the token.
+      expect(compositionRevision(s1, const [t1, t2], const []),
+          isNot(equals(compositionRevision(s1, const [t2, t1], const []))));
+      // Two identical fragments differ from one because each is
+      // labelled with its own index.
+      final one = compositionRevision(
+          s1, const [], const [DescriptorFragment(mount: '/f', source: t1)]);
+      final two = compositionRevision(s1, const [], const [
+        DescriptorFragment(mount: '/f', source: t1),
+        DescriptorFragment(mount: '/g', source: t1),
+      ]);
+      expect(one, isNot(equals(two)));
+    });
+
+    test('compileDescriptor reports the composition token', () {
+      // The call site: the compiled descriptor's own
+      // `revision` is the composition revision over the ordered inputs
+      // it received, and a bare compile keeps the legacy token.
+      expect(compileDescriptor(s1).revision, equals(v1));
+      expect(compileDescriptor(s1, typedefSources: const [t1]).revision, equals(v2));
+      // A fragment needs an existing mount position:
+      // `s2` declares one child, and the
+      // fragment adds a sibling under `/root/children`.
+      const s2 = '{ descriptor_version: "1.0", root: { type: "object",'
+          ' children: { a: { type: "int" } } } }';
+      const fragment = DescriptorFragment(
+          mount: '/root/children/extra',
+          source: '{ descriptor_version: "1.0", root: { type: "string" } }');
+      final compiled = compileDescriptor(s2, fragments: const [fragment]);
+      expect(compiled.revision,
+          equals(compositionRevision(s2, const [], const [fragment])),
+          reason: 'the compiled token IS the composition token');
+      // A composed descriptor is distinct from its bare base: this is
+      // the CAS bug C4 closes — two
+      // compositions that compile to different trees used to
+      // share one revision.
+      expect(compiled.revision, isNot(equals(descriptorRevision(s2))));
+      expect(compileDescriptor(s2).revision, equals(descriptorRevision(s2)));
+    });
+  });
 }

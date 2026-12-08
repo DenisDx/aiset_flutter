@@ -17,9 +17,9 @@
 /// difference carries a `divergence` block: the fixture keeps the observed
 /// baseline result as `baselineEvidence` and asserts the corrected
 /// expectation (`SPEC_.md` amendment 38). `report` is either a handoff-notes
-/// item (`A25`), a placeholder for a newly reproduced defect not yet filed
-/// upstream (`A34`, `A35` — the coordinator files them as
-/// A34+), or a document anchor for a divergence the specification requires
+/// item (e.g. `A22`, `A26`), a placeholder for a newly reproduced defect
+/// not yet filed upstream (`PENDING-A<NN>`), or a document anchor for a
+/// divergence the specification requires
 /// rather than a baseline defect (`SPEC26-DIALECT`:
 /// `docs/grammars.md` §1.2/§1.3 assigns a construct to a layer or an engine
 /// reading that the executed baseline does not share). It is recorded here so
@@ -216,8 +216,14 @@ List<CorpusCase> _typeCases() {
         const ['type', 'number', 'accept'], typed('number'), '{ a: 1.5 }'),
     c('val_number_bool_rejected', 'A boolean is never a number.',
         const ['type', 'number', 'bool', 'rejection'], typed('number'), '{ a: true }'),
-    c('val_number_huge_int_ok', 'A huge integer is a valid number (no exact bound).',
-        const ['type', 'number', 'big-int', 'accept'], typed('number'),
+    // The id is the retired reading: `exact_range`
+    // covers an integer-valued `number` node as well as `int`
+    // (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+    // semantics", decision D-2), so the huge whole number below is
+    // refused.
+    c('val_number_huge_int_ok', 'A huge whole number under `number` is refused.',
+        const ['type', 'number', 'big-int', 'exact-range', 'rejection'],
+        typed('number'),
         '{ a: 10000000000000000000000000000000000000000 }'),
     c('val_bool_true_ok', 'true satisfies a bool node.',
         const ['type', 'bool', 'accept'], typed('bool'), '{ a: true }'),
@@ -299,16 +305,23 @@ List<CorpusCase> _boundsCases() {
         const ['bounds', 'finite', 'number', 'rejection'], typed('number'), '{ a: 1e400 }'),
     c('val_bounds_nonfinite_any', 'A non-finite number under the opaque type is caught by the walk.',
         const ['bounds', 'finite', 'any', 'rejection'], typed('any'), '{ a: -1e400 }'),
-    c('val_bounds_huge_below', 'A value below a huge integer bound passes.',
-        const ['bounds', 'big-int', 'exact', 'accept'],
+    // Both cases sit on a `number` node whose value
+    // is a whole number past the interoperable range, so the
+    // adopted decision D-2 adds `exact_range` beside the
+    // bound issue.
+    c('val_bounds_huge_below', 'A value below a huge integer bound still violates '
+        'the exact range: D-2 applies `exact_range` to an integer-valued '
+        '`number` node, so the pass the prefix-only range gave is gone.',
+        const ['bounds', 'big-int', 'exact', 'rejection'],
         typed('number', ', maximum: 9007199254740993'), '{ a: 9007199254740992 }'),
     c(
       'val_bounds_huge_above',
       'A value above a huge integer bound fails, even when both round '
-          'to the same double. Executed-baseline evidence: Python compares an '
-          'int-to-int bound with exact integer `>`, so it already refuses this '
-          'value; only the enum/const path (`_same`, float()) '
-          'has the collision (val_enum_huge_int_collision).',
+          'to the same double, and `exact_range` joins it. Executed-baseline '
+          'evidence: Python compares an int-to-int bound with exact integer '
+          '`>`, so it already refuses this value; only the '
+          'enum/const path (`_same`, float()) has the collision '
+          '(val_enum_huge_int_collision).',
       const ['bounds', 'big-int', 'exact', 'rejection'],
       typed('number', ', maximum: 9007199254740993'),
       '{ a: 9007199254740994 }',
@@ -352,26 +365,21 @@ List<CorpusCase> _constEnumCases() {
         const ['enum', 'object', 'accept'], typed('any', ', enum: [{k: 1}]'), '{ a: {k: 1} }'),
     c('val_enum_list_member', 'A list can be an enum member.',
         const ['enum', 'array', 'accept'], typed('any', ', enum: [[1, 2]]'), '{ a: [1, 2] }'),
+    // Registered divergence A34 (the baseline compares
+    // every numeric const/enum member through `float()`, so two distinct
+    // whole numbers past 2^53 collapse to one double) is CLOSED:
+    // the current baseline reports the enum
+    // violation exactly as we do. The case therefore asserts
+    // the observed answer, and the `exact_range`
+    // issue beside it is the adopted decision D-2 (`SPEC_.md`
+    // "Compatibility sync with aiset 0.1.1: adopted engine semantics")
+    // applying the range rule to an integer-valued `number` node.
     c(
       'val_enum_huge_int_collision',
       'Distinct integers past 2^53 are distinct enum members.',
-      const ['enum', 'big-int', 'exact-range', 'A34'],
+      const ['enum', 'big-int', 'exact-range', 'rejection'],
       typed('number', ', enum: [9007199254740993]'),
       '{ a: 9007199254740992 }',
-      divergence: _corrected(
-        id: 'A34',
-        report: 'A34',
-        note: 'The baseline compares every numeric const/enum member through float(), so two '
-            'distinct integers above the exactly representable range collapse to the same double: '
-            'an enum of [9007199254740993] accepts the value 9007199254740992. docs/grammars.md '
-            '§2 forbids silent rounding; the Dart implementation compares exactly and '
-            'rejects the different integer.',
-        corrected: {
-          'ok': true,
-          'valid': false,
-          'issues': [issue('enum', '/a')],
-        },
-      ),
     ),
   ];
 }
@@ -407,37 +415,28 @@ List<CorpusCase> _unionCases() {
         const ['union', 'null', 'rejection'],
         'u: { type: "union", children_options: [ { type: "int" }, { type: "string" } ] }',
         '{ u: null }'),
+    // The union as a whole admits a null exactly when
+    // one of its alternatives does; when none does, the
+    // aggregated issue carries the rule NAME `union`. The
+    // accept/reject answer never diverged from the corrected one this
+    // block used to assert, so the PENDING-A35 anchor is
+    // retired and the case is ordinary
+    // (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+    // semantics", decision C7d).
     c(
       'val_union_null_admits_null_alternative',
       'A null value is admitted when an alternative is null-typed.',
-      const ['union', 'null', 'accept', 'A35'],
+      const ['union', 'null', 'accept'],
       'u: { type: "union", children_options: [ { type: "null" }, { type: "int" } ] }',
       '{ u: null }',
-      divergence: _corrected(
-        id: 'A35',
-        report: 'A35',
-        note: 'The baseline applies the null rule to the union node itself, before it ever '
-            'consults the alternatives, so a union of {null} and {int} rejects null with a '
-            'nullable issue even though one alternative is exactly null. The Dart '
-            'implementation lets a null reach the alternatives, so the null-typed member '
-            'admits it.',
-        corrected: {'ok': true, 'valid': true, 'issues': []},
-      ),
     ),
     c(
       'val_union_null_admits_nullable_alternative',
       'A null value is admitted when an alternative is nullable.',
-      const ['union', 'null', 'accept', 'A35'],
+      const ['union', 'null', 'accept'],
       'u: { type: "union", children_options: [ { type: "int" }, '
           '{ type: "string", nullable: true } ] }',
       '{ u: null }',
-      divergence: _corrected(
-        id: 'A35',
-        report: 'A35',
-        note: 'Same root cause as val_union_null_admits_null_alternative: the baseline refuses '
-            'null at the union node before consulting the nullable alternative.',
-        corrected: {'ok': true, 'valid': true, 'issues': []},
-      ),
     ),
   ];
 }
@@ -471,9 +470,26 @@ List<CorpusCase> _objectCases() {
         const ['object', 'key-enum', 'accept'],
         'o: { type: "object", key_enum: ["ok"], additional_children: { type: "int" } }',
         '{ o: { ok: 1 } }'),
-    c('val_object_key_pattern_prefix_ok', 'A key that starts with the pattern is governed.',
-        const ['object', 'key-pattern', 'accept'],
+    // The id records the retired prefix reading. `key_pattern`
+    // is a full match now (`SPEC_.md` "Compatibility sync with aiset
+    // 0.1.1: adopted engine semantics", decision D-1), so a
+    // leading-anchored `^w` governs only the key it
+    // exhausts: the same descriptor and value that used to be the
+    // accepting pair are now the boundary refusal, and the corpus
+    // expectation for this id moves with them. The id is kept so the
+    // case holds its slot in the corpus.
+    c('val_object_key_pattern_prefix_ok',
+        'A pattern that only prefixes the key does not govern it.',
+        const ['object', 'key-pattern', 'rejection'],
         'o: { type: "object", key_pattern: "^w", additional_children: { type: "int" } }',
+        '{ o: { worker: 1 } }'),
+    // The governed side of the same boundary: the anchored
+    // spelling is what carries the coverage the prefix idiom used to
+    // give by accident.
+    c('val_object_key_pattern_anchored_governs',
+        'A pattern that covers the key end to end governs it.',
+        const ['object', 'key-pattern', 'accept'],
+        'o: { type: "object", key_pattern: "^w.*", additional_children: { type: "int" } }',
         '{ o: { worker: 1 } }'),
     c('val_object_key_pattern_reject', 'A key the pattern cannot match is refused.',
         const ['object', 'key-pattern', 'rejection'],
@@ -510,27 +526,20 @@ List<CorpusCase> _objectCases() {
         'o: { type: "object", additional_children: { type: "array", children: { '
             'type: "object", children: { "k/1": { type: "int" } } } } }',
         '{ o: { s: [ { "k/1": "x", c: 1 } ] } }'),
+    // Registered divergence A25 ("which keys does this object
+    // govern" answered three different ways) is CLOSED: aiset
+    // 0.1.1 unified every site on re.fullmatch, and the adopted
+    // decision D-1 moved this product onto the same predicate, so the
+    // correction and the baseline now give the same answer. The case
+    // stays as the ordinary interior-match refusal the full
+    // match makes obvious.
     c(
       'val_object_key_pattern_search_vs_prefix',
-      'A non-anchored key_pattern governs by prefix, not by an interior match.',
-      const ['object', 'key-pattern', 'governance', 'A25'],
+      'A non-anchored key_pattern governs nothing it does not exhaust: an '
+          'interior match and a prefix match are both refused.',
+      const ['object', 'key-pattern', 'governance'],
       'o: { type: "object", key_pattern: "worker", additional_children: { type: "int" } }',
       '{ o: { xworker: 1 } }',
-      divergence: _corrected(
-        id: 'A25',
-        report: 'A25',
-        note: 'Report A25 is the baseline answering which keys an object governs differently '
-            'in different places. The validator governs the key with re.search, so '
-            'key_pattern "worker" accepts the key "xworker", while node_at and the resolver '
-            'use a prefix match and refuse it. The Dart implementation uses one prefix '
-            'predicate everywhere, so an object never governs a key its own node lookup '
-            'rejects.',
-        corrected: {
-          'ok': true,
-          'valid': false,
-          'issues': [issue('key_pattern', '/o/xworker')],
-        },
-      ),
     ),
     c(
       'val_object_key_pattern_dialect',

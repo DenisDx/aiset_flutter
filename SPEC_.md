@@ -158,9 +158,13 @@ Approval: user decisions 2026-12-06 on the five questions raised by the
 По D-5: нужно убрать несогласованность, внедряем edit:true"), on the coordinator's
 recommendations.
 
-State: confirmed requirements (not yet implemented) — the implementation lands in
-the `proposal_aiset_flutter_update1.md` P0 stage together with the compatibility-corpus
-re-baseline; until then the engine keeps the previous behavior.
+State: implemented (2026-12-07, `aiset_core`/`aiset_flutter`). C7a/D-6 and C8
+landed in the P0-1 stage (user commit `85a4ead`, reviewer-accepted); D-1, D-2,
+D-3 and D-5 landed in the P0-2a/P0-2b stages (reviewer p0-2b: no behavior bugs, a
+doc-comment/cleanup follow-up landed the same day); C3 (bool rule), C4 and C7h are
+likewise implemented, with the one `1`/`1.0` parity caveat recorded in its
+bullet below. The compatibility-corpus re-baseline (P0-c) still lags: until it runs, the
+committed expectation data pins the retired baseline for these cases.
 
 Change:
 - `key_pattern` governance uses **fullmatch**, uniformly at every site that asks
@@ -179,8 +183,69 @@ Change:
   with the write gate. The previous split (gate allows creation, tree says `edit: false`)
   is removed.
 
-Reference: `proposal_aiset_flutter_update1.md` (P0 decision set D-1, D-2, D-3, D-5); Python
-`src/aiset/validator.py`, `descriptor.py`, `service.py` at `294f3db`.
+- Merge scalar conflict: a pair that differs only in numeric
+  spelling (`1` against `1.0`) stays one value and keeps the base
+  representation; a pair involving a `bool` against a non-`bool`
+  is a type conflict and the write preference selects the winner
+  (`SPEC.md` §7). `merge(1, 1.0, update)` returns the `int`, and
+  `merge(1.0, 1, update)` returns the `double`: the representation that
+  is a *conflict* is resolved by preference, while the representation
+  that is *not* a conflict is preserved. The `bool` rule is
+  the ratified C3/D-6 adoption and matches Python 0.1.1 exactly. The
+  retained `1`/`1.0` numeric equality is **not** engine parity:
+  Python 0.1.1 `_merge` has no equality test in that leaf branch and would
+  return the preferred side (`1.0`), while this product
+  keeps the `d4adb45` reading. This is a **known Dart↔0.1.1 divergence pending
+  a product decision** (the compatibility corpus cannot see it because its leaf
+  comparison is representation-blind); P0-c must not silently bless it. (C3.)
+- Descriptor composition revision: a compiled descriptor's
+  revision covers the **whole composition** — the descriptor source plus
+  the ordered `typedef_sources` plus, per fragment, its mount and its source
+  (Python's tagged length-prefixed TLV protocol, `descriptor.py`
+  `_composition_revision`). A bare descriptor (no typedefs, no fragments)
+  keeps the legacy `sha256:` over the source bytes, byte-for-byte, so existing
+  documents retain their revision tokens; adding or reordering a typedef
+  or a fragment moves the token. This closes a Dart CAS
+  weakness where two different composed descriptors shared
+  one `descriptor_revision` and a client's `expected_descriptor_revision` could
+  pass against the wrong schema (`SPEC.md` §7: changing the resulting
+  descriptor changes the revision). (C4.)
+- Provenance record shape: when several placeholders contribute to one
+  resolved value, the provenance emits a per-occurrence record list
+  `variables: [{name, source}, …]` (text order, repeated names kept)
+  plus a level `source` naming the highest-precedence contributing source, and no singular
+  `variable`. A value with a **single** contributing reference keeps the
+  singular `{kind, variable[, source]}` shape unchanged. The
+  multi-reference case had been a registered Dart divergence (A22)
+  asserting a string-list shape; Python 0.1.1 converged on the
+  record-list shape upstream, so the A22 divergence blocks are closed and the
+  emission follows Python exactly. (C7h.)
+
+- Source-preservation on structural edits (C7a/D-6): the CST removal
+  keeps a same-line comment attached to the entry it follows, so the
+  comment **leaves with its own removed entry** rather than being re-owned onto the
+  next member; a removed entry's own leading comment goes with it; a last entry
+  without its own separator may borrow the previous separator only when
+  nothing but whitespace lies between it and the removed line (so a neighbour's
+  trailing comment is never swallowed); and a re-submitted comment is never
+  duplicated. This retires the `d4adb45` behavior in which an orphan comment was
+  left on a de-indented own line or a comment was silently deleted.
+  `SPEC.md` §3 rule 2 ("Comments keep their ownership of the corresponding
+  field or element") is satisfied by the new rule; the
+  user-committed pins that recorded the retired behavior
+  were retargeted to the adopted bytes. (C7a/D-6.)
+- Array move is confined to one array (C8): a `move` whose
+  target is in a **different** array is refused with the
+  established `BAD_REQUEST` family; reordering items within the target array is
+  unchanged and carries the item's comments with it (`SPEC.md` §3 rule 3). The
+  previous `d4adb45`/Dart behavior silently ignored the target's container and
+  resolved the target index inside the **source** array, so a cross-array move
+  became a no-op — a write the engine accepted without doing what it was asked.
+  (C8.)
+
+Reference: `proposal_aiset_flutter_update1.md` (P0 decision set D-1, D-2, D-3, D-5,
+plus the C3/C4/C7h/D-6/C8 adoptions); Python `src/aiset/validator.py`,
+`descriptor.py`, `service.py`, `merge.py`, `resolver.py`, `jsonsrc.py` at `294f3db`.
 
 ## Compatibility sync with aiset 0.1.1: deliberate divergence on union drift-drop
 
@@ -190,7 +255,11 @@ divergence mechanism of `SPEC_.md` amendment 38.
 Approval: user decision 2026-12-06 ("по D-4 следуем вашей рекомендации") — keep the strict
 Dart behavior and register the divergence rather than adopt the relaxation.
 
-State: confirmed requirement (not yet implemented as a registered divergence).
+State: implemented — Dart already refuses strictly (the `read_only`/`const`
+union fence is HEAD code, not modified by this stage); the divergence is REGISTERED
+in the compatibility corpus catalog (case `op_drop_union_drifted_key`, id
+`PIPE-UNION-DRIFT-DROP-STRICT`, report anchor `PENDING-A51`) as of 2026-12-07;
+the upstream Python defect report is still to be filed (A51 is reserved for it).
 
 Change: dropping an undeclared (drift) key inside a **union** whose non-active alternative is
 governed `read_only` or `const` stays **refused** (`FORBIDDEN`) in aiset-flutter. Aiset 0.1.1
@@ -201,3 +270,59 @@ ratified both-sides boundary rule for imports.
 
 Reference: `proposal_aiset_flutter_update1.md` (decision D-4); corpus case
 `op_drop_union_drifted_key`; Python `src/aiset/service.py` drop path at `294f3db`.
+
+## Import fill policy: deliberate divergence from Python 0.1.1 ordering
+
+Affected: the "Optional import policy: host map fills missing required and defaulted
+nodes" amendment above (its candidate-subject and creation-only rules),
+SPEC.md §12 (Save As, Export and Import).
+
+Approval: user decision 2026-12-06 on the coordinator's escalation of the Python
+compatibility deviation (Q1, "вариант A. Как договорились - так и делаем").
+
+State: confirmed requirement (Dart behavior is already implemented and unchanged;
+this amendment records the divergence and the reporting obligation).
+
+Change: aiset-flutter keeps the ratified rule that a fill is judged against the
+**candidate the import will store** (the post-drop incoming document for a
+`replaceDocument`, the merged tree for a `merge`), and that a host map entry for a
+node the candidate already holds is refused with `BAD_REQUEST` — never an
+override, never a silent no-op. Aiset 0.1.1 applies its `fill_missing` to the incoming
+tree BEFORE merging and judges presence against that tree, which allows a host
+value to overwrite a stored value (update direction) or to be reported as filled
+while nothing was filled (base direction). This divergence is deliberate,
+recorded in the compatibility corpus catalog as a registered divergence with
+the baseline evidence preserved, and reported to the Python maintainers as a
+defect against the agreed request (`local_proposal_aiset_python2.md` F6 explicitly asked
+for the creation-only rule and warned against an override variant).
+
+Reference: `proposal_aiset_flutter_update1.md` (P0 decision log); Python
+`src/aiset/merge.py` (`_fill_missing` applied to `imported_loaded` before `merge`);
+Dart `packages/aiset_core/lib/src/pipeline/import_policies.dart` (merge-candidate fill,
+finding P2-03).
+
+## Union null governance: the union's own `nullable` flag is honored
+
+Affected: the "Compatibility sync with aiset 0.1.1: adopted engine semantics" entry
+above (decision C7d), SPEC.md §5 (nullable constraint and union alternatives).
+
+Approval: user decision 2026-12-07 — variant A (Python-0.1.1 parity), confirmed
+on the coordinator's recommendation after reviewer finding P02A-02.
+
+State: confirmed requirement (not yet implemented).
+
+Change: a `null` value at a `union` node is admitted when the union node itself
+declares `nullable: true`, regardless of whether any alternative admits null;
+the union's own flag is checked before the alternatives are considered
+(the same short-circuit order the descriptor-default check and the Python validator
+already use). This removes Dart's self-contradiction where such a descriptor
+compiles (the default check honors the flag) but its own `default: null` fails validation.
+Accepted side effect: admission widens — a document storing `null` at a nullable union
+whose alternatives would each refuse null becomes valid, matching Python 0.1.1.
+For a non-null value, or a union without its own `nullable` flag,
+nothing changes: the alternatives decide, and the "no alternative admits null"
+issue keeps the rule name `union` (decision C7d).
+
+Reference: reviewer finding P02A-02; Python `src/aiset/validator.py`
+(`value is None and node.nullable` short-circuits before the union branch);
+Dart `packages/aiset_core/lib/src/validator/validate.dart` (~:100-112, :328-360).

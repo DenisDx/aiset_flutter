@@ -60,11 +60,13 @@
                    description: "A secret: stripped from an export unless export-secrets is on, and preserved on import only with preserveLocalSecrets." },
         },
       },
-      // A dynamic-key object: any `^p` key is creatable and removable,
-      // so its `add_child`/`remove_child` are true.
+      // A dynamic-key object: any key the pattern governs is creatable and
+      // removable, so its `add_child`/`remove_child` are true. `key_pattern`
+      // is a full match since the 0.1.1 sync (DECIDED D-1), so the pattern
+      // states its own anchor.
       profiles: {
         type: "object", apply: "live", title: "Profiles",
-        key_pattern: "^p",
+        key_pattern: "^p.*",
         additional_children: { type: "int" },
       },
     }

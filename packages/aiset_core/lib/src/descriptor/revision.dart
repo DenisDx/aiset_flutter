@@ -11,6 +11,57 @@ part of 'descriptor.dart';
 String descriptorRevision(String source) =>
     'sha256:${sha256Hex(utf8.encode(source)).substring(0, 32)}';
 
+/// The revision of a composed descriptor: the bare source plus its ordered
+/// `typedefSources` and `fragments` (`SPEC.md` §4.3, `SPEC_.md`
+/// "Compatibility sync with aiset 0.1.1: adopted engine semantics").
+///
+/// A revision is a compare-and-set token, so two descriptors that compile to
+/// different node trees MUST NOT share one revision. When there is no
+/// typedef source and no fragment the composition is the bare document and
+/// the result is [descriptorRevision] exactly, keeping every existing
+/// single-file document's stored revision byte-identical. Otherwise the
+/// revision is a single SHA-256 over a tagged, length-prefixed byte sequence
+/// of the whole composition, so reordering or editing any part changes it.
+///
+/// The byte protocol is the baseline's `_composition_revision` exactly
+/// (`src/aiset/descriptor.py` at `294f3db`): each addend is
+/// `u64be(len(kind)) kind u64be(len(value)) value` (UTF-8), the addends are
+/// `("descriptor", source)`, then `("typedef:<i>", src)` per index, then
+/// `("fragment:<i>:mount", mount)` and `("fragment:<i>:source", src)` per
+/// index, and the token is `"sha256:"` plus the first 32 hex characters of the
+/// one digest over the whole accumulation. The length prefixes make the
+/// concatenation unambiguous: no `(kind, value)` split can be read as another.
+String compositionRevision(
+  String source,
+  List<String> typedefSources,
+  List<DescriptorFragment> fragments,
+) {
+  if (typedefSources.isEmpty && fragments.isEmpty) return descriptorRevision(source);
+  final bytes = <int>[];
+  void add(String kind, String value) {
+    final k = utf8.encode(kind);
+    final v = utf8.encode(value);
+    for (var i = 7; i >= 0; i--) {
+      bytes.add((k.length >>> (i * 8)) & 0xFF);
+    }
+    bytes.addAll(k);
+    for (var i = 7; i >= 0; i--) {
+      bytes.add((v.length >>> (i * 8)) & 0xFF);
+    }
+    bytes.addAll(v);
+  }
+
+  add('descriptor', source);
+  for (var index = 0; index < typedefSources.length; index++) {
+    add('typedef:$index', typedefSources[index]);
+  }
+  for (var index = 0; index < fragments.length; index++) {
+    add('fragment:$index:mount', fragments[index].mount);
+    add('fragment:$index:source', fragments[index].source);
+  }
+  return 'sha256:${sha256Hex(bytes).substring(0, 32)}';
+}
+
 /// The lowercase hexadecimal SHA-256 digest of [bytes].
 ///
 /// Implemented here rather than taken from a package because `aiset_core`

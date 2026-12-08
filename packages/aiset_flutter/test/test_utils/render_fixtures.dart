@@ -47,7 +47,7 @@ const String kRenderDescriptor = '''
       locked: { type: "string", read_only: true, title: "Locked" },
       must: { type: "int", required: true, title: "Must" },
       tags: { type: "array", title: "Tags", children: { type: "string" } },
-      profiles: { type: "object", key_pattern: "^p", additional_children: { type: "int" } },
+      profiles: { type: "object", key_pattern: "^p.*", additional_children: { type: "int" } },
       extra: { type: "string", title: "Extra" },
     },
   }

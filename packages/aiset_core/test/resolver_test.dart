@@ -325,16 +325,41 @@ void main() {
           equals({'kind': 'environment', 'variable': 'V'}));
     });
 
-    test('several variables are all named, strongest source first', () {
+    test('several references are all named, as records, strongest source', () {
+      // The emission rule aiset 0.1.1 fixed and this product
+      // adopted (C7h, `SPEC_.md` "adopted engine semantics"): a
+      // multi-reference entry names EVERY contributing reference in
+      // text order as `{name, source}` records, carries the
+      // highest-precedence source at the entry level, and has no
+      // singular `variable`.
       final result = buildEffective({
         's': r'${A}-${B}'
       }, rootOf(envDescriptor),
           const Resolver(overrides: {'A': '1'}, dotenv: {'B': '2'}));
       expect(result.provenance['/s']!.toMap(), equals({
         'kind': 'environment',
-        'variable': 'A',
-        'variables': ['A', 'B'],
+        'variables': [
+          {'name': 'A', 'source': 'override'},
+          {'name': 'B', 'source': 'dotenv'},
+        ],
         'source': 'override',
+      }));
+    });
+
+    test('a repeated variable contributes one record per '
+        'occurrence', () {
+      // `${V}/${V}` is two references: the baseline's
+      // contributor list is per-occurrence, not a set of names (C7h).
+      final result = buildEffective({
+        's': r'${V}/${V}'
+      }, rootOf(envDescriptor), const Resolver(environment: {'V': 'x'}));
+      expect(result.provenance['/s']!.toMap(), equals({
+        'kind': 'environment',
+        'variables': [
+          {'name': 'V', 'source': 'env'},
+          {'name': 'V', 'source': 'env'},
+        ],
+        'source': 'env',
       }));
     });
 

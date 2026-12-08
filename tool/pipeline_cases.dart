@@ -440,7 +440,39 @@ List<CorpusCase> _storedCases() => [
           const ['drop', 'union', 'rejection'],
           area: 'pipeline_rejections',
           operations: [_op('drop', path: '/uni/junk')],
-          config: _replaceIn(initialSource, 'uni: { a: 1 }', 'uni: { a: 1, junk: 2 }')),
+          config: _replaceIn(initialSource, 'uni: { a: 1 }', 'uni: { a: 1, junk: 2 }'),
+          // Registered divergence D-4 (`SPEC_.md` "Compatibility sync with
+          // aiset 0.1.1: deliberate divergence on union drift-drop",
+          // user decision 2026-12-06): aiset 0.1.1 STORES this drop, the
+          // committed baseline (`d4adb45`) refused it FORBIDDEN, and
+          // Dart keeps the strict refusal.
+          divergence: _corrected(
+            id: 'PIPE-UNION-DRIFT-DROP-STRICT',
+            report: 'PENDING-A51',
+            note: 'Dropping an undeclared (drift) key inside a `union` whose '
+                'NON-ACTIVE alternative is `read_only` (or `const`) is refused '
+                'here with FORBIDDEN — the shape aiset 0.1.1 stores. The '
+                'baseline relaxed its `drop` authorization between `d4adb45` and '
+                '`294f3db`: `_check_operation` now returns early for a '
+                'union parent whose alternatives are all readable '
+                'and writable, so the drift key of a `read_only` '
+                'alternative can be dropped. This product keeps the '
+                'strict answer by user decision (D-4): a `read_only`/`const` '
+                'fence of ANY alternative of the governed node protects that '
+                'subtree, consistent with the ratified both-sides boundary rule '
+                'for imports (`SPEC.md` §12). The divergence is deliberate and '
+                'is to be reported to the Python maintainers as a relaxation '
+                'that lets a write through a protection fence; '
+                'until that report is filed the anchor is the '
+                'next free item in `local_aiset_python_notes.md` (A51).',
+            corrected: {
+              'result': 'rejected',
+              'errorCode': 'FORBIDDEN',
+              'stored': false,
+              'fileUnchanged': true,
+              'stateTextUnchanged': true,
+            },
+          )),
 
       // -- sequential visibility and atomicity ---------------------------------------------
       _case(
@@ -1492,20 +1524,21 @@ List<CorpusCase> _treeCases() => [
           },
         ),
       ),
-      // A50 (report A50 in `local_aiset_python_notes.md`): the baseline
-      // reports edit:false for an ABSENT read_only declared child while its own
-      // write path would accept initializing that slot. Dart's getTree
-      // does NOT yet probe `edit` for absent positions, so it mirrors the
-      // baseline value and this case asserts the BASELINE answer for tier-1
-      // parity. When `edit` is routed through the write-path probe the row
-      // becomes a `report: "A50"` divergence; recorded as a known future
-      // fix, never as a silent divergence.
+      // A50 (report A50 in `local_aiset_python_notes.md`) is CLOSED in
+      // aiset 0.1.1 and by the adopted decision D-5
+      // (`SPEC_.md` "adopted engine semantics"): an ABSENT
+      // `read_only` declared child is creatable — the write gate refuses a
+      // `read_only` write only while the node addresses a stored position —
+      // and the tree capability now reports `edit: true` for it, so the
+      // hint agrees with the gate. The baseline's 0.1.1
+      // answer is `edit: true` too: the case is a
+      // plain parity assertion again, and the retired
+      // F-V2C-4 `edit:false` mirror is gone.
       _tree(
         'tree_caps_ro_absent',
-        'The capability map of an absent read_only declared child: the baseline '
-            'tree and the current Dart map both report edit:false, so the baseline '
-            'value is asserted (A50\'s capability-vs-write gap is not yet corrected '
-            'in getTree).',
+        'The capability map of an absent read_only declared child: creatable, '
+            'so the tree reports edit:true and agrees with the write gate (D-5; '
+            'A50 closed in 0.1.1).',
         const ['tree', 'source', 'read-only', 'capability'],
         descriptor: _readOnlyAbsentTreeDescriptor,
         config: '{ }\n',
