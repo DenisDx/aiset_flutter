@@ -58,13 +58,15 @@ void main() {
 
   Finder rowValue(String path) =>
       find.byKey(ValueKey<String>('row-value:$path'), skipOffstage: false);
-  // proposal_1 VISUAL row 2: a top-level container's human
-  // title now renders BOTH as the `section-heading:<path>`
-  // group header and as the container row's own `row-title`
-  // text, so a bare `find.text(title)` sees two. These
-  // assertions target the ROW, so scope them to the node-row
-  // subtree; the heading is covered by
-  // `editor_form_layout_test.dart`.
+  // proposal_1 VISUAL row 2 as amended by
+  // `proposal_ui_update1.md` §5: a top-level container's human
+  // title renders ONCE — as the container row's own
+  // `row-title` text, which is also the section's
+  // `header` landmark. The retired separate heading
+  // widget used to paint the same string a second
+  // time; the header/landmark assertions are
+  // `editor_form_layout_test.dart` and
+  // `editor_form_layout_tb_test.dart`.
   Finder nodeRow(String path) =>
       find.byKey(ValueKey<String>('node-row:$path'), skipOffstage: false);
   Finder rowTitle(String path) =>
@@ -138,24 +140,29 @@ void main() {
       await pumpEditor(tester);
       expect(find.text(AisetEditorStrings.labelRoot), findsOneWidget,
           reason: 'the root row');
-      // proposal_1 VISUAL row 2: the container's
-      // human title now appears TWICE — once as
-      // the `section-heading:/ui` group header and once as
-      // this row's own `row-title:/ui` text. The pre-existing
-      // intent of THIS assertion is that the ROW renders its
-      // title, so scope the finder to the row subtree
-      // (the heading is separately tested by
-      // `editor_form_layout_test.dart`).
+      // proposal_1 VISUAL row 2 as amended by
+      // `proposal_ui_update1.md` §5: the container's human
+      // title appears exactly ONCE — as this row's own
+      // `row-title:/ui` text. Before §5 the same
+      // string was ALSO painted by a separate heading
+      // widget, so an UNSCOPED
+      // `find.text` saw two; asserting one here without the
+      // scope is the §5 regression barrier.
+      expect(find.text('Interface'), findsOneWidget,
+          reason: 'the object section renders its title once');
       expect(
           find.descendant(
               of: nodeRow('/ui'), matching: find.text('Interface')),
           findsOneWidget,
-          reason: 'the object section renders its title');
+          reason: 'and the one painted title IS the row\'s own');
       expect(find.text('Volume'), findsOneWidget);
+      expect(find.text('Connection'), findsOneWidget,
+          reason: 'the same for a sibling section');
       expect(
           find.descendant(
               of: nodeRow('/api'), matching: find.text('Connection')),
-          findsOneWidget);
+          findsOneWidget,
+          reason: 'and it too is the ROW\'s own title');
       expect(find.text('Host'), findsOneWidget);
       expect(find.text('Which voice speaks'), findsOneWidget,
           reason: 'the descriptor description renders as contextual mini-help');
@@ -197,9 +204,11 @@ void main() {
       // One tap in a collapsed tree reveals the tapped node AND
       // its ancestor chain, level by level.
       await tapToggle(tester, '');
-      // proposal_1 VISUAL row 2: revealing the level renders
-      // BOTH the `section-heading:/ui` group header and the
-      // `row-title:/ui` text, so scope the row assertion to the row.
+      // proposal_1 VISUAL row 2 as amended by
+      // `proposal_ui_update1.md` §5: revealing the level renders the
+      // container's title ONCE — as `row-title:/ui` — so the
+      // unscoped count is one and that one is the row's own text.
+      expect(find.text('Interface'), findsOneWidget);
       expect(
           find.descendant(
               of: nodeRow('/ui'), matching: find.text('Interface')),

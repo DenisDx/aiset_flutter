@@ -1,4 +1,6 @@
 import 'package:aiset_flutter/aiset_flutter.dart';
+import 'package:aiset_flutter/src/widgets/theme_resolve.dart'
+    show AisetPaint;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -374,6 +376,105 @@ void main() {
           reason: 'a chip is secondary text — the host scheme drives it');
       expect(paintedGlyph(tester, 'row-type:/ui/volume').color,
           isNot(hostOnSurface));
+    });
+  });
+
+  // -- 4. the §11 factory changes no pixel --------------------------------------
+
+  group('AisetTheme.fromColorScheme does not reroute the editor: '
+      'AisetPaint still reads the AMBIENT scheme live', () {
+    // The decoy: an extension whose `colors` facet is derived from a
+    // DIFFERENT scheme than the ambient one. If any standard role ever
+    // started resolving through `AisetTheme.of(context).colors`
+    // (which is what the new factory makes scheme-derived), the painted
+    // text would answer THESE values instead of the host's.
+    const decoyPrimary = Color(0xFF00A66C);
+    const decoyOnSurface = Color(0xFF0A0B0C);
+    const decoyOnSurfaceVariant = Color(0xFF5D5A53);
+    const decoyOutline = Color(0xFF8D8880);
+    final ColorScheme decoyScheme = ColorScheme.light(
+      primary: decoyPrimary,
+      onSurface: decoyOnSurface,
+      onSurfaceVariant: decoyOnSurfaceVariant,
+      outline: decoyOutline,
+      surface: const Color(0xFFFAF3E3),
+    );
+
+    testWidgets('a factory-built extension is overridden by the live '
+        'scheme at every standard role', (tester) async {
+      await pumpEditor(
+        tester,
+        wrap: (editor) => Theme(
+            data: ThemeData(
+              colorScheme: hostScheme,
+              extensions: [AisetTheme.fromColorScheme(decoyScheme)],
+            ),
+            child: editor),
+      );
+      expect(tester.takeException(), isNull);
+
+      // Precondition, so the pin below cannot pass vacuously: the decoy
+      // extension really IS the ambient token set.
+      final context = tester.element(key('row-title:/ui'));
+      expect(AisetTheme.of(context).colors.fieldText, decoyOnSurface,
+          reason: 'the factory put the decoy scheme into the extension '
+              'facet — the paint must still ignore it');
+      expect(AisetTheme.of(context).colors.accent, decoyPrimary);
+
+      expect(paintedStyle(tester, 'row-title:/ui').color, hostOnSurface,
+          reason: 'ui-r5 §11: the factory is additive data; the editor '
+              'paints from Theme.of(context).colorScheme exactly as before');
+      expect(paintedStyle(tester, 'row-title:/ui').color, isNot(decoyOnSurface));
+      expect(paintedStyle(tester, 'row-value:/ui/voice').color,
+          hostOnSurfaceVariant);
+      expect(paintedGlyph(tester, 'row-toggle:/ui').color, hostPrimary);
+      // And the aiset-only role of the factory's own palette: the
+      // flash is extension-sourced, so it DOES follow the registered
+      // theme — the split `theme_resolve.dart` documents.
+      expect(AisetPaint.of(context).revealHighlight,
+          const AisetColors().revealHighlight,
+          reason: 'the decoy is a LIGHT scheme, so the factory shipped the '
+              'light flash default and the resolver passes it through');
+      expect(AisetPaint.of(context).primaryText, hostOnSurface,
+          reason: 'AisetPaint.of is the resolver the widgets use: its '
+              'standard-role getters read the scheme, not the facet');
+    });
+
+    testWidgets('registering a factory-built theme is paint-NEUTRAL: the '
+        'same host scheme paints the same colors with and without it',
+        (tester) async {
+      // Without the extension: amendment 16's bare-extension path,
+      // the shipped tokens plus the host scheme.
+      await pumpEditor(
+        tester,
+        wrap: (editor) => Theme(
+            data: ThemeData(colorScheme: hostScheme), child: editor),
+      );
+      final plainTitle = paintedStyle(tester, 'row-title:/ui').color;
+      final plainSecondary =
+          paintedStyle(tester, 'row-value:/ui/voice').color;
+      final plainGlyph = paintedGlyph(tester, 'row-toggle:/ui').color;
+
+      // With the factory's output registered — what §11
+      // adds for direct `theme.colors.*` consumers.
+      await pumpEditor(
+        tester,
+        wrap: (editor) => Theme(
+            data: ThemeData(
+              colorScheme: hostScheme,
+              extensions: [AisetTheme.fromColorScheme(hostScheme)],
+            ),
+            child: editor),
+      );
+      expect(tester.takeException(), isNull);
+      final context = tester.element(key('row-title:/ui'));
+      expect(AisetTheme.of(context).colors.accent, hostPrimary,
+          reason: 'precondition: the facet really is scheme-derived '
+              'now, so equality below is a proof and not a tautology');
+      expect(paintedStyle(tester, 'row-title:/ui').color, plainTitle);
+      expect(paintedStyle(tester, 'row-value:/ui/voice').color,
+          plainSecondary);
+      expect(paintedGlyph(tester, 'row-toggle:/ui').color, plainGlyph);
     });
   });
 }

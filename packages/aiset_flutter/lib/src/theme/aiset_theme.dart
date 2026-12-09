@@ -472,6 +472,75 @@ class AisetTheme extends ThemeExtension<AisetTheme> {
     );
   }
 
+  /// The EXACT inverse of [toColorScheme] for the seven roles it maps:
+  /// an [AisetTheme] whose [colors] facet is derived from a standard
+  /// Material 3 [ColorScheme] instead of from the shipped palette.
+  ///
+  /// Pure in the same sense as [toColorScheme]: it reads only [scheme]
+  /// (plus [revealHighlight]), answers a new value object, takes no
+  /// [BuildContext], installs nothing and touches no shared state, so two
+  /// calls with equal schemes answer equal themes.
+  ///
+  /// The mapping is the projection's, run backwards, which is
+  /// what makes the two provably consistent: each of the seven mapped roles
+  /// comes back from the scheme it was projected into —
+  /// `accent` ← `primary`, `error` ← `error`,
+  /// `shellBackground` ← `surface`, `fieldText` ← `onSurface`,
+  /// `secondaryText` ← `onSurfaceVariant`, `border` ← `outline` and
+  /// `disabledText` ← `outlineVariant`.
+  ///
+  /// [revealHighlight] is the deliberate one-way gap: [toColorScheme]
+  /// documents that a transient alpha flash has no `ColorScheme` analogue,
+  /// so it is NOT guessed from a container role. It keeps
+  /// the shipped default for [ColorScheme.brightness] — [AisetColors] for
+  /// light, [AisetColors.dark] for dark — unless the caller
+  /// passes [revealHighlight] explicitly.
+  ///
+  /// The other five facets are not `ColorScheme` fields at all, so
+  /// they stay at the documented fallbacks ([fallbackTypography],
+  /// [fallbackSpacing], [fallbackRadii], [fallbackDensity],
+  /// [fallbackMotion]): a scheme carries no font, geometry,
+  /// density or motion. Customize those with [copyWith] (or build the
+  /// theme through [fromThemeData] and then override the facets).
+  ///
+  /// This factory changes NO painted pixel of the editor.
+  /// `AisetPaint.of` keeps resolving the standard roles from the AMBIENT
+  /// scheme live (`widgets/theme_resolve.dart`), so widgets never route
+  /// through the value returned here. Its purpose is the `colors` facet
+  /// itself: a host that constructs an [AisetTheme] directly, serializes or
+  /// diffs its tokens, or reads `AisetTheme.of(context).colors.accent`
+  /// for a widget outside the editor now gets scheme-derived semantic colors
+  /// rather than only the live `AisetPaint` getters.
+  static AisetTheme fromColorScheme(ColorScheme scheme,
+      {Color? revealHighlight}) {
+    // The brightness pick is *only* about `revealHighlight`: every other
+    // role is overwritten from the scheme below.
+    final base = scheme.brightness == Brightness.dark
+        ? const AisetColors.dark()
+        : const AisetColors();
+    return AisetTheme(
+      colors: base.copyWith(
+        accent: scheme.primary,
+        error: scheme.error,
+        shellBackground: scheme.surface,
+        fieldText: scheme.onSurface,
+        secondaryText: scheme.onSurfaceVariant,
+        border: scheme.outline,
+        disabledText: scheme.outlineVariant,
+        revealHighlight: revealHighlight,
+      ),
+    );
+  }
+
+  /// [fromColorScheme] for a whole [ThemeData]: reads
+  /// [ThemeData.colorScheme] and nothing else of it, so the host's text
+  /// theme, its own extensions and its geometry are irrelevant to the
+  /// result (and untouched by it — this installs
+  /// nothing).
+  static AisetTheme fromThemeData(ThemeData data,
+          {Color? revealHighlight}) =>
+      fromColorScheme(data.colorScheme, revealHighlight: revealHighlight);
+
   /// The typography facet projected into a standard Material 3
   /// [TextTheme] — the other half of `SPEC_.md` amendment 48.1's
   /// projection obligation.

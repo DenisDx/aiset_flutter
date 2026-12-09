@@ -16,10 +16,12 @@
 //    content-sized column the rows align to (a tree with wider names gives
 //    up the two-column shape EARLIER, on the same surface).
 //  * UI2-B    (report2/AISET-11) at a 390 px surface the row text, the
-//    section headings and the separators start at the tree's CONTENT inset
+//    section header ROWS and the separators start at the tree's CONTENT inset
 //    instead of the physical form edge, while the row box and the
 //    reveal-highlight fill keep the full-bleed geometry the report requires
-//    to be preserved.
+//    to be preserved. (`proposal_ui_update1.md` §5 retired the
+//    separate heading widget: the section header is the
+//    container's own row, so its inset is that row's inset.)
 //
 // THE SHAPE DISCRIMINATOR used throughout is observable rather than
 // arithmetic: a rendering is COLUMNAR exactly when every row's value shares
@@ -497,9 +499,9 @@ void main() {
   // -- UI2-B: the content inset and the inset separator ----------------------
 
   group('UI2-B: the tree content column and the inset rule', () {
-    testWidgets('at 390 px the row text, the section heading and the separators '
+    testWidgets('at 390 px the row text, the section header rows and the separators '
         'start at the content inset, not at the physical form edge '
-        '(report2/AISET-11: text at 8 px, depth-0 headings at 0 px, rules '
+        '(report2/AISET-11: text at 8 px, a depth-0 heading at 0 px, rules '
         'edge-to-edge)', (tester) async {
       await pumpEditor(tester, width: 390);
 
@@ -521,8 +523,24 @@ void main() {
       expect(leftInForm(tester, 'row-title:'),
           closeTo(inset + spacing.toggleSlot, 0.01),
           reason: 'its title is one leading slot further in');
-      expect(leftInForm(tester, 'section-heading:/ui'), closeTo(inset, 0.01),
-          reason: 'a depth-0 section heading no longer starts at the form edge');
+      // `proposal_ui_update1.md` §5: the section header IS the
+      // container's own row, so AISET-11's "a depth-0 heading starts at
+      // the content inset, not at the form edge" reads on that
+      // ROW: its leading toggle slot — the first thing in the row's
+      // content — is inset by the content column plus the row's own
+      // depth, and strictly inside the physical form edge (the
+      // measured defect was 0).
+      expect(leftInForm(tester, 'row-toggle:/ui'), greaterThan(0),
+          reason: 'the header row does not start at the form edge');
+      expect(leftInForm(tester, 'row-toggle:/ui'),
+          closeTo(inset + spacing.indent, 0.01),
+          reason: 'its content column is the tree inset plus the '
+              'depth-1 indent (§5 moved the heading onto the row, so the row '
+              'inset is the heading inset)');
+      expect(leftInForm(tester, 'row-title:/ui'),
+          closeTo(inset + spacing.indent + spacing.toggleSlot, 0.01),
+          reason: 'and the header LINE is one leading slot further in, exactly '
+              'like every other row of the tree');
 
       // A deep row's text is inset by its depth slot ON TOP of the content
       // column: ALIGN-01's indent survives.
@@ -632,8 +650,14 @@ void main() {
           closeTo(density.rowHorizontal, 0.01),
           reason: 'above the compact breakpoint the row keeps its '
               '`density.rowHorizontal` token: one knob, no breakpoint surprise');
-      expect(leftInForm(tester, 'section-heading:/ui'),
-          closeTo(density.rowHorizontal, 0.01));
+      // `proposal_ui_update1.md` §5: the section header is the container's
+      // OWN row, so the wide form's heading inset is that row's
+      // content edge: the density token plus the row's depth
+      // indent. The knob stays one — `density.rowHorizontal`.
+      expect(leftInForm(tester, 'row-toggle:/ui'),
+          closeTo(density.rowHorizontal + spacing.indent, 0.01),
+          reason: 'the header row keeps the token inset plus its own '
+              'depth slot — no second heading inset to drift');
       final rule = rect(tester, 'row-separator:/ui');
       expect(rule.left - tree.left, closeTo(density.rowHorizontal, 0.01));
       expect(tree.right - rule.right, closeTo(density.rowHorizontal, 0.01));

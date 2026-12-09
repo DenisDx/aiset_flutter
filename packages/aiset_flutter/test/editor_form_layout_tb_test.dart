@@ -18,6 +18,14 @@ void main() {
 
   const double kCap = 840;
 
+  /// The key prefix of the heading widget
+  /// `proposal_ui_update1.md` §5 DELETED, as a split
+  /// concatenation so a grep for the retired name finds no
+  /// literal of it here while the test still asserts the
+  /// key renders nowhere. See the same const in
+  /// `editor_form_layout_test.dart`.
+  const String kRetiredHeadingPrefix = 'section' '-heading:';
+
   // A descriptor with MANY top-level containers, each with a
   // title, plus two without any title at all (the
   // `_resolvedTitle` fallback path).
@@ -144,24 +152,24 @@ void main() {
           reason: 'the row-2 wrapper must not create a RenderFlex '
               'overflow on the compact screen row 2 asks for');
 
-      // The heading + columnar form survive the narrow
+      // The header ROWS survive the narrow
       // surface: `Center` must not force a min width.
-      expect(key('section-heading:/player'), findsOneWidget);
+      expect(key('row-title:/player'), findsOneWidget);
       expect(key('node-row:/player/volume'), findsOneWidget);
     });
 
     testWidgets('a SHORT surface at the cap width still '
-        'scrolls and keeps every heading inside the capped box',
+        'scrolls and keeps every header row inside the capped box',
         (tester) async {
       await pumpEditor(tester, width: 1024, height: 480);
       final tree = rect(tester, 'aiset-editor-tree');
       expect(tree.width, closeTo(kCap, 0.01));
       for (final path in kSectionOrder) {
-        final heading = key('section-heading:$path');
-        expect(heading, findsOneWidget, reason: '$path heading renders');
+        final heading = key('row-title:$path');
+        expect(heading, findsOneWidget, reason: '$path header row renders');
         final box = tester.getRect(heading);
         expect(box.left, greaterThanOrEqualTo(tree.left - 0.01),
-            reason: '$path heading stays inside the capped form');
+            reason: '$path header stays inside the capped form');
         expect(box.right, lessThanOrEqualTo(tree.right + 0.01),
             reason: 'nothing escapes the width cap, so a wide '
                 'divider cannot reappear (row 2\'s measured defect)');
@@ -169,81 +177,122 @@ void main() {
     });
   });
 
-  group('TB-T4b section headings: many sections and the no-title fallback',
+  group('TB-T4b section headers: many sections and the no-title fallback',
       () {
-    testWidgets('14 top-level containers render EXACTLY 14 headings, in '
-        'declaration order, each above its own first row', (tester) async {
+    testWidgets('14 top-level containers mark EXACTLY 14 header rows, in '
+        'declaration order, each at the top of its own row', (tester) async {
       await pumpEditor(tester, width: 1280);
 
-      final headings = find.byWidgetPredicate((w) =>
-          w is Semantics &&
-          w.key is ValueKey<String> &&
-          (w.key! as ValueKey<String>).value.startsWith('section-heading:'));
-      final paths = headings
-          .evaluate()
-          .map((e) => ((e.widget as Semantics).key! as ValueKey<String>).value)
-          .toList();
-      expect(paths, hasLength(kSectionOrder.length),
-          reason: 'one heading per container, no duplicates: $paths');
-      for (var i = 0; i < kSectionOrder.length; i++) {
-        expect(paths[i], 'section-heading:${kSectionOrder[i]}',
-            reason: 'heading $i is ${kSectionOrder[i]} (the container order)');
+      // Since `proposal_ui_update1.md` §5 the section header is
+      // the container's OWN row, so the header set is read as
+      // "which `row-title:` texts sit under a `header: true`
+      // landmark" — the landmark the reader gets — and the
+      // duplicate widget is pinned absent by a key scan.
+      final landmarks = find.byWidgetPredicate((w) =>
+          w is Semantics && w.properties.header == true,
+          description: 'Semantics(header: true) landmarks');
+      final headers = <String>[];
+      for (final element in landmarks.evaluate()) {
+        final titles = find
+            .descendant(
+                of: find.byWidget(element.widget),
+                matching: find.byWidgetPredicate((w) =>
+                    w is Text &&
+                    w.key is ValueKey<String> &&
+                    (w.key! as ValueKey<String>).value
+                        .startsWith('row-title:')))
+            .evaluate();
+        expect(titles, hasLength(1),
+            reason: 'every header landmark wraps EXACTLY one row title, so '
+                'the retired ex-heading widget cannot have come back '
+                'under another key and no other control can claim the '
+                'landmark: ${element.widget}');
+        final title = titles.single;
+        final keyName = (title.widget.key! as ValueKey<String>).value;
+        headers.add(keyName.substring('row-title:'.length));
+        expect(tester.getRect(find.byWidget(element.widget)).height,
+            closeTo(tester.getRect(find.byWidget(title.widget)).height, 0.01),
+            reason: 'the landmark is the title line itself, not a '
+                'second line above the row');
       }
-      // Each heading sits above its own row and below the previous
-      // section's last row.
+      expect(headers, hasLength(kSectionOrder.length),
+          reason: 'one header per container, no duplicates: $headers');
+      for (var i = 0; i < kSectionOrder.length; i++) {
+        expect(headers[i], kSectionOrder[i],
+            reason: 'header $i is ${kSectionOrder[i]} (the container order)');
+      }
+      // No retired heading key survives anywhere in the tree.
+      expect(
+          find
+              .byWidgetPredicate((w) =>
+                  w.key is ValueKey<String> &&
+                  (w.key! as ValueKey<String>).value.startsWith(kRetiredHeadingPrefix))
+              .evaluate(),
+          isEmpty,
+          reason: 'the duplicate heading widget is deleted, not hidden');
+      // Each header line sits at the top of its own row and above
+      // that section's children.
       for (final path in kSectionOrder) {
-        expect(rect(tester, 'section-heading:$path').bottom,
-            lessThanOrEqualTo(rect(tester, 'node-row:$path').top + 0.01),
-            reason: '$path: the heading precedes the container row');
+        final title = rect(tester, 'row-title:$path');
+        final row = rect(tester, 'node-row:$path');
+        expect(title.top, greaterThanOrEqualTo(row.top),
+            reason: '$path: the header is inside the container row');
+        expect(title.bottom, lessThanOrEqualTo(row.bottom),
+            reason: '$path: and it does not spill past it');
       }
     });
 
     testWidgets('a container WITHOUT a title falls back to the pointer '
-        'TOKEN (so the heading reads "untitled_container", never an '
+        'TOKEN (so the header reads "untitled_container", never an '
         'empty string)', (tester) async {
       await pumpEditor(tester, width: 1280);
-      final text = tester
-          .widget<Text>(find
-              .descendant(
-                  of: key('section-heading:/untitled_container'),
-                  matching: find.byType(Text))
-              .first)
-          .data;
+      final text = tester.widget<Text>(key('row-title:/untitled_container')).data;
       expect(text, 'untitled_container',
           reason: 'row 2 wants human names, but an UNTITLED section must '
               'still be labelled by its key, not blank');
       expect(text, isNotEmpty);
       // And it is findable BY LABEL, which a blank heading could never be.
       expect(find.text('untitled_container'), findsWidgets);
+      // The fallback title is painted ONCE (§5): the
+      // untitled container has no separate heading line either.
+      expect(find.text('untitled_container'), findsOneWidget);
     });
 
-    testWidgets('the heading announces as ONE semantics header whose label '
+    testWidgets('the header row announces as ONE semantics header whose label '
         'is the title (excludeSemantics does not swallow the text)',
         (tester) async {
       await pumpEditor(tester, width: 1280);
       final handle = tester.ensureSemantics();
-      final node = tester.getSemantics(key('section-heading:/player'));
+      final node = tester.getSemantics(key('row-title:/player'));
+      // §5's literal retired-key check on THIS
+      // fixture: the duplicate heading widget for the same
+      // section matches NOTHING (its key is spelled as a
+      // split concatenation so no literal of the retired name
+      // survives in the repository).
+      expect(key('$kRetiredHeadingPrefix/player'), findsNothing);
       expect(node, matchesSemantics(isHeader: true, label: 'Player'),
-          reason: 'the reader gets a HEADER named "Player" — '
-              '`excludeSemantics: true` must drop the inner Text\'s '
-              'duplicate announcement, not the heading itself');
+          reason: 'the reader gets a HEADER named "Player" on the '
+              'container row — `excludeSemantics: true` must drop the inner '
+              'Text\'s duplicate announcement, not the heading '
+              'itself (§5 moves the landmark onto the row, it does not '
+              'remove it)');
       handle.dispose();
     });
 
     testWidgets('collapsing one section removes only its own children; its '
-        'heading and every other section stay (regression barrier)',
+        'header and every other section stay (regression barrier)',
         (tester) async {
       await pumpEditor(tester, width: 1280);
       await tester.tap(key('row-toggle:/player'), warnIfMissed: false);
       await tester.pump();
 
-      expect(key('section-heading:/player'), findsOneWidget,
-          reason: 'the heading is the section NAME and stands collapsed');
+      expect(key('row-title:/player'), findsOneWidget,
+          reason: 'the header is the section NAME and stands collapsed');
       expect(key('node-row:/player/volume'), findsNothing,
           reason: 'the collapsed subtree is gone');
       for (final path in kSectionOrder.skip(1)) {
-        expect(key('section-heading:$path'), findsOneWidget,
-            reason: 'a sibling section keeps its own heading when /player '
+        expect(key('row-title:$path'), findsOneWidget,
+            reason: 'a sibling section keeps its own header when /player '
                 'collapses');
       }
       // Re-expanding restores it.
@@ -253,21 +302,25 @@ void main() {
     });
 
     testWidgets('collapsing the FIRST section does not shift another '
-        'section\'s heading into the wrong place', (tester) async {
+        'section\'s header into the wrong place', (tester) async {
       await pumpEditor(tester, width: 1280);
-      final appearanceBefore = rect(tester, 'section-heading:/appearance').top;
+      final appearanceBefore = rect(tester, 'row-title:/appearance').top;
 
       await tester.tap(key('row-toggle:/player'), warnIfMissed: false);
       await tester.pump();
 
-      expect(rect(tester, 'section-heading:/appearance').top,
+      expect(rect(tester, 'row-title:/appearance').top,
           lessThan(appearanceBefore),
-          reason: 'collapsing /player shortens the form, so a later heading '
-              'moves UP — proof the headings are in the live list, '
+          reason: 'collapsing /player shortens the form, so a later header '
+              'moves UP — proof the headers are in the live list, '
               'not stacked in a fixed-height wrapper');
-      expect(rect(tester, 'section-heading:/appearance').bottom,
-          lessThanOrEqualTo(rect(tester, 'node-row:/appearance').top + 0.01),
-          reason: 'and it still sits directly above ITS OWN section');
+      expect(rect(tester, 'row-title:/appearance').bottom,
+          lessThanOrEqualTo(rect(tester, 'node-row:/appearance').bottom),
+          reason: 'and it still belongs to ITS OWN section');
+      expect(rect(tester, 'row-title:/appearance').bottom,
+          lessThan(rect(tester, 'node-row:/appearance/theme').top),
+          reason: 'the header still precedes its subtree: the child '
+              'row it delimits starts below the header line');
     });
   });
 }

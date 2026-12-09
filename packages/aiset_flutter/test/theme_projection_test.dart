@@ -217,6 +217,192 @@ void main() {
     });
   });
 
+  // -- 1b. fromColorScheme: the EXACT inverse of the mapping above ---------
+  //
+  // `proposal_ui_update1.md` §11 (user decision 2026-12-09): the reverse
+  // factory exists so the extension's OWN `colors` facet can be
+  // scheme-derived. Its contract is that it is the projection
+  // run backwards, so these tests state the law in terms of
+  // `toColorScheme()` rather than restating color literals.
+  // Nothing here renders: like the rest of this file it is a
+  // pure-value contract (the paint side is pinned in
+  // `theme_resolver_test.dart`).
+
+  // Foreign schemes whose seven mapped roles are pairwise
+  // DISTINCT (and distinct from both shipped revealHighlight defaults):
+  // one shared hue would let a cross-wired inverse
+  // (e.g. `accent ← onSurface`) pass by accident. The light and dark
+  // cases differ only in `surface`, so each asserts its own page color.
+  const foreignPrimary = Color(0xFF00A66C);
+  const foreignError = Color(0xFFD70040);
+  const foreignSurfaceLight = Color(0xFFFAF3E3);
+  const foreignOnSurface = Color(0xFF16120E);
+  const foreignOnSurfaceVariant = Color(0xFF5D5A53);
+  const foreignOutline = Color(0xFF8D8880);
+  const foreignOutlineVariant = Color(0xFFC6C0B7);
+  const foreignSurfaceDark = Color(0xFF101215);
+
+  final ColorScheme foreignLight = ColorScheme.light(
+    primary: foreignPrimary,
+    error: foreignError,
+    surface: foreignSurfaceLight,
+    onSurface: foreignOnSurface,
+    onSurfaceVariant: foreignOnSurfaceVariant,
+    outline: foreignOutline,
+    outlineVariant: foreignOutlineVariant,
+  );
+
+  final ColorScheme foreignDark = ColorScheme.dark(
+    primary: foreignPrimary,
+    error: foreignError,
+    surface: foreignSurfaceDark,
+    onSurface: foreignOnSurface,
+    onSurfaceVariant: foreignOnSurfaceVariant,
+    outline: foreignOutline,
+    outlineVariant: foreignOutlineVariant,
+  );
+
+  group('fromColorScheme is the inverse of toColorScheme', () {
+    test('the inverse law: a shipped theme round-trips EXACTLY', () {
+      final back =
+          AisetTheme.fromColorScheme(AisetTheme.defaultLight.toColorScheme());
+      final origin = AisetTheme.defaultLight.colors;
+
+      // The seven roles toColorScheme maps.
+      expect(back.colors.accent, origin.accent);
+      expect(back.colors.error, origin.error);
+      expect(back.colors.shellBackground, origin.shellBackground);
+      expect(back.colors.fieldText, origin.fieldText);
+      expect(back.colors.secondaryText, origin.secondaryText);
+      expect(back.colors.border, origin.border);
+      expect(back.colors.disabledText, origin.disabledText);
+      // The one-way gap closes here by itself: the brightness
+      // toColorScheme derived from the page token selects the SAME shipped
+      // revealHighlight default defaultLight ships.
+      expect(back.colors.revealHighlight, origin.revealHighlight);
+      // Stronger than the eight bullets: AisetColors.== is total over
+      // the facet, so this IS "every color role came back".
+      expect(back.colors, origin);
+    });
+
+    test('the inverse law holds for the shipped DARK palette too', () {
+      final back =
+          AisetTheme.fromColorScheme(AisetTheme.defaultDark.toColorScheme());
+      expect(back.colors, AisetTheme.defaultDark.colors,
+          reason: 'the dark page is dark, so the brightness pick '
+              'answers AisetColors.dark() and even the unprojected '
+              'revealHighlight survives the round trip');
+    });
+
+    test('a FOREIGN scheme maps role-for-role, light and dark', () {
+      void expectRoles(AisetColors c) {
+        expect(c.accent, foreignPrimary);
+        expect(c.error, foreignError);
+        expect(c.fieldText, foreignOnSurface);
+        expect(c.secondaryText, foreignOnSurfaceVariant);
+        expect(c.border, foreignOutline);
+        expect(c.disabledText, foreignOutlineVariant);
+      }
+
+      final light = AisetTheme.fromColorScheme(foreignLight).colors;
+      final dark = AisetTheme.fromColorScheme(foreignDark).colors;
+      expectRoles(light);
+      expectRoles(dark);
+      expect(light.shellBackground, foreignSurfaceLight);
+      expect(dark.shellBackground, foreignSurfaceDark,
+          reason: 'each brightness case carries its own surface, so a '
+              'cross-wired inverse could not pass both');
+    });
+
+    test('the unprojected roles are NOT invented from a container',
+        () {
+      // §11 forbids guessing revealHighlight from secondaryContainer
+      // (or any other role): toColorScheme documents that ColorScheme
+      // has no analogue for it, and the round-trip law above holds
+      // exactly BECAUSE the default is honest rather than derived.
+      final light = AisetTheme.fromColorScheme(foreignLight).colors;
+      final dark = AisetTheme.fromColorScheme(foreignDark).colors;
+      expect(light.revealHighlight, const AisetColors().revealHighlight);
+      expect(dark.revealHighlight, const AisetColors.dark().revealHighlight);
+      expect(light.revealHighlight,
+          isNot(foreignLight.secondaryContainer),
+          reason: 'non-vacuity: the shipped default and the container role '
+              'really differ, so the pin above distinguishes them');
+      expect(light.revealHighlight, isNot(dark.revealHighlight),
+          reason: 'and the two brightness defaults differ, so the pick '
+              'below cannot pass by ignoring brightness');
+    });
+
+    test('an explicit revealHighlight overrides either default', () {
+      const explicit = Color(0xFF123456);
+      for (final scheme in [foreignLight, foreignDark]) {
+        final c = AisetTheme.fromColorScheme(scheme,
+                revealHighlight: explicit)
+            .colors;
+        expect(c.revealHighlight, explicit,
+            reason: 'the caller names the one role ColorScheme cannot carry');
+        expect(c.revealHighlight,
+            isNot(AisetTheme.fromColorScheme(scheme).colors.revealHighlight));
+        // The override must not disturb the seven mapped roles.
+        expect(c.accent, foreignPrimary);
+        expect(c.fieldText, foreignOnSurface);
+      }
+    });
+
+    test('the five non-color facets stay at the shipped fallbacks', () {
+      // A ColorScheme carries no font, geometry, density or motion, so
+      // fromColorScheme says nothing about them: customization remains
+      // copyWith territory (documented on the factory).
+      final back = AisetTheme.fromColorScheme(foreignDark);
+      expect(back.typography, same(AisetTheme.fallbackTypography));
+      expect(back.spacing, same(AisetTheme.fallbackSpacing));
+      expect(back.radii, same(AisetTheme.fallbackRadii));
+      expect(back.density, same(AisetTheme.fallbackDensity));
+      expect(back.motion, same(AisetTheme.fallbackMotion));
+      expect(back.colors, isNot(AisetTheme.fallbackColors),
+          reason: 'non-vacuity: colors DID change, so the five pins above '
+              'are "untouched", not "nothing happened"');
+    });
+
+    test('fromThemeData agrees with fromColorScheme(data.colorScheme)',
+        () {
+      final data = ThemeData(colorScheme: foreignLight);
+      final viaData = AisetTheme.fromThemeData(data);
+      final viaScheme =
+          AisetTheme.fromColorScheme(data.colorScheme);
+      expect(viaData, viaScheme);
+      expect(viaData.colors, viaScheme.colors);
+      // ThemeData's other fields are irrelevant to the factory: the
+      // host's text theme and its own extensions neither enter nor are
+      // touched by the result.
+      final busy = ThemeData(
+        colorScheme: foreignLight,
+        textTheme: const TextTheme(titleLarge: TextStyle(fontSize: 99)),
+        extensions: const [AisetTheme.defaultDark],
+      );
+      expect(AisetTheme.fromThemeData(busy), viaScheme);
+      expect(
+          AisetTheme.fromThemeData(data, revealHighlight: const Color(0x01FFFFFF))
+              .colors
+              .revealHighlight,
+          const Color(0x01FFFFFF),
+          reason: 'the sugar forwards the named argument');
+    });
+
+    test('the factory is pure: equal schemes answer equal themes and change '
+        'nothing', () {
+      final scheme = AisetTheme.defaultLight.toColorScheme();
+      final before = AisetTheme.defaultLight.toColorScheme();
+      final first = AisetTheme.fromColorScheme(scheme);
+      final second = AisetTheme.fromColorScheme(scheme);
+      expect(first, second);
+      expect(first.colors, second.colors);
+      expect(AisetTheme.defaultLight.toColorScheme(), before,
+          reason: 'building a theme FROM a scheme must not bend the '
+              'projection that produced it');
+    });
+  });
+
   // -- 2. toTextTheme: the typography facet --------------------------------
 
   group('toTextTheme projects the seven shapes onto the fifteen slots', () {

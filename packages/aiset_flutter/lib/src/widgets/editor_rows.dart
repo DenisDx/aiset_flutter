@@ -150,6 +150,7 @@ class _NodeRow extends StatelessWidget {
     required this.controller,
     required this.rowDecorator,
     required this.binding,
+    this.isSectionHeader = false,
     required this.isOpen,
     required this.staged,
     required this.structuralStaged,
@@ -183,6 +184,16 @@ class _NodeRow extends StatelessWidget {
   final Widget Function(BuildContext context, String path, Widget defaultContent)?
       rowDecorator;
   final _NodeBinding binding;
+
+  /// Whether this row IS the section header of `proposal_1.md`
+  /// VISUAL row 2, as amended by `proposal_ui_update1.md` §5: true for a
+  /// TOP-LEVEL CONTAINER only, so the container's own line is the one
+  /// header and its title also carries the `header` landmark for a screen
+  /// reader. The retired separate heading widget painted the same
+  /// resolved title a second time above the row; this flag is where that
+  /// landmark now lives. It changes SEMANTICS only — the painted style and
+  /// the shared name column stay the row's own, so no ALIGN pin moves.
+  final bool isSectionHeader;
 
   /// Whether a container row renders its children (ignored by leaves).
   final bool isOpen;
@@ -772,12 +783,32 @@ class _NodeRow extends StatelessWidget {
 
   /// The row title: PRIMARY text at the `title` shape (S4f's rule that
   /// every line names both a shape and a palette role).
-  Widget _titleText(String title, AisetPaint paint) => Text(
-        title,
-        key: ValueKey<String>('row-title:${binding.path}'),
-        style: paint.typography.title
-            .merge(TextStyle(color: paint.primaryText)),
-      );
+  ///
+  /// For a section header row (`proposal_ui_update1.md` §5) the
+  /// `header` landmark and the accessible name live on a
+  /// [Semantics] wrapper and `excludeSemantics` drops the inner
+  /// [Text]'s duplicate announcement — the exact idiom the retired
+  /// heading widget used, and the one every other control here uses
+  /// ([_TapArea], the panel titles). The painted line stays the
+  /// ordinary row title: §5 removes the DUPLICATE
+  /// string, it does not restyle the container's own row, so
+  /// the shared name column and the ALIGN pins are untouched.
+  /// The key stays `row-title:<pointer>` on the [Text].
+  Widget _titleText(String title, AisetPaint paint) {
+    final text = Text(
+      title,
+      key: ValueKey<String>('row-title:${binding.path}'),
+      style: paint.typography.title
+          .merge(TextStyle(color: paint.primaryText)),
+    );
+    if (!isSectionHeader) return text;
+    return Semantics(
+      header: true,
+      label: title,
+      excludeSemantics: true,
+      child: text,
+    );
+  }
 
   /// The stored key as a quiet caption, or `null` when there is
   /// nothing extra to say (the title already IS the key) or

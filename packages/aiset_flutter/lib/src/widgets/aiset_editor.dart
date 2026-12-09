@@ -1320,7 +1320,7 @@ class _AisetEditorState extends State<AisetEditor> {
     // that a command which scrolls away is a command the reader
     // cannot find. Its shipped RELATIVE slot is preserved in
     // both shapes: after the status/search/draft/diagnostics
-    // panels, before the first section heading and before the
+    // panels, before the first section header row and before the
     // root row — so the reader decides about technical data once,
     // before reading any row, and the control is found by
     // label AND by key like everything else here.
@@ -1330,8 +1330,8 @@ class _AisetEditorState extends State<AisetEditor> {
         onToggle: () => setState(() => _technicalDetails = !_technicalDetails),
       ),
     ];
-    // The tree body itself: the section headings and every node
-    // row.
+    // The tree body itself: one node row per visible pointer,
+    // the top-level containers among them marked as section headers.
     // report1/AISET-2 + report2/AISET-10 (A-I): the names the
     // SHARED column is measured from — one entry per VISIBLE row, in
     // the same `order` the rows are built from, so the column the
@@ -1345,37 +1345,33 @@ class _AisetEditorState extends State<AisetEditor> {
             controller, model[path]!, _technicalDetails, chromeOf(context)),
     ];
     final treeRows = <Widget>[
-      // `proposal_1.md` VISUAL row 2: the tree reads as a form with
-      // clear section headings, so every TOP-LEVEL CONTAINER's
-      // own descriptor title sits above its first (own) row.
+      // `proposal_1.md` VISUAL row 2 + `proposal_ui_update1.md` §5:
+      // the tree reads as a form with clear section headings, and
+      // every TOP-LEVEL CONTAINER's own row IS that heading — one
+      // painted title, not a second line above the row.
       //
-      // The heading is keyed to the container ROW
+      // The header flag is keyed to the container ROW
       // itself — `_topLevelContainerPath(path) == path` is true
       // only for the container, never for its descendants — so a
-      // descriptor with N top-level containers renders EXACTLY N
-      // headings, in the containers' own document order.
+      // descriptor with N top-level containers marks EXACTLY N
+      // header rows, in the containers' own document order.
       //
-      // DECISION(root-and-root-level-leaves-get-no-heading): the root
+      // DECISION(root-and-root-level-leaves-are-not-headers): the root
       // row (`''`) and a bare root-level LEAF (e.g. a
-      // `pinned` string) get no heading. The root's resolved
-      // title IS the chrome `labelRoot` ("configuration") — a
-      // heading there is a document-label duplicate, not a section
+      // `pinned` string) are not section headers. The root's resolved
+      // title IS the chrome `labelRoot` ("configuration") — a header
+      // there is a document-label duplicate, not a section
       // name — and row 2 asks for the human SECTION names
       // ("Player", "Profile", "Appearance"), which are the
       // containers. A root-level leaf stays addressable by
       // its existing `node-row:` key; only a container's subtree
-      // needs the visible group header.
-      for (final path in order) ...[
-        if (path.isNotEmpty &&
-            _topLevelContainerPath(path) == path &&
-            (model[path]?.isContainer ?? false))
-          _SectionHeading(
-            controller: controller,
-            model: model,
-            sectionPath: path,
-          ),
+      // needs the accessible group header.
+      for (final path in order)
         _NodeRow(
           key: ValueKey<String>('node-row:$path'),
+          isSectionHeader: path.isNotEmpty &&
+              _topLevelContainerPath(path) == path &&
+              (model[path]?.isContainer ?? false),
           controller: controller,
           rowDecorator: widget.rowDecorator,
           binding: model[path]!,
@@ -1421,7 +1417,6 @@ class _AisetEditorState extends State<AisetEditor> {
             if (!_revealed.remove(path)) _revealed.add(path);
           }),
         ),
-      ],
     ];
 
     // The scrolling content BELOW the pinned chrome: the hit list,
@@ -2829,11 +2824,11 @@ class _StatusPlaceholder extends StatelessWidget {
 /// with its token UNESCAPED (`/p~1layer/x` → `/p/layer`,
 /// `''` → `''`).
 ///
-/// This is the section key of `proposal_1.md` VISUAL row 2:
-/// every row under `/player` belongs to the
-/// `player` section, and the escaped token is what the heading
-/// addresses by key, so an array index (`/tags/0`) yields `/tags`
-/// exactly as an object member (`/ui/volume`) yields `/ui`.
+/// This is the section key of `proposal_1.md` VISUAL row 2 as amended
+/// by `proposal_ui_update1.md` §5: every row under `/player` belongs to the
+/// `player` section, and the escaped token is what the section's OWN
+/// row addresses by key, so an array index (`/tags/0`) yields
+/// `/tags` exactly as an object member (`/ui/volume`) yields `/ui`.
 String _topLevelContainerPath(String path) {
   if (path.isEmpty) return '';
   final cut = path.indexOf('/', 1);
@@ -2842,83 +2837,6 @@ String _topLevelContainerPath(String path) {
   // pointer is a well-formed pointer and not a raw token.
   final raw = cut < 0 ? path.substring(1) : path.substring(1, cut);
   return pointerOfTokens([unescapePointerToken(raw)]);
-}
-
-/// The section heading of `proposal_1.md` VISUAL row 2: the
-/// top-level container's OWN descriptor title above the first row of
-/// that section, so the form reads as **Player**, **Profile**,
-/// **Appearance** rather than one undifferentiated list.
-///
-/// The text is not chrome: it goes through the same
-/// [_resolvedTitle] the row title uses (descriptor `title` →
-/// `label` → pointer token → root label), so the heading
-/// is the human name the row already displays, already
-/// localized, and NO new ARB key is introduced.
-///
-/// The widget is deliberately stateless and un-keyed on a
-/// ValueKey of its OWN beyond `section-heading:<path>`: the
-/// heading carries no interaction, and the key
-/// is what makes it findable by key as well as by
-/// label (row 2's acceptance).
-class _SectionHeading extends StatelessWidget {
-  const _SectionHeading({
-    required this.controller,
-    required this.model,
-    required this.sectionPath,
-  });
-
-  final AisetEditorController controller;
-
-  /// The tree model: the heading resolves the section CONTAINER's
-  /// binding, which is a row of the model by construction.
-  final _TreeModel model;
-
-  /// The top-level container pointer of the section
-  /// (e.g. `/ui`), never `''` — the root gets no heading.
-  final String sectionPath;
-
-  @override
-  Widget build(BuildContext context) {
-    final chrome = chromeOf(context);
-    final paint = AisetPaint.of(context);
-    final binding = model[sectionPath]!;
-    final title = _resolvedTitle(controller, binding, chrome);
-    // report2/AISET-11: the heading belongs to the tree's CONTENT
-    // column, so it carries the SAME horizontal inset as a row
-    // block. Before this it started at the form
-    // edge (0 px at depth 0) while the rows under it were padded,
-    // which is half of what read as full-bleed on a phone.
-    final inset =
-        _AisetRowGrid.maybeOf(context)?.contentInset ??
-            paint.density.rowHorizontal;
-    return Padding(
-      // The heading sits between the section's last sibling
-      // and its first row; `rowGap` is the shipped small vertical
-      // gap, so this adds no new spacing token.
-      padding: EdgeInsets.only(
-          left: inset, right: inset, top: paint.spacing.rowGap),
-      child: Semantics(
-        // The key addresses the heading of a SECTION, so it is the
-        // section pointer rather than the row that follows it.
-        key: ValueKey<String>('section-heading:$sectionPath'),
-        header: true,
-        label: title,
-        // The Text below paints the same string; announcing
-        // both would read it twice.
-        excludeSemantics: true,
-        child: Text(
-          title,
-          // A section header is a panel header: the exact
-          // style + role pairing the Source/Descriptor
-          // panel titles use (`paint.typography.sectionHeader`
-          // merged onto `primaryText`), so no new typography
-          // token is invented.
-          style: paint.typography.sectionHeader
-              .merge(TextStyle(color: paint.primaryText)),
-        ),
-      ),
-    );
-  }
 }
 
 /// The editor's global technical-details disclosure line
@@ -2957,8 +2875,8 @@ class _TechnicalDetailsToggle extends StatelessWidget {
     final chrome = chromeOf(context);
     final paint = AisetPaint.of(context);
     return Padding(
-      // The same small vertical gap a section heading
-      // uses, so the line belongs to the tree it precedes.
+      // The shipped small vertical gap (`rowGap`), so the line
+      // belongs to the tree it precedes.
       padding: EdgeInsets.only(top: paint.spacing.rowGap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -122,8 +122,12 @@ review, LKG confirm, Export) are plain widget trees already. The design:
   becomes the single header line (name + expand/collapse toggle + a short value/summary), children indented beneath. Body stays
   as-is apart from the §4 button move. This literally removes the second widget rather than hiding it.
 - Help/reference on **long-press (touch) / hover (web)**: the `description` text is available; render it
-  through the §2 overlay **Tooltip** path. This is the previously-deferred HLP-02 tooltip slice — **pulled forward into this
-  round** because the overlay mechanism (§2) now exists to carry it.
+  through the §2 overlay **Tooltip** path. This is the previously-deferred HLP-02 tooltip slice.
+  **SPLIT OUT of ui-r1d (coordinator note 2026-12-09):** the user's §5 answer only asked for the
+  duplicate title to be removed ("лишний заголовок просто убираем, а тело остается какое оно
+  сейчас"), and the tooltip needs the §2 `Overlay` seam which does not exist until ui-r2.
+  So ui-r1d = de-duplication + one-line-per-element only; the long-press/hover help ships with
+  **ui-r2** (§2 + the HLP-02 slice together).
 
 ---
 
@@ -220,43 +224,41 @@ Header stays pinned (§0/R2) and gains a divider/elevation from the tree.
 
 ---
 
-## 11. Theming (largely already in place)
+## 11. Theming — add `AisetTheme.fromColorScheme` (USER DECISION 2026-12-09, overrides the coordinator's "no code needed" finding)
 
-- `AisetTheme` **already** extends `ThemeExtension<AisetTheme>` (`aiset_theme.dart:272`), six facets
-  (`colors`/`typography`/`spacing`/`radii`/`density`/`motion`), each with `fallback`, read via
-  `Theme.of(context).extension<T>()` (`:367`) and `AisetTheme.of(context)` (`:353`), bare-safe.
-  A host already supplies `ThemeData` and `AisetEditor` follows it; `toColorScheme()`/`toTextTheme()` project
-  aiset→Material (`:454`, `SPEC.md §48.1`).
-- **Coordinator re-investigation (2026-12-09) — this "gap" is mostly already closed, and by a
-  better mechanism than the proposed factory.** `AisetPaint.of(context)`
-  (`theme_resolve.dart:86-128`) reads the **ambient** `Theme.of(context).colorScheme` LIVE for the six
-  standard roles: `primaryText=scheme.onSurface`, `secondaryText=scheme.onSurfaceVariant`,
-  `error=scheme.error`, `accent=scheme.primary`, `border=scheme.outline`, `disabledText=scheme.outlineVariant`.
-  Only the two aiset-only roles (`revealHighlight`, `pageBackground`) come from the extension, because
-  `ColorScheme` has no analogue for them. Every editor widget paints through `AisetPaint`, so **a host's
-  `ColorScheme` already drives aiset with zero mapping** — and it re-tracks automatically on any
-  scheme/brightness change. This is **proven in-test**: `theme_resolver_test.dart:226` pumps the editor
-  under a foreign `hostScheme` and asserts the painted row title == host `onSurface`, the secondary line ==
-  host `onSurfaceVariant`, and the expand glyph == host `primary`; `:248` proves the host `Theme` is never
-  shadowed by a second fallback wrap; `:268` proves the two extension-only roles survive a foreign scheme.
-- **Consequence for the user's sketch:** the requested
-  `AisetEditorTheme.fromColorScheme(scheme)` factory would let a host populate the `AisetColors.*`
-  **token fields** from a scheme, but the editor's own rendering does not depend on those fields (it
-  reads `scheme` live). Adding the factory therefore risks creating **two sources of truth** for the same
-  role (`theme.colors.accent` vs `scheme.primary`) — precisely the §11 "one source of truth" rule. **Recommendation
-  (coordinator): do NOT add `fromColorScheme`; the host-tracking behavior is already implemented and
-  tested.** The genuinely useful, non-duplicative follow-ups if the user wants them are small:
-  (a) document the (already-true) "host `ColorScheme` is picked up for free" behavior
-  in `docs/integration.md`/`README.md` so host authors know; (b) optionally a `fromThemeData` that maps the two
-  aiset-only roles when a host wants to theme `revealHighlight`/`pageBackground` from its `ColorScheme`
-  (these are NOT derivable today without editing the extension). Neither is a code necessity for §6's stated goal.
-- **This requires no `SPEC_.md` amendment** — it is already consistent with `SPEC.md §48.1`
-  ("Standard elements use ambient Material `ThemeData` (`ColorScheme`, `TextTheme`)...
-  A host-supplied `ThemeData` governs standard elements").
-- **OPEN (for the user, non-blocking):** confirm whether the "already works + tested" answer
-  closes §6 for you, or whether you specifically want (b) the `revealHighlight`/`pageBackground` theming
-  hook. I did not build `fromColorScheme` on the strength of the original proposal text, because
-  the code showed it would be a redundant second source of truth.
+- `AisetTheme` **already** extends `ThemeExtension<AisetTheme>` (`aiset_theme.dart:272`), six facets, read via
+  `Theme.of(context).extension<T>()`. `AisetPaint.of` (`theme_resolve.dart:86-128`) already reads the **ambient**
+  `ColorScheme` LIVE for the 6 standard roles, and `theme_resolver_test.dart:226` pins that a host `ColorScheme`
+  drives the painted text/accent. So "a host theme flows in" is already true for those roles.
+- **User decision: still add `AisetTheme.fromColorScheme(ColorScheme)`** (the explicit reverse factory
+  from the original notes). Rationale the user is acting on: a host that builds `AisetTheme` directly (or serializes
+  tokens, or reads `AisetTheme.of(context).colors.accent` for a non-editor widget) should get
+  **scheme-derived semantic colors** on the extension itself, not only the live `AisetPaint` getters.
+- **The mapping is the exact inverse of the existing `toColorScheme()` (`aiset_theme.dart:454-472`)** so the two are
+  provably consistent:
+  * `accent ← scheme.primary`, `error ← scheme.error`, `shellBackground ← scheme.surface`,
+    `fieldText ← scheme.onSurface`, `secondaryText ← scheme.onSurfaceVariant`, `border ← scheme.outline`,
+    `disabledText ← scheme.outlineVariant`.
+  * `revealHighlight`: `ColorScheme` has NO analogue (the `toColorScheme` doc says so explicitly), so it
+    keeps the shipped default for the scheme's `brightness`. `fromColorScheme` may optionally seed it from
+    `secondaryContainer` as a convenience, but must document that this is a guess, not the projection
+    inverse. (Round-trip is defined for the 7 mapped roles; `revealHighlight` is the honest one-way gap.)
+  * Non-color facets (`typography`/`spacing`/`radii`/`density`/`motion`) are NOT ColorScheme fields, so they stay at
+    `fallback`; document that font/scale customization remains `copyWith`/`fromThemeData` territory.
+- **Add `fromThemeData(ThemeData)`** as the sugar the user wrote in the notes
+  (`extensions: [AisetEditorTheme.fromColorScheme(scheme)]`): delegates to `fromColorScheme(data.colorScheme)`
+  and picks the brightness-appropriate `revealHighlight` default.
+- **`AisetPaint` behavior MUST NOT change** — widgets keep reading standard roles from the ambient scheme
+  through `AisetPaint` (so the painted look is byte-identical). The factory's value is that the
+  **extension `colors` facet is now also scheme-derived** (for direct `theme.colors.*` consumers). The
+  `theme_resolver_test:268` "extension-only revealHighlight survives a foreign scheme" case must stay green.
+- **No protected-spec amendment needed**: this is an additive public factory, fully consistent with
+  `SPEC.md §17` ("MAY use `ThemeExtension`") and `§48.1` (the reverse of the existing projection). The
+  two-commit-`_commit` invariant and bare-render path are untouched (theme code only).
+- **Round-trip / correctness tests are mandatory** (see the ui-r5 brief): the
+  strongest is the inverse law — for a shipped brand `AisetTheme` whose `accent` is its own `_onColor` pick and
+  `error` is dark-enough, `fromColorScheme(that.toColorScheme()).colors.<7 roles>` == `that.colors.<7 roles>` exactly.
+
 
 ---
 
@@ -302,21 +304,21 @@ theme-token decision with wide test-geometry blast radius); it does not block th
 |---|---|---|---|
 | **ui-r1a** ✅ DONE | §6 **visual** round +/− circle + report2/AISET-8 **chip** hit targets ≥44×44 | ui-2 committed | none |
 | **ui-r1a-T** ⏸ deferred | the SAME ≥44 hit-target mechanism applied to the +/− toggle itself | `spacing.toggleSlot` 26→44 (a theme-token surgery) | **a theme-token decision** — the token is also `export_panel.dart:601`'s checkbox indent AND every test pin that hardcodes 26 (`theme_aiset_test.dart:142`, all `editor_row_alignment_test` / ui-2 `layout_ui2` name/value-x assertions) |
-| **ui-r1b** | §3 copy affordance (Unicode **glyph** `⧉` inside a `Semantics(label: chrome.copyAll)` wrapper) on every large read-only text surface — `source-body`, `descriptor-body`, the Import raw candidate, the Doctor report | ui-r1a | **§40 interpretation, NOT a violation**: the product's precedent for a "small control" is a **text glyph + a semantics label** (`+`/`−` toggle is `Text(chrome.glyphExpanded/Collapsed)` + `Semantics(label: hint)` = the round's `_ToggleCircle` we just added ships the exact same pattern). A **Material `Icons.copy`** (a widget, not a `Text`) WOULD be an icon-only control and would require a `SPEC_.md` §40 amendment + `material.dart` import (a 27th `deprecated_member_use`, forbidden by the round's baseline-26 invariant). The path chosen is the one that honors §40 without amending it. |
+| **ui-r1b** ✅ DONE (committed `51a0c37`) | §3 copy affordance (Unicode **glyph** `⧉` inside a `Semantics(label: chrome.copyAll)` wrapper) on every large read-only text surface — `source-body`, `descriptor-body`, the Import raw candidate, the Doctor report | ui-r1a | **§40 interpretation, NOT a violation**: the product's precedent for a "small control" is a **text glyph + a semantics label** (`+`/`−` toggle is `Text(chrome.glyphExpanded/Collapsed)` + `Semantics(label: hint)` = the round's `_ToggleCircle` we just added ships the exact same pattern). A **Material `Icons.copy`** (a widget, not a `Text`) WOULD be an icon-only control and would require a `SPEC_.md` §40 amendment + `material.dart` import (a 27th `deprecated_member_use`, forbidden by the round's baseline-26 invariant). The path chosen is the one that honors §40 without amending it. |
 
-| **ui-r1c** | §4 action chips → right side of first line (currently on their own second `Wrap` line); wrap right-biased, no overflow, ui-2 value-x preserved | ui-r1a, ui-r1b | none (the ui-2 value-x tests are the guard) |
-| **ui-r1d** | §5 remove the duplicate container title (drop the `_SectionHeading` widget; the container's own row IS the header, matching user's "the second variant, the one I did not quite understand") | ui-r1c | none. Blast radius already measured: **32 `_SectionHeading` assertions in 5 test files** (`editor_row_layout_ui2`, `editor_tree_rendering`, `editor_form_layout`, `editor_details_disclosure`, `editor_form_layout_tb`). Retargeting these is a legitimate adopt of the new invariant, not "rewrite to be green". |
+| **ui-r1c** ✅ DONE (committed `eab9f69`) | §4 action chips → right side of first line (currently on their own second `Wrap` line); wrap right-biased, no overflow, ui-2 value-x preserved | ui-r1a, ui-r1b | none (the ui-2 value-x tests are the guard) |
+| **ui-r1d** | §5 remove the duplicate container title (drop the `_SectionHeading` widget; the container's own row IS the header, matching user's "the second variant, the one I did not quite understand") | ui-r1c | none. Blast radius: **32 textual `section-heading` occurrences across 5 test files** at HEAD, **29 retired-key CODE lines** (3 are pure comments in `tree_rendering`); `form_layout` 14, `tb` 12, `tree_rendering` 3, `ui2` 2, `disclosure` 1. Retargeting these is a legitimate adopt of the new invariant, not "rewrite to be green". |
 | **ui-r2** | §2 adaptive presentation seam (a widgets-`Overlay`/`OverlayEntry` bottom slide-out that works with NO `MaterialApp`; a Material `showDialog`/`PopupMenuButton` path only when `MaterialLocalizations` is in context) + §7 toolbar restructure to the 5-button row + a single `Tools…` menu that presents through §2 | ui-r1d | none — §17 is **honored** by the adaptive path, not amended |
 | **ui-r3** | §8 editable raw Source + validate-before-save + `isDirty` guard + Save via the existing `applyOperations`/`importDocument` CAS commit sites (keeps `_commit(` = **3**) | ui-r2 | `SPEC_.md` amendment recording that a raw-save MUST reuse the existing commit pipeline (never a new commit site) — protects the two-`_commit`-site invariant while satisfying §15 "raw source editor" |
 | **ui-r4** | §9 Export/Import popups + web default sink/reader behind the existing seams; §10 LKG presented through §2, still routed via Import review (semantics unchanged) | ui-r2, ui-r3 | none (seams already spec'd) |
-| **ui-r5** | §11 **NO CODE REQUIRED** (re-investigated 2026-12-09: `AisetPaint.of` already reads the ambient `ColorScheme` LIVE for 6 of 8 color roles; `theme_resolver_test.dart:226` already pins that a foreign `hostScheme` drives the painted title, the secondary line and the expand glyph). What is missing is only: (a) user-facing docs in `docs/integration.md` / `README.md` saying "a host `ColorScheme` is picked up for free", and (b) **optionally** a small hook for the two aiset-only roles (`revealHighlight`, `pageBackground`) that `ColorScheme` has no analogue for and which today only the extension can set. Neither is required for the user's stated goal. | independent | none |
+| **ui-r5** ✅ DONE | §11 `AisetTheme.fromColorScheme(ColorScheme, {Color? revealHighlight})` + `AisetTheme.fromThemeData(ThemeData, {Color? revealHighlight})` — the exact inverse of the existing `toColorScheme()` for the 7 mapped roles, with `revealHighlight` as the honest brightness-selected shipped default (the one-way gap that `toColorScheme`'s own doc already names). **Executed out of table order** (dispatched 2026-12-09 immediately after ui-r1c) because it is independent of the layout chain and touches `aiset_theme.dart` only — no file conflict with ui-r1d's upcoming test edits. User's decision 2026-12-09 that overrode my earlier "no code needed" recommendation is recorded in §11. | none | none (see §11 — an additive public factory, consistent with `SPEC.md` §17/§48.1) |
 | after | return to the bug-report queue: **ui-3** (report1/AISET-3 `showAbsent` UI + report2/AISET-6 expand/collapse → these will now live inside `Tools…` from ui-r2) → **ui-4** → **ui-5**, minus whatever ui-r1a/r1c/r1d already absorbed | — | — |
 
 ---
 
 ### Round execution report (rolling — I update this after each round)
 
-**ui-r1a — COMPLETE, verified by the coordinator 2026-12-08/09 (awaiting the user's commit).**
+**ui-r1a — COMPLETE, verified by the coordinator 2026-12-08/09 (committed by the user as `51a0c37` alongside ui-r1b).**
 
 The dispatched session `ses_da89c8c3…` returned an empty `background-result` but its own
 progress log ended with an honest **BLOCKED** on the toggle ≥44 half — the coder explicitly refused
@@ -430,7 +432,25 @@ This is ui-r1a (chips + toggle circle) **and** ui-r1b (copy affordance) merged i
 - **Gates (serially):** `flutter analyze` 26 (= baseline), `flutter test -j2` **+467 All tests passed** (retarget replaced a case, added none — total unchanged from ui-r1b), `editor_row_alignment_test` 8/8 isolated, ui-1 contract 11 / reserve 4, examples basic_editor +47 / showcase +9. `_commit(`=3, core/fixtures untouched, Python clone pristine, l10n untouched (ui-r1c adds no strings).
 - Files touched: `lib/src/widgets/editor_rows.dart` (the `_actionLine` return + the caller site), `test/editor_row_alignment_test.dart` (retarget).
 
+**ui-r5 — COMPLETE, verified by the coordinator (2026-12-09, awaiting the user's commit).**
+
+User decision that drove this round: "Еще проверьте что в задании есть реализация `AisetTheme.fromColorScheme` — нам это нужно". This OVERRODE my own earlier recommendation (I had written §11 as "already works, do NOT add the factory — it would create two sources of truth"). A product owner's explicit call wins over my technical preference; I recorded the override in §11 rather than quietly re-adding the factory, so the reason it exists is on the record.
+
+- **Shipped (dispatched session `ses_da63da327ffe…`):** `AisetTheme.fromColorScheme(ColorScheme, {Color? revealHighlight})` and `AisetTheme.fromThemeData(ThemeData, {Color? revealHighlight})`, placed immediately after `toColorScheme()`. The mapping is the projection run backwards for its 7 mapped roles (`accent←primary`, `error←error`, `shellBackground←surface`, `fieldText←onSurface`, `secondaryText←onSurfaceVariant`, `border←outline`, `disabledText←outlineVariant`); `revealHighlight` takes the **brightness-selected shipped default** (an explicit argument wins) and is deliberately NOT guessed from a container role, because `toColorScheme`'s own doc says `ColorScheme` has no analogue for it. Non-color facets stay at fallback. Pure and additive: +69 lines / **0 deletions** in the lib file, no widget touched, no `BuildContext`, no install.
+- **The inverse law holds EXACTLY — and I re-derived why rather than trusting the report:** because `toColorScheme` derives `onSurfaceVariant` **from** `secondaryText` (and `outlineVariant` from `disabledText`), and every one of the 7 is bound explicitly in `const ColorScheme(...)` with no normalization, `fromColorScheme(t.toColorScheme()).colors == t.colors` for `defaultLight` **and** `defaultDark`. The dark case is the one that *could* have been faked (via a hard-coded branch) — I checked that brightness comes from `scheme.brightness`, which `toColorScheme` computed from `shellBackground.computeLuminance()`, and that `AisetColors.dark().revealHighlight == _kHighlightDark` is the same shipped constant the factory would pick. So it is a genuine property, not a fitted assertion.
+- **10 new tests, and the most valuable one is the regression I asked for:** `theme_projection_test.dart` group "1b" (+8 pure-value cases incl. the light/dark inverse law, a 9-distinct-value foreign scheme that cannot pass by hue collision, the unprojected-roles-not-invented case, the explicit-override case, `fromThemeData` agreement, purity) and `theme_resolver_test.dart` group "4" (+2 **paint** cases). The paint cases are the real guard: they prove that adding this factory did **not** reroute the editor through the extension (`AisetPaint` still reads the ambient scheme live). Verified by the session's `M8` mutation (`primaryText => theme.colors.fieldText`), which reddened the **pre-existing** `theme_resolver_test:226` **and** both new decoy tests — a cheap permanent tripwire against any future "route the editor through the extension" regression.
+- **Anti-vacuity:** 8 mutations (`M1` wrong accent source, `M2` wrong border source, `M3` flipped brightness branch, `M5` override dropped, `M6` `fromThemeData` stops forwarding, `M7` factory ignores the scheme, `M8` paint re-route), each with a distinct RED signature, and byte-exact restore proven (`md5sum -c`, plus `git status --porcelain -- lib/src/widgets/theme_resolve.dart` empty — that file was mutated for M8 and is back identical to HEAD). I confirmed this restoration myself.
+- **Two decisions by the session that I ACCEPT, with reasoning:**
+  (a) **It extended the existing theme test files instead of creating `test/theme_from_color_scheme_test.dart`.** Its finding (UIR5-F3) is correct and I verified the mechanism: in this package the 26-issue baseline is composed of exactly one `deprecated_member_use` per file importing `package:flutter/material.dart` (12 test files + 2 in `shells_test` + 4 lib + 2 l10n), and `ColorScheme`/`ThemeData` exist **only** in `material.dart`. So a new test file for this factory necessarily imports it → 27 issues → the round would look like a lint regression, while the named replacement (`package:material_ui`) is not in the SDK and adding a dependency was forbidden. **My brief contained two mutually unsatisfiable requirements; the session resolved it toward "do not break the lint baseline" and asked rather than suppressing the lint.** My instruction was explicitly "your call, say which", so this is compliant, and the lesson (the analyze budget is **per test file**) is recorded for future briefs.
+  (b) **It did not seed `revealHighlight` from `secondaryContainer`** — §11 listed that as an optional convenience and even suggested the doc name it a guess. Declining it is the better call: it is what makes the inverse law exact, and inventing a color for a role the scheme does not model would have made the round-trip test pass only by construction.
+- **My brief defect, recorded (UIR5-F4):** I wrote verification paths as `../aiset_core/...` and `../../tool` without pinning the cwd. From the repo root those resolve **outside** the repository, `git status` aborts with `fatal:`, and a chained `&&` then **silently skips every check after it** — i.e. the `_commit(` count and the clone check could have been reported "clean" while never running. The session noticed, ran them one-by-one and from the correct directory. Going forward I will write coordinator verification paths repo-root-relative and forbid `&&`-chaining of independent checks.
+- **Gates I measured myself, serially, nothing else running:** `dart analyze` = **26** issues, all `deprecated_member_use`, 0 errors/0 warnings, and the issue list is **diff-identical** to the pre-edit baseline (so the +69 lines added no lint). `flutter test -j2` = **+477 All tests passed** (baseline 467 + 8 + 2; arithmetic exact, and it reproduces on a re-run). Isolated: `theme_projection_test` 24/24, `theme_resolver_test` 12/12, `theme_aiset_test` 13/13, `style_tokens_test` 20/20, `shell_theme_test` 15/15 — the last three prove `toColorScheme`'s existing pins were not disturbed. Examples serially: `basic_editor` +47, `showcase` +9. ARB = 241 (no new strings), `lib/l10n` byte-identical to HEAD **after** the example runs, `_commit(`=3, `packages/aiset_core`+`tool`+`fixtures` porcelain empty, Python clone 0 porcelain.
+- **Files touched:** `lib/src/theme/aiset_theme.dart` (`dda5772b→1e654762`), `test/theme_projection_test.dart` (`ba0fcc3c→b7ea9dce`), `test/theme_resolver_test.dart` (`31e67645→547b4bbb`). Nothing else; `proposal_ui_update1.md` remains mine alone.
+- **Handed to the documenter (out of the coder's scope, §11(a)):** one sentence in `docs/integration.md`/`README.md` that a host `ColorScheme` is picked up for free, and that `AisetTheme.fromColorScheme`/`fromThemeData` now exist for hosts constructing the theme directly.
+- **No `SPEC_.md` amendment** — an additive optional public factory, consistent with `SPEC.md §17` ("MAY use `ThemeExtension`") and `§48.1`; the editor's painted output is byte-identical by the decoy tests above.
+
 **ui-r1d — NEXT (no blocker): §5 remove the duplicate container title.**
+
 
 
 

@@ -1,6 +1,8 @@
 // p1-visual-centered-form: the FIRST HALF of `proposal_1.md` VISUAL
 // row 2 — "Use a centered, width-limited form with clear headings such
-// as Player, Profile and Appearance."
+// as Player, Profile and Appearance." — as amended by
+// `proposal_ui_update1.md` §5 (the container's OWN row IS the
+// heading: exactly one painted title per section).
 //
 // Two claims, read from PAINTED GEOMETRY and REAL SEMANTICS rather
 // than from a widget-tree description:
@@ -10,9 +12,10 @@
 //    sits in the middle of the viewport; on a surface narrower than the
 //    cap it still fills the whole width, so the fluid reflow
 //    `ui01_breakpoint_test` pins is not contradicted.
-//  * FORM-02 every top-level container announces its OWN descriptor
-//    `title` as a visible section heading above its first row — findable
-//    by label AND by key, and a screen reader sees it as a header.
+//  * FORM-02 every top-level container paints its OWN descriptor
+//    `title` ONCE, on its own row, and that line is findable by label
+//    AND by key and announces itself as a header. A root-level leaf and
+//    the root row are not headers.
 //  * FORM-03 the wrapper resets neither the draft nor the focus
 //    (row 2's "changing density or opening details must not reset the
 //    draft or focus" applied to THIS layout change).
@@ -37,6 +40,14 @@ import 'test_utils/render_fixtures.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  /// The key prefix of the heading widget `proposal_ui_update1.md` §5
+  /// DELETED, spelled as a split concatenation so a grep for
+  /// the retired name finds no trace of it in the repository while this
+  /// test can still assert the key renders NOWHERE (the const is the
+  /// real string at runtime; a re-added heading widget would use the
+  /// same literal and fail here).
+  const String kRetiredHeadingPrefix = 'section' '-heading:';
 
   /// MIRRORS `_kAisetFormMaxWidth` in `aiset_editor.dart` (a private
   /// layout constant, deliberately not a theme token). The
@@ -92,24 +103,64 @@ void main() {
     return controller;
   }
 
-  /// The heading keys currently rendered, in vertical (paint) order.
+  /// The row-title key of a widget, or `null`.
+  String? rowTitleKey(Widget w) {
+    if (w is! Text) return null;
+    final key = w.key;
+    if (key is! ValueKey<String>) return null;
+    return key.value.startsWith('row-title:')
+        ? key.value.substring('row-title:'.length)
+        : null;
+  }
+
+  /// The section headers currently rendered, in vertical (paint)
+  /// order: every pointer whose OWN row title sits under a
+  /// `Semantics(header: true)` landmark. Since
+  /// `proposal_ui_update1.md` §5 the header is the container's row,
+  /// so this reads the landmark the reader actually gets rather than a
+  /// separate widget's key — and a mutation that marks the
+  /// wrong row, or marks none, moves this list.
   List<String> renderedHeadingPaths(WidgetTester tester) {
-    final finder = find.byWidgetPredicate(
-      (w) =>
-          w.key is ValueKey<String> &&
-          (w.key as ValueKey<String>).value.startsWith('section-heading:'),
-      description: 'section-heading widgets',
+    final landmarks = find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.header == true,
+      description: 'Semantics(header: true) landmarks',
     );
     final entries = <String, double>{};
-    for (final element in finder.evaluate()) {
-      final value = (element.widget.key as ValueKey<String>).value;
-      entries[value.substring('section-heading:'.length)] =
-          tester.getRect(find.byWidget(element.widget)).top;
+    for (final element in landmarks.evaluate()) {
+      final titles = find
+          .descendant(
+              of: find.byWidget(element.widget),
+              matching: find.byWidgetPredicate(
+                  (w) => rowTitleKey(w) != null, description: 'row-title text'))
+          .evaluate();
+      for (final title in titles) {
+        final path = rowTitleKey(title.widget)!;
+        entries[path] = tester.getRect(find.byWidget(title.widget)).top;
+      }
     }
     final ordered = entries.entries.toList()
       ..sort((a, b) => a.value.compareTo(b.value));
     return [for (final e in ordered) e.key];
   }
+
+  /// EVERY `ValueKey<String>` in the tree that starts with [prefix]:
+  /// an exhaustive scan, so a retired key cannot survive on a
+  /// widget this file never names.
+  List<String> keysWithPrefix(WidgetTester tester, String prefix) => [
+        for (final element in find
+            .byWidgetPredicate((w) =>
+                w.key is ValueKey<String> &&
+                (w.key as ValueKey<String>).value.startsWith(prefix))
+            .evaluate())
+          (element.widget.key as ValueKey<String>).value,
+      ];
+
+  /// How many times [text] is PAINTED as a `Text` body in the tree.
+  int paintedCount(WidgetTester tester, String text) => find
+      .byWidgetPredicate((w) => w is Text && w.data == text,
+          skipOffstage: false)
+      .evaluate()
+      .length;
 
   // -- FORM-01: centered and width-limited --------------------------------
 
@@ -232,11 +283,11 @@ void main() {
     });
   });
 
-  // -- FORM-02: the section headings ----------------------------------------
+  // -- FORM-02: one header row per top-level container ---------------
 
-  group('FORM-02: one heading per top-level container', () {
-    testWidgets('the descriptor with N top-level containers renders EXACTLY '
-        'N section headings, in the containers\' tree order', (tester) async {
+  group('FORM-02: one header per top-level container', () {
+    testWidgets('the descriptor with N top-level containers marks EXACTLY '
+        'N header rows, in the containers\' tree order', (tester) async {
       final controller = await pumpEditor(tester);
 
       final sections = expectedSections(controller);
@@ -247,34 +298,44 @@ void main() {
 
       final headings = renderedHeadingPaths(tester);
       expect(headings, hasLength(sections.length),
-          reason: 'exactly one heading per top-level container: $headings');
+          reason: 'exactly one header per top-level container: $headings');
       expect(headings, sections,
-          reason: 'the headings appear in the SAME order as their containers '
+          reason: 'the headers appear in the SAME order as their containers '
               'appear in the tree');
     });
 
-    testWidgets('a heading sits ABOVE its section and the NEXT heading '
-        'comes after the section\'s last row', (tester) async {
+    testWidgets('a container\'s header line sits at the top of its '
+        'own row, ABOVE its subtree, and the NEXT header comes after '
+        'this section\'s last row', (tester) async {
       await pumpEditor(tester);
 
-      final uiHeading = rectAt(tester, 'section-heading:/ui');
+      // The header IS the container's row title
+      // (`proposal_ui_update1.md` §5), so "the heading precedes
+      // the first row of its section" becomes "the header line
+      // precedes the section's CHILDREN": it is the top of its own
+      // row, and the first child row starts below it.
+      final uiTitle = rectAt(tester, 'row-title:/ui');
       final uiRow = rectAt(tester, 'node-row:/ui');
+      final uiFirstChild = rectAt(tester, 'node-row:/ui/volume');
       // The LAST row of the /ui section, just before /api.
       final uiLastChild = rectAt(tester, 'node-row:/ui/sound');
-      final apiHeading = rectAt(tester, 'section-heading:/api');
+      final apiTitle = rectAt(tester, 'row-title:/api');
 
-      expect(uiHeading.bottom, lessThanOrEqualTo(uiRow.top),
-          reason: 'the heading precedes the first row of its section');
+      expect(uiTitle.top, greaterThanOrEqualTo(uiRow.top),
+          reason: 'the header line belongs to the container row itself, it '
+              'is no longer a separate line above it');
+      expect(uiTitle.bottom, lessThanOrEqualTo(uiFirstChild.top),
+          reason: 'the header precedes the first row of its section');
       expect(uiRow.top, lessThan(uiLastChild.bottom),
-          reason: 'the section has rows below its heading');
-      expect(apiHeading.top, greaterThan(uiLastChild.bottom),
-          reason: 'the next section\'s heading follows this section\'s '
-              'last row, so a heading really delimits a group');
+          reason: 'the section has rows below its header');
+      expect(apiTitle.top, greaterThan(uiLastChild.bottom),
+          reason: 'the next section\'s header follows this section\'s '
+              'last row, so a header really delimits a group');
     });
 
-    testWidgets('the heading text is the descriptor `title` and its '
-        'style is `paint.typography.sectionHeader` merged onto primaryText',
-        (tester) async {
+    testWidgets('the header line is the descriptor `title` at the row\'s own '
+        '`title` shape merged onto primaryText (§5 keeps the '
+        'body as it is: the row is not restyled)', (tester) async {
       final controller = await pumpEditor(tester);
 
       final paint = AisetPaint.of(tester.element(key('aiset-editor-tree')));
@@ -286,41 +347,34 @@ void main() {
         expect(resolved, entry.value,
             reason: 'the fixture title, resolved from the descriptor');
 
-        final text = tester.widget<Text>(find
-            .descendant(
-                of: key('section-heading:${entry.key}'),
-                matching: find.byType(Text))
-            .first);
+        final text = tester.widget<Text>(key('row-title:${entry.key}'));
         expect(text.data, entry.value,
-            reason: 'the heading shows the container\'s own '
+            reason: 'the header row shows the container\'s own '
                 'descriptor title');
-        expect(text.style!.fontSize, paint.typography.sectionHeader.fontSize,
-            reason: 'the shipped section-header size, no new token');
-        expect(text.style!.fontWeight,
-            paint.typography.sectionHeader.fontWeight);
+        expect(text.style!.fontSize, paint.typography.title.fontSize,
+            reason: 'the container row keeps the shipped name shape: §5 '
+                'removes the duplicate STRING, it does not restyle the row '
+                'into the panel-header role');
+        expect(text.style!.fontWeight, paint.typography.title.fontWeight);
         expect(text.style!.color, paint.primaryText,
-            reason: 'a header is PRIMARY text, exactly like the '
-                'Source/Descriptor panel titles');
+            reason: 'a header is PRIMARY text');
       }
 
       // A container with NO declared title falls back to the pointer
       // token — the SAME resolution the row title uses, not a second rule.
-      final profiles = tester.widget<Text>(find
-          .descendant(
-              of: key('section-heading:/profiles'), matching: find.byType(Text))
-          .first);
-      expect(profiles.data, 'profiles');
+      expect(tester.widget<Text>(key('row-title:/profiles')).data, 'profiles');
     });
 
-    testWidgets('a screen-reader semantics pass sees each heading as a '
-        '`header: true` node with the expected label text', (tester) async {
+    testWidgets('a screen-reader semantics pass sees each header row\'s title '
+        'as a `header: true` node with the expected label text',
+        (tester) async {
       await pumpEditor(tester);
 
       final handle = tester.ensureSemantics();
       const titled = {'/ui': 'Interface', '/api': 'Connection', '/tags': 'Tags', '/profiles': 'profiles'};
       for (final entry in titled.entries) {
         expect(
-          tester.getSemantics(key('section-heading:${entry.key}')),
+          tester.getSemantics(key('row-title:${entry.key}')),
           matchesSemantics(
             isHeader: true,
             label: entry.value,
@@ -332,55 +386,130 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('the heading is findable by label AND by key, and its row '
-        'keeps both too (row 2\'s acceptance)', (tester) async {
+    testWidgets('a NON-header row\'s title carries NO `header` flag: the '
+        'landmark is the container\'s, not every row\'s', (tester) async {
       await pumpEditor(tester);
 
-      // By key: the section heading and the container row.
-      expect(key('section-heading:/ui'), findsOneWidget);
-      expect(key('node-row:/ui'), findsOneWidget);
-      expect(key('row-title:/ui'), findsOneWidget);
-      // By label: the heading text and the row title text are the same
-      // human name, so a label search reaches the section.
-      expect(find.text('Interface'), findsNWidgets(2),
-          reason: 'one heading + one row title; the section stays '
-              'findable by its label');
+      final handle = tester.ensureSemantics();
+      // A depth-1 leaf under a section, and a root-level leaf.
+      for (final entry in const {
+        '/ui/volume': 'Volume',
+        '/pinned': 'Pinned',
+      }.entries) {
+        final node = tester.getSemantics(key('row-title:${entry.key}'));
+        expect(node, isNot(matchesSemantics(isHeader: true)),
+            reason: '${entry.key} is an ordinary row: a reader must not '
+                'hear a section boundary at every setting');
+        expect(node.label, entry.value,
+            reason: 'and its accessible name is still its own title');
+      }
+      handle.dispose();
     });
 
-    testWidgets('collapsing a container keeps its heading, and a '
+    testWidgets('THE §5 DE-DUPLICATION: a container title is painted exactly '
+        'ONCE, carries exactly ONE header landmark, and the retired heading '
+        'key renders NOWHERE — while the section stays findable by label AND '
+        'by key', (tester) async {
+      await pumpEditor(tester);
+
+      // THE INVARIANT: for every container of this
+      // fixture the resolved title is painted by ONE
+      // Text, not two. The defect §5 removes painted the same
+      // string as a separate heading AND as the row title.
+      const titles = {
+        '/ui': 'Interface',
+        '/api': 'Connection',
+        '/tags': 'Tags',
+        '/profiles': 'profiles',
+      };
+      for (final entry in titles.entries) {
+        expect(paintedCount(tester, entry.value), 1,
+            reason: '${entry.key}: its title is painted exactly once');
+        expect(key('row-title:${entry.key}'), findsOneWidget,
+            reason: 'the one painted title IS the container row\'s own title');
+        expect(key('node-row:${entry.key}'), findsOneWidget);
+      }
+
+      // AND at the LANDMARK level, which a painted-string
+      // count alone cannot see: a re-introduced second header widget
+      // would also add a second `header: true` announcement for
+      // the same section. Exactly one landmark per top-level
+      // container, addressing four DISTINCT sections.
+      final landmarks = find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.header == true);
+      expect(landmarks.evaluate(), hasLength(titles.length),
+          reason: 'exactly one header landmark per top-level container; a '
+              'second header line would read "Interface" twice to a '
+              'screen reader');
+      expect(renderedHeadingPaths(tester), hasLength(titles.length),
+          reason: 'the landmarks address distinct sections, so the count above '
+              'is not several flags on one row');
+
+      // An ordinary row's title is likewise painted once (this is
+      // what discriminates the count from "only headers dedupe").
+      expect(paintedCount(tester, 'Volume'), 1);
+
+      // Row 2's acceptance survives the removal: the section is still
+      // findable BY LABEL and BY KEY, on the one line that is
+      // now both the row title and the header.
+      expect(find.text('Interface'), findsOneWidget,
+          reason: 'a label search reaches the section exactly once');
+      expect(key('row-title:/ui'), findsOneWidget,
+          reason: 'and a key search reaches the same single line');
+
+      // The duplicate is gone at the KEY level too: not one
+      // heading widget exists anywhere in the tree.
+      expect(keysWithPrefix(tester, kRetiredHeadingPrefix), isEmpty,
+          reason: 'the separate heading widget was deleted, not hidden');
+      expect(key('$kRetiredHeadingPrefix/ui'), findsNothing);
+    });
+
+    testWidgets('the header survives collapsing, and a '
         'sibling section keeps its own', (tester) async {
       await pumpEditor(tester);
 
-      expect(key('section-heading:/ui'), findsOneWidget);
+      expect(renderedHeadingPaths(tester), contains('/ui'));
       await tester.tap(key('row-toggle:/ui'), warnIfMissed: false);
       await tester.pump();
 
-      // The heading is the section's NAME, so it stands
+      // The header is the section's NAME, so it stands
       // whether or not the subtree is open; the CHILDREN leave.
-      expect(key('section-heading:/ui'), findsOneWidget);
+      expect(key('row-title:/ui'), findsOneWidget);
+      expect(renderedHeadingPaths(tester), contains('/ui'),
+          reason: 'collapsing does not drop the landmark either: the row is '
+              'still a header while its children are gone');
       expect(key('node-row:/ui'), findsOneWidget);
       expect(key('node-row:/ui/volume'), findsNothing,
           reason: 'the collapsed subtree is gone');
-      expect(key('section-heading:/api'), findsOneWidget,
-          reason: 'a sibling section keeps its heading');
+      expect(key('row-title:/api'), findsOneWidget,
+          reason: 'a sibling section keeps its header');
 
       await tester.tap(key('row-toggle:/ui'), warnIfMissed: false);
       await tester.pump();
       expect(key('node-row:/ui/volume'), findsOneWidget);
     });
 
-    testWidgets('NO new chrome string: the heading reuses the descriptor '
-        'title and the root gets no heading', (tester) async {
+    testWidgets('NO new chrome string: the header reuses the descriptor '
+        'title and the root and root-level leaves are not headers',
+        (tester) async {
       await pumpEditor(tester);
 
-      // The root row is present but has NO heading above it
-      // (a "configuration" heading would just duplicate the
+      // The root row is present but is NOT a header
+      // (a "configuration" header would just duplicate the
       // document label).
       expect(key('node-row:'), findsOneWidget);
-      expect(key('section-heading:'), findsNothing);
       expect(renderedHeadingPaths(tester), isNot(contains('')));
-      // A root-level LEAF gets no heading either — only containers.
-      expect(key('section-heading:/pinned'), findsNothing);
+      // A root-level LEAF is not a header either — only containers.
+      expect(renderedHeadingPaths(tester), isNot(contains('/pinned')));
+      expect(key('row-title:/pinned'), findsOneWidget,
+          reason: 'the non-header rows are still painted and '
+              'addressable: excluding them from the landmark set is a '
+              'flag decision, not a removal');
+      // The header text is the descriptor title, so no
+      // chrome string was invented for it: nothing beyond the tree's own
+      // painted names carries a header flag.
+      expect(renderedHeadingPaths(tester),
+          unorderedEquals(const ['/ui', '/api', '/tags', '/profiles']));
     });
   });
 

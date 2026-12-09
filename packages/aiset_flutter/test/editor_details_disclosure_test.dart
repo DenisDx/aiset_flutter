@@ -129,19 +129,70 @@ void main() {
 
   group('the technical-details disclosure control', () {
     testWidgets('one labelled toggle sits at the TOP of the tree body, before '
-        'the first section heading and before the first row',
+        'the first section header line and before the first row',
         (tester) async {
       await pumpEditor(tester, width: 1600);
 
       expect(key('details-technical-toggle'), findsOneWidget,
           reason: 'exactly ONE global disclosure, not one per row');
       final toggle = tester.getRect(key('details-technical-toggle'));
-      final heading = tester.getRect(key('section-heading:/ui'));
+      // `proposal_ui_update1.md` §5: the first section's header IS its
+      // own row title (the separate heading widget is
+      // retired), so the disclosure must still precede that line — the
+      // shipped RELATIVE slot of the pinned chrome.
+      final heading = tester.getRect(key('row-title:/ui'));
+      final rowClosed = tester.getRect(key('node-row:/ui'));
+      final apiClosed = tester.getRect(key('row-title:/api'));
       final firstRow = tester.getRect(key('node-row:'));
       expect(toggle.top, lessThan(heading.top),
           reason: 'the reader decides about technical data BEFORE reading '
               'any section');
       expect(toggle.top, lessThan(firstRow.top));
+      // Non-vacuity: the header line really is a later row of the
+      // live list, so the measurement above is not reading the
+      // toggle's own label or a zero-height box.
+      expect(heading.top, greaterThan(firstRow.top),
+          reason: '/ui is a row below the root row');
+      expect(heading.height, greaterThan(0));
+
+      // THE §5 DISCLOSURE HALF: §5 moved the
+      // header onto the container's OWN row, so the disclosure's
+      // effect on a section is now measurable ON the header
+      // row: opening the details adds the stored KEY line UNDER
+      // the header, so the header row grows
+      // DOWNWARDS while the header LINE itself does not
+      // move, and a later section's header is pushed down with the
+      // live list. Under the retired heading widget this measurement
+      // read a second line above the row. (The header row's
+      // horizontal edges are guarded by `ui-2` UI2-B and
+      // `editor_row_alignment_test` ALIGN-03, which go RED on a
+      // header-only padding change.)
+      await tester.tap(key('details-technical-toggle'), warnIfMissed: false);
+      await tester.pump();
+      expect(key('row-key:/ui'), findsOneWidget,
+          reason: 'precondition: the disclosure is open and the header '
+              'row paints its stored key');
+      final headingOpen = tester.getRect(key('row-title:/ui'));
+      final rowOpen = tester.getRect(key('node-row:/ui'));
+      final apiOpen = tester.getRect(key('row-title:/api'));
+
+      expect(headingOpen.top, closeTo(heading.top, 0.01),
+          reason: 'the header line does not move: the key is the line BELOW '
+              'it, never a second header above it');
+      expect(tester.getRect(key('row-key:/ui')).top,
+          greaterThan(headingOpen.bottom - 0.01),
+          reason: 'the technical key really is under the header line');
+      expect(rowOpen.bottom, greaterThan(rowClosed.bottom),
+          reason: 'the header row grows by the key line it gained '
+              '(${rowClosed.height} -> ${rowOpen.height})');
+      expect(apiOpen.top, greaterThan(apiClosed.top),
+          reason: 'and a later section\'s header moves DOWN with the live '
+              'list — proof the headers are rows of the tree, not a fixed '
+              'overlay line');
+      expect(tester.getRect(key('details-technical-toggle')).top,
+          lessThan(headingOpen.top),
+          reason: 'the ordering survives the disclosure: the toggle is still '
+              'above the first section header line');
     });
 
     testWidgets('the control is real TEXT that flips its own wording and '
