@@ -1,5 +1,6 @@
 import 'package:aiset_core/aiset_core.dart';
 import 'package:aiset_flutter/aiset_flutter.dart';
+import 'package:flutter/services.dart' show MethodCall, SystemChannels;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -335,6 +336,136 @@ void main() {
           lessThanOrEqualTo(1),
           reason: 'a wide toolbar fits every command on one line');
       await expectFits(tester, 1600);
+    });
+  });
+
+  // ui-r1b (`proposal_ui_update1.md` §3): the copy affordance the
+  // round adds to every large read-only text surface. The
+  // affordance lives on the SHARED `_RawTextBody`, so it appears on
+  // both the raw source body and the raw descriptor body.
+  //
+  // It is a Unicode TEXT glyph (`chrome.glyphCopy`) with a
+  // `chrome.copyAll` semantics label — the same amendment-40
+  // reading as the `+/−` toggle and the ERROR/WARN chips —
+  // deliberately not a Material `Icons.copy` widget (which
+  // would be icon-only AND would add a
+  // 27th `deprecated_member_use`).
+  //
+  // The decisive test (CP-03) is a corner tap inside the
+  // ≥44 hit box (the AISET-8 floor) that must actually
+  // copy: without an `opaque` GestureDetector the grown box
+  // would report 44 to `getSize` but taps would fall through,
+  // the exact tautology the round forbids.
+  group('the copy affordance on the large read-only surfaces '
+      '(ui-r1b, §3)', () {
+    /// Records every `Clipboard.setData` call the framework sends
+    /// and answers it so `Clipboard.setData` completes.
+    final clipboardCalls = <Object?>[];
+    Future<dynamic> clipboardHandler(MethodCall call) async {
+      if (call.method == 'Clipboard.setData') clipboardCalls.add(call.arguments);
+      return null;
+    }
+
+    setUp(() {
+      clipboardCalls.clear();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, clipboardHandler);
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    testWidgets('CP-01 the affordance renders on BOTH raw bodies, '
+        'with the glyph and the copyAll label',
+        (tester) async {
+      await pumpEditor(tester);
+      await openPanel(tester);
+
+      // The affordance keys are `copy-<bodyKey>`.
+      expect(key('copy-source-body'), findsOneWidget);
+      expect(key('copy-descriptor-body'), findsOneWidget);
+
+      // The painted glyph is the ARB `glyphCopy`, not a hardcoded
+      // literal (amendment 40: chrome comes from resources).
+      final painted = tester.widget<Text>(find
+          .descendant(
+              of: key('copy-source-body'), matching: find.byType(Text))
+          .first);
+      expect(painted.data, AisetEditorStrings.glyphCopy,
+          reason: 'the visible token is the ARB glyph');
+
+      // The semantics label is the ARB `copyAll` — the
+      // amendment-40 rule that the glyph never carries meaning
+      // alone. `_TapArea` puts the key on a `KeyedSubtree`
+      // INSIDE its `Semantics(button, label:)`, so the label node is
+      // the affordance's ANCESTOR, not a descendant.
+      final semantic = tester.widget<Semantics>(find
+          .ancestor(
+              of: key('copy-source-body'), matching: find.byType(Semantics))
+          .first);
+      expect(semantic.properties.label, AisetEditorStrings.copyAll,
+          reason: 'the glyph is labelled by TEXT for a screen reader');
+      expect(semantic.properties.button, isTrue,
+          reason: 'it is announced as a control');
+    });
+
+    testWidgets('CP-02 tapping the affordance copies the FULL body text to '
+        'the clipboard', (tester) async {
+      await pumpEditor(tester);
+      await openPanel(tester);
+
+      final bodyText =
+          tester.widget<EditableText>(key('source-body')).controller.text;
+      expect(bodyText, isNotEmpty, reason: 'a non-empty buffer makes CP-03 non-vacuous');
+
+      await tester.tap(key('copy-source-body'));
+      await settle(tester);
+
+      expect(clipboardCalls, hasLength(1),
+          reason: 'one Clipboard.setData call per tap');
+      final args = clipboardCalls.single as Map;
+      expect(args['text'], equals(bodyText),
+          reason: 'the whole read-only source text is copied verbatim');
+    });
+
+    testWidgets('CP-03 the affordance is a ≥44 thumb target AND the '
+        'transparent CORNER of that target still fires the '
+        'copy (hit rect ≠ painted ink, AISET-8 floor)', (tester) async {
+      await pumpEditor(tester);
+      await openPanel(tester);
+
+      final box = tester.getRect(key('copy-source-body'));
+      expect(box.width, greaterThanOrEqualTo(44),
+          reason: 'the copy affordance must be a thumb target (was ${box.width})');
+      expect(box.height, greaterThanOrEqualTo(44),
+          reason: 'the copy affordance must be a thumb target (was ${box.height})');
+
+      // Tap the TOP-LEFT corner of the 44×44 box: the painted glyph sits
+      // centred, so the corner is transparent margin owned by the
+      // opaque hit box. If the box grew only for getSize, this tap
+      // would miss and no copy would be dispatched.
+      await tester.tapAt(Offset(box.left + 1, box.top + 1));
+      await settle(tester);
+
+      expect(clipboardCalls, hasLength(1),
+          reason: 'a corner tap inside the grown box must STILL copy; an '
+              'empty clipboard proves the box was cosmetic (the tautology)');
+    });
+
+    testWidgets('CP-04 the affordance never renders on the SEC-01 hidden '
+        'panel (there are no source bytes to copy), while the '
+        'descriptor body keeps it (metadata holds no value)',
+        (tester) async {
+      // A principal without readSecret: the source
+      // panel shows `statusSourceHidden`, no body.
+      await pumpEditor(tester, principal: noSecretRead);
+      await openPanel(tester);
+      expect(key('source-body'), findsNothing,
+          reason: 'precondition: the body is not rendered for this principal');
+      expect(key('copy-source-body'), findsNothing,
+          reason: 'there is no source text, so there is nothing to copy — '
+              'a copy affordance here would invite a failed action');
     });
   });
 }

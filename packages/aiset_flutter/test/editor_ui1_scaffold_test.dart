@@ -904,13 +904,14 @@ void main() {
 
   group('the ARB skeleton is the real resource table (UI-1 §C)', () {
     test('UI1-ARB-01: the .arb table, the generated getters and the goldens '
-        'agree on every key, and the count is 239 (132 baseline + 11 UI-1 + 10 UI-2a + 21 UI-2b + 13 UI-3 '
+        'agree on every key, and the count is 241 (132 baseline + 11 UI-1 + 10 UI-2a + 21 UI-2b + 13 UI-3 '
         '+ 27 UI-4a + 14 UI-5 + 4 import-review row-3 keys '
         '(importActionMerge, importSecretsOutcome, importShowDetails, importHideDetails) '
         '+ 4 toolbar-emphasis keys '
         '(actionApplyChanges, actionDiscard, sectionDocumentTools, hintDocumentTools) '
         '+ 3 technical-details keys (detailsTechnicalShow, detailsTechnicalHide, '
-        'hintTechnicalDetails))', () {
+        'hintTechnicalDetails) '
+        '+ 2 copy-affordance keys (glyphCopy, copyAll, `proposal_ui_update1.md` \u00a73))', () {
       final chrome = lookupAppLocalizations(const Locale('en'));
       // Text-identity for the 11 UI-1 keys + the 4 toolbar-emphasis
       // keys + the 3 technical-details keys (the same shape the
@@ -980,15 +981,15 @@ void main() {
           .map((m) => m.group(1)!)
           .toSet();
 
-      expect(arbKeys.length, 239,
-          reason: 'the ARB carries 132+11+10+21+13+27+14+4+4+3 keys');
-      expect(getters.length, 239,
-          reason: 'the generated class carries 239 getters');
+      expect(arbKeys.length, 241,
+          reason: 'the ARB carries 132+11+10+21+13+27+14+4+4+3+2 keys');
+      expect(getters.length, 241,
+          reason: 'the generated class carries 241 getters');
       expect(getters, equals(arbKeys),
           reason: 'every ARB key has a getter and no getter '
               'exists without an ARB entry');
-      expect(goldenNames.length, 239,
-          reason: 'the goldens table carries 239 keys');
+      expect(goldenNames.length, 241,
+          reason: 'the goldens table carries 241 keys');
       expect(goldenNames, equals(arbKeys),
           reason: 'the parity table names exactly the ARB keys');
     });

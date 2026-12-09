@@ -67,7 +67,13 @@ import 'dart:convert' show jsonDecode, jsonEncode;
 
 import 'package:aiset_core/aiset_core.dart';
 import 'package:flutter/services.dart'
-    show KeyDownEvent, KeyEvent, LogicalKeyboardKey, TextInputFormatter;
+    show
+        Clipboard,
+        ClipboardData,
+        KeyDownEvent,
+        KeyEvent,
+        LogicalKeyboardKey,
+        TextInputFormatter;
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -3243,30 +3249,91 @@ class _RawTextBodyState extends State<_RawTextBody> {
   @override
   Widget build(BuildContext context) {
     final paint = AisetPaint.of(context);
+    final chrome = chromeOf(context);
     return Padding(
       padding: EdgeInsets.symmetric(
           horizontal: paint.spacing.gutter, vertical: paint.spacing.micro),
       child: DecoratedBox(
         decoration: BoxDecoration(border: Border.all(color: paint.border)),
-        // The multiline EditableText owns the scroll of its own
-        // content (the internal viewport the text field uses); a
-        // SECOND nested scrollable here would fight it.
-        child: SizedBox(
-          height: _RawTextBody.maxHeight,
-          child: Padding(
-            padding: EdgeInsets.all(paint.spacing.fieldPadding),
-            child: EditableText(
-              key: ValueKey<String>(widget.keyName),
-              controller: _buffer,
-              focusNode: _focus,
-              readOnly: true,
-              maxLines: null,
-              style: paint.typography.caption
-                  .merge(TextStyle(color: paint.primaryText)),
-              cursorColor: paint.primaryText,
-              backgroundCursorColor: paint.border,
+        // The copy affordance lives HERE, on the shared
+        // read-only body, so every large raw-text surface
+        // (the raw source `source-body`, the raw
+        // descriptor `descriptor-body`) gets the affordance
+        // without the caller knowing (`proposal_ui_update1.md` §3).
+        //
+        // The mechanism is a Unicode TEXT glyph (`chrome.glyphCopy` = `⧉`)
+        // with the paired `chrome.copyAll` as its accessible name —
+        // the exact precedent the round's `+/−` toggle and the
+        // `severityError`/`severityWarning` chips already use, so
+        // `SPEC.md` amendment 40 ("visible label + semantics value; no
+        // icon-only control") is honored without a Material
+        // `Icons.copy` widget (which is a widget-only icon AND
+        // would add a `package:flutter/material.dart` import, the
+        // 27th `deprecated_member_use` this package's baseline forbids).
+        //
+        // The affordance sits in the top-right corner of
+        // the box via a Stack: the body's own
+        // `EditableText` internal viewport keeps its scroll (a
+        // second nested scrollable would fight it, and the
+        // affordance must not push the first line of text
+        // down). Its opaque hit box is the ≥44 square the AISET-8
+        // chip floor already reaches, so the affordance
+        // is a thumb-size target without growing its painted ink.
+        child: Stack(
+          children: [
+            // The scrollable body itself (unchanged).
+            SizedBox(
+              height: _RawTextBody.maxHeight,
+              child: Padding(
+                padding: EdgeInsets.all(paint.spacing.fieldPadding),
+                child: EditableText(
+                  key: ValueKey<String>(widget.keyName),
+                  controller: _buffer,
+                  focusNode: _focus,
+                  readOnly: true,
+                  maxLines: null,
+                  style: paint.typography.caption
+                      .merge(TextStyle(color: paint.primaryText)),
+                  cursorColor: paint.primaryText,
+                  backgroundCursorColor: paint.border,
+                ),
+              ),
             ),
-          ),
+            // The copy affordance: top-right, above the
+            // body's own scroll viewport.
+            Positioned(
+              top: 0,
+              right: 0,
+              child: _TapArea(
+                keyName: 'copy-${widget.keyName}',
+                hint: chrome.copyAll,
+                minHitTarget: const Size.square(_kAisetMinTouchTarget),
+                // `Clipboard.setData` is async but its
+                // failure is not user-actionable:
+                // on platforms where the system clipboard
+                // is unavailable the promise completes
+                // without the value reaching anywhere.
+                // Swallowing the Future is what
+                // the rest of the file already does
+                // for fire-and-forget clipboard-like calls.
+                onTap: () => unawaited(Clipboard.setData(
+                    ClipboardData(text: _buffer.text))),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                      horizontal: paint.spacing.glyphGap,
+                      vertical: paint.spacing.micro),
+                  child: Text(
+                    chrome.glyphCopy,
+                    // Same role as the `+/−` toggle: an
+                    // interactive affordance in the accent role
+                    // (`SPEC_.md` amendment 47 `accentColor`).
+                    style: paint.typography.control
+                        .merge(TextStyle(color: paint.accent)),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

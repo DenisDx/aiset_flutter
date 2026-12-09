@@ -107,6 +107,38 @@ const double _kAisetNameColumnUsableMinWidth = 48;
 /// palette change `proposal_1.md` 123-125 forbids.
 const double _kAisetValueColumnGap = 12.0;
 
+/// The smallest side a pointer-operated control's HIT box may have.
+///
+/// `local_aiset_bug_report2.md` AISET-8 measures the row's structural
+/// affordances at ~23 px ("the smallest tappable elements on the screen")
+/// against the 44 logical px every platform touch guideline
+/// asks a thumb. It is a floor and NOT a size: a control already wider
+/// than this keeps its own width, and the PAINTED part keeps its
+/// density-token size (see [_MinHitTarget]) — the enlargement is the
+/// transparent hit area, exactly the "or a
+/// transparent hit area of that size" the report allows.
+/// The row's structural affordances (AISET-8) reach this
+/// minimum transparent HIT box while their painted chip keeps
+/// its density size. 44 logical px is the touch-target floor the
+/// report measures the ~23 px chips against.
+///
+/// It is deliberately a bare layout constant and NOT a theme token:
+/// it is a platform accessibility FLOOR, not a scale the host tunes,
+/// and `AisetSpacing` has no "minimum touch target" role to reuse
+/// (`spacing.toggleSlot` is the tree's alignment slot and is shared
+/// with `export_panel.dart`'s checkbox, so overloading it would move
+/// the whole row grid — see `proposal_ui_update1.md` §6
+/// and the round's report).
+const double _kAisetMinTouchTarget = 44.0;
+
+/// The alpha of the expand/collapse button's fill circle
+/// (`proposal_ui_update1.md` §6). The circle is `paint.accent` at this
+/// low alpha so it reads as a soft button behind the AA-readable
+/// accent glyph rather than a solid disc that would drop the glyph's
+/// contrast; it is a paint role applied in code, not a new palette
+/// entry.
+const double _kAisetToggleFillAlpha = 0.12;
+
 /// One row of the tree. Keyed by pointer (in the parent's
 /// list) so the row STATE (the inline editor of this path)
 /// survives unrelated rebuilds and lands on the right node after an
@@ -384,6 +416,13 @@ class _NodeRow extends StatelessWidget {
   /// in flight at a time).
   Widget? _actionLine(AppLocalizations chrome, AisetPaint paint) {
     if (isAdding || isRenaming || isEditing) return null;
+    // AISET-8: every affordance on this line is a THUMB target, so
+    // each one gets the minimum hit box. The box is the control's
+    // own (`_TapArea`), the painted `_ChipBox` inside it keeps its
+    // density-token size, and the `Wrap` still measures each child
+    // at its hit box — which is why this does not move
+    // a left edge (see the note on [_MinHitTarget]).
+    const Size minHit = Size.square(_kAisetMinTouchTarget);
     final buttons = <Widget>[
       // The add affordance of a CONTAINER row (an array
       // append or a dynamic-key object). The absent-key
@@ -393,6 +432,7 @@ class _NodeRow extends StatelessWidget {
           keyName: 'row-action-add:${binding.path}',
           hint: chrome.hintAddChild,
           onTap: onAddStart,
+          minHitTarget: minHit,
           child: _ChipBox(
             label: chrome.actionAddDisabled,
             foreground: paint.primaryText,
@@ -404,6 +444,7 @@ class _NodeRow extends StatelessWidget {
           keyName: 'row-action-remove:${binding.path}',
           hint: chrome.hintRemove,
           onTap: onRemoveTap,
+          minHitTarget: minHit,
           child: _ChipBox(
             label: chrome.actionRemove,
             foreground: paint.primaryText,
@@ -415,6 +456,7 @@ class _NodeRow extends StatelessWidget {
           keyName: 'row-action-rename:${binding.path}',
           hint: chrome.hintRename,
           onTap: onRenameStart,
+          minHitTarget: minHit,
           child: _ChipBox(
             label: chrome.actionRename,
             foreground: paint.primaryText,
@@ -426,6 +468,7 @@ class _NodeRow extends StatelessWidget {
           keyName: 'row-action-up:${binding.path}',
           hint: chrome.hintMoveUp,
           onTap: () => onMove(-1),
+          minHitTarget: minHit,
           child: _ChipBox(
             label: chrome.actionMoveUp,
             foreground: paint.primaryText,
@@ -437,6 +480,7 @@ class _NodeRow extends StatelessWidget {
           keyName: 'row-action-down:${binding.path}',
           hint: chrome.hintMoveDown,
           onTap: () => onMove(1),
+          minHitTarget: minHit,
           child: _ChipBox(
             label: chrome.actionMoveDown,
             foreground: paint.primaryText,
@@ -492,7 +536,23 @@ class _NodeRow extends StatelessWidget {
   /// `SPEC_.md` amendment 47's `accentColor` is the interactive-affordance
   /// color, and this is the affordance that opens a container. It
   /// paints accent TEXT (the shipped accent clears WCAG AA on the page
-  /// and on white, so this stays readable), never a fill.
+  /// and on white, so this stays readable); the §6 circle behind it is
+  /// the SAME role at a low alpha, i.e. a button shape, not a
+  /// second text color.
+  ///
+  /// `proposal_ui_update1.md` §6 adds the button BEHIND that text: a
+  /// filled circle (a `DecoratedBox` in the accent role at a low alpha,
+  /// no new palette entry, no Material) with a bold glyph centred on
+  /// it. The circle's diameter is the width the glyph already had inside
+  /// the slot (`toggleSlot − glyphGap` = 16) and the circle+gap row is
+  /// exactly the old `toggleSlot` (26) wide and the
+  /// existing first-line height (16) tall, so ALIGN-02's shared leading
+  /// edge, the name-column x, the value-column x and the row height are
+  /// all unchanged. The §6 "≥44 hit area" half is NOT done here: a real
+  /// ≥44-wide tappable box needs `spacing.toggleSlot` itself to
+  /// be 44 (every `RenderBox.hitTest` gates on its own box, so a
+  /// smaller flow slot cannot host a larger live hit area) — see the
+  /// round's report.
   Widget _toggleSlot(AppLocalizations chrome, AisetPaint paint) {
     if (!binding.isContainer) {
       return SizedBox(width: paint.spacing.toggleSlot);
@@ -505,12 +565,21 @@ class _NodeRow extends StatelessWidget {
         keyName: 'row-toggle:${binding.path}',
         hint: '${_resolvedTitle(controller, binding, chrome)} ($glyph)',
         onTap: onToggle,
-        child: Padding(
-          padding: EdgeInsets.only(
-              right: paint.spacing.glyphGap, top: paint.spacing.micro),
-          child: Text(glyph,
-              style: paint.typography.control
-                  .merge(TextStyle(color: paint.accent))),
+        child: _ToggleCircle(
+          // Density/theme driven: a host that re-scales
+          // `AisetSpacing` re-scales the button with it.
+          diameter: paint.spacing.toggleSlot - paint.spacing.glyphGap,
+          gap: paint.spacing.glyphGap,
+          fill: paint.accent.withValues(alpha: _kAisetToggleFillAlpha),
+          child: Text(
+            glyph,
+            // §6's "thicker glyph". The SIZE stays
+            // `typography.control` — `theme_painted_text_test.dart`
+            // pins it — so the WEIGHT thickens the stroke without
+            // fighting that pin and without changing the glyph's box.
+            style: paint.typography.control.merge(TextStyle(
+                color: paint.accent, fontWeight: FontWeight.bold)),
+          ),
         ),
       ),
     );
@@ -1285,12 +1354,21 @@ class _TapArea extends StatefulWidget {
     required this.hint,
     required this.onTap,
     required this.child,
+    this.minHitTarget = Size.zero,
   });
 
   final String keyName;
   final String hint;
   final VoidCallback onTap;
   final Widget child;
+
+  /// The smallest HIT BOX this control answers taps inside
+  /// (`local_aiset_bug_report2.md` AISET-8). [Size.zero] (the
+  /// default) keeps the control exactly as painted; a
+  /// control whose paint is smaller than a thumb
+  /// passes e.g. `Size.square(_kAisetMinTouchTarget)` and gets the
+  /// difference as TRANSPARENT space around its centred child.
+  final Size minHitTarget;
 
   @override
   State<_TapArea> createState() => _TapAreaState();
@@ -1345,6 +1423,10 @@ class _TapAreaState extends State<_TapArea> {
         onKeyEvent: (node, event) =>
             _activateOnKey(node, event, widget.onTap),
         child: GestureDetector(
+          // `opaque` is what makes an ENLARGED hit box real rather
+          // than cosmetic: the transparent margin around a small
+          // painted control has no child to take the tap, so without
+          // this the box would grow and the taps would not.
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: Semantics(
@@ -1352,10 +1434,21 @@ class _TapAreaState extends State<_TapArea> {
             label: widget.hint,
             child: KeyedSubtree(
               key: ValueKey<String>(widget.keyName),
-              child: _FocusRing(
-                focused: _focused,
-                radius: paint.radii.chip,
-                child: widget.child,
+              // The KEYED box is the control's HIT box: it is
+              // the node the tests tap and the geometry
+              // readers measure, so the AISET-8 minimum is applied
+              // HERE, above the ring and the paint, and the opaque
+              // `GestureDetector` above makes the whole grown
+              // box answer taps. `_FocusRing` keeps its `Positioned`
+              // inset on the child, so the RING still follows the
+              // painted chip, not the transparent margin.
+              child: _MinHitTarget(
+                minSize: widget.minHitTarget,
+                child: _FocusRing(
+                  focused: _focused,
+                  radius: paint.radii.chip,
+                  child: widget.child,
+                ),
               ),
             ),
           ),
@@ -1365,7 +1458,108 @@ class _TapAreaState extends State<_TapArea> {
   }
 }
 
+/// The minimum HIT BOX of a control whose paint is smaller than a
+/// thumb ([_TapArea.minHitTarget], `local_aiset_bug_report2.md`
+/// AISET-8).
+///
+/// The box is `max(child, [minSize])` with [child] laid out
+/// at its OWN size and centred, so the painted chip keeps
+/// the size its density tokens give it and only the
+/// transparent tappable area grows. Growing IN FLOW (rather than
+/// overflowing an ancestor) is the only shape that works: every
+/// `RenderBox.hitTest` on the way down gates on its
+/// own `size`, so a 44 px box that merely OVERFLOWED a
+/// 26 px slot would report 44 to `getSize` while taps outside
+/// the 26 px still fell through to whatever is behind the row — a hit
+/// rect that exists on paper only. (Verified directly: with an
+/// `OverflowBox` all four margin taps miss, with this
+/// in-flow box every one of them fires.) This is also the
+/// report's own suggested fix, and Material's
+/// private `_InputPadding` is the same mechanism.
+class _MinHitTarget extends StatelessWidget {
+  const _MinHitTarget({required this.minSize, required this.child});
+
+  /// The floor. [Size.zero] (i.e. no requirement) leaves the
+  /// child exactly as it would be laid out without this widget.
+  final Size minSize;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (minSize.width <= 0 && minSize.height <= 0) return child;
+    // A `Column` with `mainAxisSize.min` centred inside
+    // the `ConstrainedBox` floor: the child keeps its
+    // intrinsic size, the BOX takes the larger of the two.
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: minSize.width, minHeight: minSize.height),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        // crossAxisAlignment stays the Column default (center) so the
+        // painted child is centred in the grown box;
+        // mainAxisAlignment.center is NOT the default and is what
+        // centres the child on the other axis.
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [child],
+      ),
+    );
+  }
+}
+
 // -- the inline scalar editor ------------------------------------------------------
+
+/// The round expand/collapse button of `proposal_ui_update1.md`
+/// §6. A filled circle (a `DecoratedBox` in the accent role at
+/// low alpha, no Material, no new palette entry) with a
+/// bold glyph centred on it, followed by the same gap the
+/// row previously reserved.
+///
+/// Total row footprint: `diameter + gap` wide and `diameter`
+/// tall. `diameter = toggleSlot − glyphGap` and `gap = glyphGap` in the
+/// caller, so the box is exactly `toggleSlot` wide —
+/// ALIGN-02's shared leading edge and the ui-2 value-column x are
+/// therefore unchanged.
+class _ToggleCircle extends StatelessWidget {
+  const _ToggleCircle({
+    required this.diameter,
+    required this.gap,
+    required this.fill,
+    required this.child,
+  });
+
+  /// The painted circle's diameter (equals the glyph's own box).
+  final double diameter;
+
+  /// The gap between the circle and the following name column
+  /// (`spacing.glyphGap`, the pre-§6 right padding).
+  final double gap;
+
+  /// The circle fill color (a `paint` role + alpha; no literals).
+  final Color fill;
+
+  /// The glyph text (already styled by the caller).
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: diameter,
+          height: diameter,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: fill,
+              shape: BoxShape.circle,
+            ),
+            child: Center(child: child),
+          ),
+        ),
+        SizedBox(width: gap),
+      ],
+    );
+  }
+}
 
 /// The inline editor for one typed scalar leaf: a text buffer
 /// seeded with the STORED text, commit/cancel buttons, the explicit

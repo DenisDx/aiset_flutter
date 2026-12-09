@@ -763,4 +763,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get hintTechnicalDetails =>
       'Technical details: the stored key and the type of each setting. Security, read-only, pending and error states stay visible either way.';
+
+  @override
+  String get glyphCopy => '⧉';
+
+  @override
+  String get copyAll => 'Copy all';
 }

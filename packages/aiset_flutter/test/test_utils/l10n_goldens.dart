@@ -832,4 +832,12 @@ abstract final class AisetEditorStrings {
   /// live in the details, security/read-only/pending/error chips never do.
   static const String hintTechnicalDetails =
       "Technical details: the stored key and the type of each setting. Security, read-only, pending and error states stay visible either way.";
+  /// (glyphCopy) — `proposal_ui_update1.md` §3: the visible text glyph of the
+  /// copy affordance on the large read-only panels. A Unicode
+  /// TEXT glyph (the amendment-40 "no icon-only control" reading, same as
+  /// `glyphCollapsed`/`glyphExpanded`), never a Material widget icon.
+  static const String glyphCopy = "\u29c9";
+  /// (copyAll) — the accessible name / semantics hint of the copy affordance:
+  /// it names what the glyph does because the glyph carries no meaning alone.
+  static const String copyAll = "Copy all";
 }

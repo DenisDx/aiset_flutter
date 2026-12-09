@@ -1527,6 +1527,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Technical details: the stored key and the type of each setting. Security, read-only, pending and error states stay visible either way.'**
   String get hintTechnicalDetails;
+
+  /// The visible token of the copy affordance added on `proposal_ui_update1.md` §3. It is a Unicode TEXT glyph (the two-page copy mark), the same reading as `glyphCollapsed`/`glyphExpanded` and the `severityError`/`severityWarning` full-word icons: `SPEC.md` amendment 40 requires every interactive control to carry a VISIBLE LABEL plus a semantics value, and `proposal_1.md` forbids icon-only controls, so the affordance is a text glyph whose meaning the paired `copyAll` hint carries — never a color-only or Material widget-only icon. Rendered small and unobtrusive in a read-only text panel's header.
+  ///
+  /// In en, this message translates to:
+  /// **'⧉'**
+  String get glyphCopy;
+
+  /// The accessible name and semantics label of the copy affordance (`glyphCopy`): it copies the WHOLE read-only text of the panel it sits in (raw source, raw descriptor, the Import review's raw candidate, the Doctor report). Because the glyph carries no meaning on its own, this string is the amendment-40 hint that names what the control does; it must never be shown as a bare text label replacing the glyph (`proposal_ui_update1.md` §3).
+  ///
+  /// In en, this message translates to:
+  /// **'Copy all'**
+  String get copyAll;
 }
 
 class _AppLocalizationsDelegate
