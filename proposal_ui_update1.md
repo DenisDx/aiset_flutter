@@ -227,15 +227,36 @@ Header stays pinned (§0/R2) and gains a divider/elevation from the tree.
   `Theme.of(context).extension<T>()` (`:367`) and `AisetTheme.of(context)` (`:353`), bare-safe.
   A host already supplies `ThemeData` and `AisetEditor` follows it; `toColorScheme()`/`toTextTheme()` project
   aiset→Material (`:454`, `SPEC.md §48.1`).
-- **The one real gap:** there is **no** `AisetTheme.fromColorScheme(...)` (grep: none). Add it: derive aiset's
-  semantic color roles from a supplied `ColorScheme` (`surface`, `surfaceContainerHigh`, `primary`, `outline`,
-  `error`, …), keeping aiset-only roles (masking, reveal, indent, density) at defaults. Effect: aiset auto-tracks any
-  `ColorScheme`, so **aiui's `AiuiTokens→ColorScheme` is picked up with zero mapping** — exactly the user's key ask.
-- User answer Q6/Q7: **keep the single `AisetTheme` extension** (do **not** add a second parallel editor-roles extension —
-  one source of truth). Confirm (Q12b) that adding `fromColorScheme` (plus, if you want explicit font-family override,
-  a small `fromThemeData`) is the theming scope you expect, since the rest already works.
-- **This does not require a `SPEC_.md` amendment**: `fromColorScheme` is a new *optional*
-  public factory, fully consistent with §17/§48.
+- **Coordinator re-investigation (2026-12-09) — this "gap" is mostly already closed, and by a
+  better mechanism than the proposed factory.** `AisetPaint.of(context)`
+  (`theme_resolve.dart:86-128`) reads the **ambient** `Theme.of(context).colorScheme` LIVE for the six
+  standard roles: `primaryText=scheme.onSurface`, `secondaryText=scheme.onSurfaceVariant`,
+  `error=scheme.error`, `accent=scheme.primary`, `border=scheme.outline`, `disabledText=scheme.outlineVariant`.
+  Only the two aiset-only roles (`revealHighlight`, `pageBackground`) come from the extension, because
+  `ColorScheme` has no analogue for them. Every editor widget paints through `AisetPaint`, so **a host's
+  `ColorScheme` already drives aiset with zero mapping** — and it re-tracks automatically on any
+  scheme/brightness change. This is **proven in-test**: `theme_resolver_test.dart:226` pumps the editor
+  under a foreign `hostScheme` and asserts the painted row title == host `onSurface`, the secondary line ==
+  host `onSurfaceVariant`, and the expand glyph == host `primary`; `:248` proves the host `Theme` is never
+  shadowed by a second fallback wrap; `:268` proves the two extension-only roles survive a foreign scheme.
+- **Consequence for the user's sketch:** the requested
+  `AisetEditorTheme.fromColorScheme(scheme)` factory would let a host populate the `AisetColors.*`
+  **token fields** from a scheme, but the editor's own rendering does not depend on those fields (it
+  reads `scheme` live). Adding the factory therefore risks creating **two sources of truth** for the same
+  role (`theme.colors.accent` vs `scheme.primary`) — precisely the §11 "one source of truth" rule. **Recommendation
+  (coordinator): do NOT add `fromColorScheme`; the host-tracking behavior is already implemented and
+  tested.** The genuinely useful, non-duplicative follow-ups if the user wants them are small:
+  (a) document the (already-true) "host `ColorScheme` is picked up for free" behavior
+  in `docs/integration.md`/`README.md` so host authors know; (b) optionally a `fromThemeData` that maps the two
+  aiset-only roles when a host wants to theme `revealHighlight`/`pageBackground` from its `ColorScheme`
+  (these are NOT derivable today without editing the extension). Neither is a code necessity for §6's stated goal.
+- **This requires no `SPEC_.md` amendment** — it is already consistent with `SPEC.md §48.1`
+  ("Standard elements use ambient Material `ThemeData` (`ColorScheme`, `TextTheme`)...
+  A host-supplied `ThemeData` governs standard elements").
+- **OPEN (for the user, non-blocking):** confirm whether the "already works + tested" answer
+  closes §6 for you, or whether you specifically want (b) the `revealHighlight`/`pageBackground` theming
+  hook. I did not build `fromColorScheme` on the strength of the original proposal text, because
+  the code showed it would be a redundant second source of truth.
 
 ---
 
@@ -288,7 +309,7 @@ theme-token decision with wide test-geometry blast radius); it does not block th
 | **ui-r2** | §2 adaptive presentation seam (a widgets-`Overlay`/`OverlayEntry` bottom slide-out that works with NO `MaterialApp`; a Material `showDialog`/`PopupMenuButton` path only when `MaterialLocalizations` is in context) + §7 toolbar restructure to the 5-button row + a single `Tools…` menu that presents through §2 | ui-r1d | none — §17 is **honored** by the adaptive path, not amended |
 | **ui-r3** | §8 editable raw Source + validate-before-save + `isDirty` guard + Save via the existing `applyOperations`/`importDocument` CAS commit sites (keeps `_commit(` = **3**) | ui-r2 | `SPEC_.md` amendment recording that a raw-save MUST reuse the existing commit pipeline (never a new commit site) — protects the two-`_commit`-site invariant while satisfying §15 "raw source editor" |
 | **ui-r4** | §9 Export/Import popups + web default sink/reader behind the existing seams; §10 LKG presented through §2, still routed via Import review (semantics unchanged) | ui-r2, ui-r3 | none (seams already spec'd) |
-| **ui-r5** | §11 `AisetTheme.fromColorScheme` (+ optional `fromThemeData`) | independent of the above | none |
+| **ui-r5** | §11 **NO CODE REQUIRED** (re-investigated 2026-12-09: `AisetPaint.of` already reads the ambient `ColorScheme` LIVE for 6 of 8 color roles; `theme_resolver_test.dart:226` already pins that a foreign `hostScheme` drives the painted title, the secondary line and the expand glyph). What is missing is only: (a) user-facing docs in `docs/integration.md` / `README.md` saying "a host `ColorScheme` is picked up for free", and (b) **optionally** a small hook for the two aiset-only roles (`revealHighlight`, `pageBackground`) that `ColorScheme` has no analogue for and which today only the extension can set. Neither is required for the user's stated goal. | independent | none |
 | after | return to the bug-report queue: **ui-3** (report1/AISET-3 `showAbsent` UI + report2/AISET-6 expand/collapse → these will now live inside `Tools…` from ui-r2) → **ui-4** → **ui-5**, minus whatever ui-r1a/r1c/r1d already absorbed | — | — |
 
 ---
@@ -398,7 +419,18 @@ M packages/aiset_flutter/test/test_utils/l10n_goldens.dart
 ```
 This is ui-r1a (chips + toggle circle) **and** ui-r1b (copy affordance) merged into a single stable state, since both rounds touch overlapping files (`editor_rows.dart`, `l10n`, `UI1-ARB-01`) and are logically one commit's worth of work in the same visual area. If you want them split into two commits, say so and I will produce a per-round gate summary.
 
-**Next round ready to dispatch when you say so: ui-r1c** (§4 chips right, wrap right-biased, preserve ui-2 value-x). Same file (`editor_rows.dart`) — no conflict with anything else.
+**ui-r1c — COMPLETE, verified by the coordinator (2026-12-09, committed by the user as `51a0c37` alongside ui-r1a+b).**
+
+§4 (user decision 2026-12-08): "давайте попробуем сделать все справа... если места не хватает - можно сделать перенос, но со сдвигом направо... за границы экрана ничего не должно вылезать. Но прижимаются направо, чтобы визуально не ломать дерево как сейчас."
+
+- **What moved:** the row's structural action chips (`row-actions:<path>` — add/remove/rename/up/down) were on their own `Wrap` line pinned to the row's LEFT depth edge (`Padding(left: depthSlot)` + start-aligned Wrap). They now **hug the RIGHT edge of the content box**, wrapping to additional right-aligned runs when they cannot fit, never crossing the content inset on either side.
+- **Mechanism (and the trap I had to reason through):** an `Align(alignment: Alignment.centerRight)` wraps the `Wrap`, and the `Wrap` gets `alignment: WrapAlignment.end`. `Align` alone is NOT enough: the outer row `Column` has `crossAxisAlignment.start`, so a bare `Wrap` gets a LOOSE cross-axis constraint and shrink-wraps to its widest single run — at that collapsed width `WrapAlignment.end` == `start`, so the chips would visually stay on the LEFT. `Align` with the default `widthFactor: null` fills the incoming `maxWidth` and THEN places the shrink-wrapped Wrap at its right edge; on the multi-run case the Wrap fills `maxWidth` and `WrapAlignment.end` right-aligns every run inside it. The right edge is the padded content box's right (== the `row-separator:<path>` right edge), so it is **depth-independent** — deep rows do NOT shift left, which is the "не ломать дерево" requirement.
+- **Test retarget (legitimate design change, marked in-file):** `editor_row_alignment_test.dart` ALIGN-01 case "the action line ... sits on that row's content edge" pinned the OLD left-edge contract. Retargeted to "hugs the RIGHT content edge at every depth": asserts `row-actions:<path>.right == row-separator:<path>.right` for a depth-1 container, a depth-2 array item, and a depth-2 dynamic key (3 depths), that the cluster stays inside `[contentLeft, contentRight]` (the "nothing past the screen" half), and that a two-chip run is contiguous (one chip gap) on one center line. I first wrote an over-specific adjacency assertion that failed on chip width (not on the §4 invariant) and replaced it with the robust right-edge/containment/contiguity assertions — documented so a future reader does not re-add the brittle version.
+- **Anti-vacuity (coordinator-run, `/tmp/dev-probe/uir1c-antivac.py`):** `MUT-LEFTPIN` (revert to `centerLeft` + `WrapAlignment.start`, the old defect) → the retargeted RIGHT-edge test goes RED, and crucially **ALIGN-02/ALIGN-03 (value-x across depths) stay GREEN** — proving the §4 change did not couple the chip cluster to the value column. `MUT-DEPTHLEFT` (restore `Padding(left: depthSlot)`) — correctly did NOT move the right edge under the new Align (a real property: Align keeps filling to the right edge regardless of a left pad), so this second mutation is only meaningful against the OLD layout; recorded honestly rather than as a caught mutation. Byte-exact restore (md5 `25e41877…`).
+- **Gates (serially):** `flutter analyze` 26 (= baseline), `flutter test -j2` **+467 All tests passed** (retarget replaced a case, added none — total unchanged from ui-r1b), `editor_row_alignment_test` 8/8 isolated, ui-1 contract 11 / reserve 4, examples basic_editor +47 / showcase +9. `_commit(`=3, core/fixtures untouched, Python clone pristine, l10n untouched (ui-r1c adds no strings).
+- Files touched: `lib/src/widgets/editor_rows.dart` (the `_actionLine` return + the caller site), `test/editor_row_alignment_test.dart` (retarget).
+
+**ui-r1d — NEXT (no blocker): §5 remove the duplicate container title.**
 
 
 

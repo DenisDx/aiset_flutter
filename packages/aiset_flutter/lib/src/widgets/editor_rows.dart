@@ -318,8 +318,23 @@ class _NodeRow extends StatelessWidget {
               padding: EdgeInsets.only(left: depthSlot),
               child: _errorChip(issue, paint),
             ),
-          if (_actionLine(chrome, paint) case final Widget actions)
-            Padding(padding: EdgeInsets.only(left: depthSlot), child: actions),
+          // `proposal_ui_update1.md` §4 (user decision 2026-12-08):
+          // the row's structural affordances hug the
+          // RIGHT edge of the content box, not its depth-left edge
+          // — that is what makes them read as one trailing
+          // cluster across the whole tree, so the tree does
+          // not visually break when some rows have actions and
+          // other rows do not. When a chip cluster cannot fit
+          // horizontally the `Wrap` drops extra chips to their
+          // own runs, and each run is end-aligned
+          // too (`WrapAlignment.end`), so every run
+          // hugs the right edge — nothing sticks past the
+          // screen's content inset.
+          // The old `Padding(left: depthSlot)` and its
+          // start-aligned Wrap retired — those two together are
+          // the exact shape of the report's complaint
+          // ("прижимаются направо, чтобы визуально не ломать дерево как сейчас").
+          if (_actionLine(chrome, paint) case final Widget actions) actions,
           _separator(paint),
         ],
       ),
@@ -489,12 +504,40 @@ class _NodeRow extends StatelessWidget {
         ),
     ];
     if (buttons.isEmpty) return null;
+    // `proposal_ui_update1.md` §4 (user 2026-12-08): the chip
+    // cluster hugs the RIGHT edge of the row's content box, and
+    // a `Wrap` run that overflows the width wraps to
+    // the NEXT run while still keeping every run right-aligned
+    // (so nothing ever sticks past the content inset).
+    //
+    // The mechanism is deliberately an `Align` AROUND the `Wrap`, not
+    // an `alignment: WrapAlignment.end` on the Wrap alone: the outer
+    // `Column` carries `crossAxisAlignment.start`, so a bare Wrap
+    // gets a LOOSE cross-axis constraint and shrink-wraps to the
+    // width of its widest single run — at that size, `end` and
+    // `start` collapse to the same right edge, and the chips
+    // would visually stay on the LEFT of the content box. `Align`
+    // (with the default `widthFactor: null`) fills the incoming
+    // `maxWidth` unconditionally, and then places the shrink-
+    // wrapped Wrap at its own right edge — exactly the
+    // "trailing, right-biased" behaviour the report asks for.
+    //
+    // For the multi-run case (`Wrap` fills `maxWidth` when a
+    // second run is required), the Wrap's own `alignment:
+    // WrapAlignment.end` right-aligns each run inside the already-
+    // right-shifted Wrap box, so every line of chips still ends at
+    // the same right edge as the painted row separator's right edge.
     return Padding(
       padding: EdgeInsets.only(top: paint.spacing.formGap),
-      child: Wrap(key: ValueKey<String>('row-actions:${binding.path}'),
-          spacing: paint.spacing.chipGap,
-          runSpacing: paint.spacing.formGap,
-          children: buttons),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Wrap(
+            key: ValueKey<String>('row-actions:${binding.path}'),
+            alignment: WrapAlignment.end,
+            spacing: paint.spacing.chipGap,
+            runSpacing: paint.spacing.formGap,
+            children: buttons),
+      ),
     );
   }
 

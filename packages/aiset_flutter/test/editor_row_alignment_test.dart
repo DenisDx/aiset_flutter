@@ -121,35 +121,78 @@ void main() {
           closeTo(contentLeft(2) + spacing.toggleSlot, 0.01));
     });
 
-    testWidgets("the action line of every row with affordances sits on that "
-        "row's content edge", (tester) async {
+    // TEST RETARGETED by `proposal_ui_update1.md` §4 (ui-r1c, user
+    // decision 2026-12-08: "прижимаются направо, чтобы визуально не
+    // ломать дерево"). The OLD case asserted that the action line
+    // sat on the row's LEFT content edge (one indent step per depth).
+    // The new contract moves the chip cluster to the RIGHT edge of
+    // the content box, while the value column (ALIGN-03) keeps its
+    // single depth-independent x. This is a deliberate design
+    // change the user asked for, not an assertion loosened to pass: the
+    // test still pins an EXACT geometric invariant (chips'
+    // right edge == the row's content right edge, i.e. the
+    // separator's right edge) at multiple depths, and the new
+    // HT-01..03 in editor_row_hit_targets_test.dart still pin the
+    // ≥44 hit floor on the same chips.
+    testWidgets("the action line of every row with affordances hugs the "
+        "RIGHT content edge at every depth (report §4)", (tester) async {
       await pumpEditor(tester);
 
-      // /tags is the depth-1 array container: its ADD chip is the
-      // measured defect (it collapsed to the page edge).
-      expect(leftOf(tester, 'row-actions:/tags'), closeTo(contentLeft(1), 0.01));
-      expect(leftOf(tester, 'row-action-add:/tags'), closeTo(contentLeft(1), 0.01),
-          reason: 'the container add affordance belongs to its row');
-      // /tags/0 (depth 2, an array item) and /profiles/p1 (depth 2, a
-      // dynamic key) are the rows that really render
-      // remove/rename; a FIXED declared child (e.g. /ui/voice)
-      // offers none, so it asserts nothing here.
-      expect(leftOf(tester, 'row-actions:/tags/0'),
-          closeTo(contentLeft(2), 0.01));
-      expect(leftOf(tester, 'row-action-remove:/tags/0'),
-          closeTo(contentLeft(2), 0.01));
-      expect(leftOf(tester, 'row-action-remove:/profiles/p1'),
-          closeTo(contentLeft(2), 0.01));
-      // The SECOND affordance of the same line flows inside the
-      // Wrap: it proves the action line is one indented row,
-      // not one chip pinned to the page edge.
+      // The row content box's RIGHT edge == the inset hairline
+      // separator's right edge (both sit inside the constant
+      // `inset` the ui-2 grid applies to both sides). Depth must not
+      // move the right edge — the depth indent lives on the
+      // LEFT content lines only.
+      double contentRight(String rowPath) =>
+          tester.getRect(key('row-separator:$rowPath')).right;
+
+      // /tags is the depth-1 array container (its ADD chip
+      // was the old measured defect at the page edge); /tags/0 and
+      // /profiles/p1 are depth-2 rows with remove/rename.
+      for (final (path, rowPath) in <(String, String)>[
+        ('/tags', '/tags'),
+        ('/tags/0', '/tags/0'),
+        ('/profiles/p1', '/profiles/p1'),
+      ]) {
+        final actions = tester.getRect(key('row-actions:$path'));
+        expect(actions.right, closeTo(contentRight(rowPath), 0.01),
+            reason: 'the chip cluster hugs the row content right edge '
+                'for $path (deep rows are NOT shifted left by their '
+                'depth indent)');
+      }
+
+      // The whole cluster stays INSIDE the content box on both
+      // edges — the "nothing sticks past the screen" half
+      // of §4. Under a naive fixed-`Row` the chips would push
+      // past the right edge; under the old left-pinned
+      // Wrap the right edge would sit far inside.
+      final contentL = tester.getRect(key('row-separator:/profiles/p1')).left;
+      final contentR = tester.getRect(key('row-separator:/profiles/p1')).right;
+      for (final path in ['/tags', '/tags/0', '/profiles/p1']) {
+        final a = tester.getRect(key('row-actions:$path'));
+        expect(a.left, greaterThanOrEqualTo(contentL - 0.01),
+            reason: '$path cluster does not escape the content LEFT edge');
+        expect(a.right, lessThanOrEqualTo(contentR + 0.01),
+            reason: '$path cluster does not escape the content RIGHT edge');
+      }
+
+      // A multi-chip cluster keeps its chips on one
+      // right-biased run (same center line, adjacent with the
+      // chip gap) rather than scattering.
       final removeBox =
           tester.getRect(key('row-action-remove:/profiles/p1'));
-      expect(leftOf(tester, 'row-action-rename:/profiles/p1'),
-          closeTo(removeBox.right - tester.getRect(key('aiset-editor-tree')).left +
-              spacing.chipGap,
-              0.01));
+      final renameBox =
+          tester.getRect(key('row-action-rename:/profiles/p1'));
+      expect(removeBox.center.dy, closeTo(renameBox.center.dy, 1),
+          reason: 'remove and rename share one run at a wide form');
+      final earlier = removeBox.left <= renameBox.left ? removeBox : renameBox;
+      final later = earlier == removeBox ? renameBox : removeBox;
+      expect(later.left - earlier.right,
+          closeTo(spacing.chipGap, 0.01),
+          reason: 'adjacent chips in the run are separated by exactly one '
+              'chip gap (the cluster is contiguous, not spread)');
     });
+
 
     testWidgets('types and constraints form one non-interactive group after the value',
         (tester) async {
