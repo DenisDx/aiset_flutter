@@ -68,23 +68,85 @@ review, LKG confirm, Export) are plain widget trees already. The design:
 
 - A single presentation seam, e.g. `AisetChrome.presentPanel(context, {header, body, actions})`
   and `AisetChrome.presentMenu(context, anchor, items)`, chosen at runtime:
-  1. **Material path** — if an `Overlay` **and** a `Navigator` **and** `MaterialLocalizations`
-     are found in context, use `showDialog`/`PopupMenuButton`/`Tooltip`. Full Material look,
-     reads the host `ThemeData` for free.
-  2. **Widgets-overlay path** — else if the editor's own subtree has an `Overlay` (the editor may
-     **install one around itself** via a bare `Overlay` — no Material, no `MaterialApp`),
+   1. **Host-dialog path** — if the host tree has a `Navigator` **and**
+      `Localizations` that resolve a `MaterialLocalizations`-shaped chrome
+      delegate. **Detection idiom (implemented + verified in
+      `chrome_presentation.dart:183-220`, +0 deprecations):** reach the
+      ancestor `Localizations` **widget** via the public
+      `context.findAncestorWidgetOfExactType<Localizations>()` (the earlier
+      sketch's `getElementForInheritedWidgetOfExactType<Localizations>()`
+      returns `null` because `Localizations` is a `StatefulWidget`, not an
+      `InheritedWidget`; `Localizations.allOf`/`allSubDelegates` do not exist
+      in 3.50.1), iterate its **public** `Localizations.delegates` list, and
+      compare each `delegate.type.toString()` (`LocalizationsDelegate.type` is
+      a public field, SDK `src/widgets/localizations.dart:152`) to the const
+      string `'MaterialLocalizations'`. The class is never named in source, so
+      neither `MaterialLocalizations` nor `GlobalMaterialLocalizations` (both
+      `@Deprecated` in 3.50.1) is imported. `delegates` is only the DECLARED
+      set, so the match is a *candidate*: confirm with
+      `Localizations.of<Object?>(context, matchedType) != null` (a null resource
+      means the host declared the delegate for a locale that resolves to
+      nothing here, so no usable Material chrome). The `Navigator` probe is
+      **`Navigator.maybeOf(context, rootNavigator: true) != null`** —
+      `Navigator.of` never returns null (it asserts and throws), so only
+      `maybeOf` is a valid "is there a route stack" test. Both probes must pass
+      for the host-dialog path to fire; otherwise the seam falls to the
+      widgets-overlay path. Present through a widgets-level
+      `showGeneralDialog` + `RawDialogRoute` (NOT `showDialog`,
+     which would require `package:flutter/material.dart`, add 1 deprecated_member_use,
+     and break the package's analyzer baseline-26 — verified against the real analyzer,
+     see §15's ui-r2a session findings). The route's barrier,
+     `barrierDismissible` and `anchorPoint` behave exactly like Material's
+     `showDialog` does internally, so the integration is
+     real (it uses the host `Navigator` + the host `Theme`
+     + the host `Overlay`), but the floating panel
+     itself **is not** a `Dialog`/`Card`/`Material` widget
+     (those live only in `material.dart` and are also deprecated-imported), so
+     it **will not have** Material's elevation/shape. It **will** have
+     `AisetPaint`'s background (the host's `ColorScheme.surface` or
+     the shipped fallback), and a border/shadow
+     chosen by the seam through its own `AisetEditorPanel`-style layout.
+     The user decision "we use the host's Material theme when
+     it's there" is therefore **fully satisfied for COLOR and
+     TYPOGRAPHY** (every text/role inside the panel reads
+     `AisetPaint.of(context)` which reads the ambient `ColorScheme`);
+     it is **NOT** satisfied for the `Material` widget shape/elevation that a literal
+     `showDialog` would give. The coordinator explicitly weighed the two
+     options and chose the one that does **not** break the analyzer
+     baseline: if you want the shape/elevation and are willing to break 26→27,
+     say so and a follow-up round will move the seam to a file that
+     already imports `material.dart` (`aiset_editor.dart` itself or the shells) or will just
+     accept the 27.
+  2. **Widgets-overlay path** — else if the editor's own subtree has an `Overlay`
+     (the editor installs one around itself via a bare `Overlay` — no Material, no
+     `MaterialApp`, and the host placement is INSIDE `ensureHostBasics` but
+     OUTSIDE `_formColumn` so the centering `ConstrainedBox` (RenderConstrainedBox
+     returns a `null` dry baseline and `Stack._computeSize` fills `constraints.biggest`
+     when no non-positioned child exists — verified in SDK) cannot move the
+     form's left edge or baseline),
      present the same content as a bottom slide-out / anchored menu.
      This is the "выезжают снизу" fallback the user asked for, and it is Material-free.
-  3. **Inline path** — else keep today's inline-expanding panel (last-resort for the
-     strictest bare hosts and for widget tests).
-- The **content widget is written once**; the seam only wraps it (dialog vs
-  `OverlayEntry` vs `Column` child). This is why it is not three copies of every panel.
+  3. **Inline path** — else (no overlay ancestor at all, e.g. a test pumps a bare
+     `Column(child: myPanel)`) keep today's inline-expanding panel (last-resort for the
+     strictest bare hosts and for widget tests). Consequence: the inline fallback is
+     **byte-identical** to today's 4d panels, so r3/r4 migration cannot change bare-host
+     pixels, and the seam adds ZERO inline layout code.
+- The **content widget is written once**; the seam only wraps it (route vs `OverlayEntry` vs
+  `Column` child). This is why it is not three copies of every panel.
 - `AisetUiDelegate`/`AisetUiOverrides` are the **named-but-unimplemented** presentation seam in
   `SPEC.md §17`; this proposal is the natural place to finally give that seam
   code, so `SPEC.md §17` is *honored*, not amended.
 - **SPEC impact:** none required for §2 itself (it *adds* optional Material use
   and keeps the bare path — exactly what §17 permits). If a host wants the popup path
   without a `Navigator`, the library-installed bare `Overlay` covers it.
+
+**File shape.** Standalone `lib/src/widgets/chrome_presentation.dart` (NOT a `part` of
+`aiset_editor.dart`), PUBLIC names (`AisetChrome`, `presentPanel`, `presentMenu`, `AisetOverlayHost`), NOT
+exported from `lib/aiset_flutter.dart`. Proof this is the project's own "private by location" idiom:
+`aiset_host_basics.dart` has public `chromeOf`/`ensureHostBasics`/`withFallbackTheme`, is absent from the barrel,
+and 8 test files import it via `package:aiset_flutter/src/...`. A `part` would force `_underscore` names
+⇒ unreachable from `test/` ⇒ the three runtime paths would be **UNTESTABLE**, which violates the
+round's own acceptance requirement ("all three paths proven by anti-vacuity").
 
 ---
 
@@ -166,6 +228,12 @@ Target top row (all equal width; size the group to the widest label): **`Validat
 The two current inline overflows (`toolbar-document`, `toolbar-operations`) are removed; their entries move into
 `Tools…`, presented through the §2 adaptive seam. `Details`/`Hide details` **moves the technical-details toggle out of the tree body
 into this row** and renames it (user note).
+
+**Compact-width fallback (user decision 2026-12-09):** when the six controls do not fit one row,
+the row **wraps to a second line with a RIGHT-BIAS** — the same `Align`+end mechanism ui-r1c already shipped for the
+row-action chips. The user explicitly did **not** choose icon-collapse (it would collide with `SPEC.md §40`'s
+"visible label" rule and needs the §2 tooltip seam first) nor hiding Reload again. Equal width applies **within a
+wrapping run**; emphasis remains color-only.
 
 `Tools…` menu (presented as Material menu if available, else §2 overlay/inline):
 - **Source** → §8 editable raw editor.
@@ -307,10 +375,12 @@ theme-token decision with wide test-geometry blast radius); it does not block th
 | **ui-r1b** ✅ DONE (committed `51a0c37`) | §3 copy affordance (Unicode **glyph** `⧉` inside a `Semantics(label: chrome.copyAll)` wrapper) on every large read-only text surface — `source-body`, `descriptor-body`, the Import raw candidate, the Doctor report | ui-r1a | **§40 interpretation, NOT a violation**: the product's precedent for a "small control" is a **text glyph + a semantics label** (`+`/`−` toggle is `Text(chrome.glyphExpanded/Collapsed)` + `Semantics(label: hint)` = the round's `_ToggleCircle` we just added ships the exact same pattern). A **Material `Icons.copy`** (a widget, not a `Text`) WOULD be an icon-only control and would require a `SPEC_.md` §40 amendment + `material.dart` import (a 27th `deprecated_member_use`, forbidden by the round's baseline-26 invariant). The path chosen is the one that honors §40 without amending it. |
 
 | **ui-r1c** ✅ DONE (committed `eab9f69`) | §4 action chips → right side of first line (currently on their own second `Wrap` line); wrap right-biased, no overflow, ui-2 value-x preserved | ui-r1a, ui-r1b | none (the ui-2 value-x tests are the guard) |
-| **ui-r1d** | §5 remove the duplicate container title (drop the `_SectionHeading` widget; the container's own row IS the header, matching user's "the second variant, the one I did not quite understand") | ui-r1c | none. Blast radius: **32 textual `section-heading` occurrences across 5 test files** at HEAD, **29 retired-key CODE lines** (3 are pure comments in `tree_rendering`); `form_layout` 14, `tb` 12, `tree_rendering` 3, `ui2` 2, `disclosure` 1. Retargeting these is a legitimate adopt of the new invariant, not "rewrite to be green". |
-| **ui-r2** | §2 adaptive presentation seam (a widgets-`Overlay`/`OverlayEntry` bottom slide-out that works with NO `MaterialApp`; a Material `showDialog`/`PopupMenuButton` path only when `MaterialLocalizations` is in context) + §7 toolbar restructure to the 5-button row + a single `Tools…` menu that presents through §2 | ui-r1d | none — §17 is **honored** by the adaptive path, not amended |
-| **ui-r3** | §8 editable raw Source + validate-before-save + `isDirty` guard + Save via the existing `applyOperations`/`importDocument` CAS commit sites (keeps `_commit(` = **3**) | ui-r2 | `SPEC_.md` amendment recording that a raw-save MUST reuse the existing commit pipeline (never a new commit site) — protects the two-`_commit`-site invariant while satisfying §15 "raw source editor" |
-| **ui-r4** | §9 Export/Import popups + web default sink/reader behind the existing seams; §10 LKG presented through §2, still routed via Import review (semantics unchanged) | ui-r2, ui-r3 | none (seams already spec'd) |
+| **ui-r1d** ✅ DONE (committed `4956bd6`) | §5 remove the duplicate container title (drop the `_SectionHeading` widget; the container's own row IS the header, matching user's "the second variant, the one I did not quite understand") | ui-r1c | none. **Actual blast radius (coordinator-verified after the round): 32 textual `section-heading` occurrences across 5 test files at HEAD, 29 of them retired-key CODE (3 were pure comments in `tree_rendering`); HEAD→work grep = 32→0 in both `lib/` and `test/`.** `form_layout` 14→0, `tb` 12→0, `tree_rendering` 3→0, `ui2` 2→0, `disclosure` 1→0. The `header: true` a11y landmark SURVIVES on the container's own `row-title:` node via `Semantics(header:true, excludeSemantics:true, label:title)`. Retargeting these is a legitimate adopt of the new invariant, not "rewrite to be green". The §5 tooltip half (long-press/hover) ships with ui-r2c (§2 Overlay required). |
+| **ui-r2a** ✅ DONE (2026-12-09) | §2 adaptive presentation seam (`AisetChrome.presentPanel/presentMenu` returning a widget; 3 runtime paths: `hostDialog` via `showGeneralDialog`+`RawDialogRoute` when `Localizations` resolves a `MaterialLocalizations`-typed delegate AND a `Navigator` is reachable; `overlayFloat` via a library-installed `AisetOverlayHost` (theatre, UNDER all other injections); `inline` via `AisetEditorPanel` reuse); 44 tests in `chrome_presentation_seam_test.dart` | ui-r1d | none — §17 is **honored**, not amended; baseline-26 intact |
+| **ui-r2b** | §7 toolbar restructure: 5 equal-width primary buttons (`Validate · Apply · Discard · Reload · Details`) + `Tools…`; **when width is tight the row WRAPS with a RIGHT-BIAS** (user decision 2026-12-09 — same mechanism as ui-r1c chips); `Tools…` opens a §2a popup; the two current inline overflows `toolbar-document` + `toolbar-operations` are removed (their entries move into `Tools…`). **Actual blast radius (coordinator-verified): 85 test references to the two retiring keys alone** — `toolbar-document` 39 + `toolbar-operations` 46; also 11 `toolbar-source` + 10 `toolbar-reload` and the pattern `tap(toolbar-document) → tap(toolbar-source)` in `editor_raw_source_test` and `editor_ui1_scaffold_test`. | ui-r2a | none |
+| **ui-r2c** | §5 long-press/hover tooltip (the second half of §5, split out of ui-r1d because it needs the §2a `Overlay` seam). Uses the SAME seam's tooltip path; ships the previously-deferred HLP-02 tooltip slice for a first subset of controls. | ui-r2a, ui-r2b | none |
+| **ui-r3** | §8 editable raw Source + validate-before-save + `isDirty` guard + Save via the existing `applyOperations`/`importDocument` CAS commit sites (keeps `_commit(` = **3**). Presented through §2a's seam. | ui-r2a, ui-r2b | `SPEC_.md` amendment recording that a raw-save MUST reuse the existing commit pipeline (never a new commit site) — protects the two-`_commit`-site invariant while satisfying `SPEC.md §15` "raw source editor". **The amendment must be written to `SPEC_.md` BEFORE the code lands.** |
+| **ui-r4** | §9 Export/Import popups + web default sink/reader behind the existing seams; §10 LKG presented through §2a, still routed via Import review (semantics unchanged). | ui-r2a, ui-r2b, ui-r3 | none (seams already spec'd) |
 | **ui-r5** ✅ DONE | §11 `AisetTheme.fromColorScheme(ColorScheme, {Color? revealHighlight})` + `AisetTheme.fromThemeData(ThemeData, {Color? revealHighlight})` — the exact inverse of the existing `toColorScheme()` for the 7 mapped roles, with `revealHighlight` as the honest brightness-selected shipped default (the one-way gap that `toColorScheme`'s own doc already names). **Executed out of table order** (dispatched 2026-12-09 immediately after ui-r1c) because it is independent of the layout chain and touches `aiset_theme.dart` only — no file conflict with ui-r1d's upcoming test edits. User's decision 2026-12-09 that overrode my earlier "no code needed" recommendation is recorded in §11. | none | none (see §11 — an additive public factory, consistent with `SPEC.md` §17/§48.1) |
 | after | return to the bug-report queue: **ui-3** (report1/AISET-3 `showAbsent` UI + report2/AISET-6 expand/collapse → these will now live inside `Tools…` from ui-r2) → **ui-4** → **ui-5**, minus whatever ui-r1a/r1c/r1d already absorbed | — | — |
 
@@ -449,7 +519,87 @@ User decision that drove this round: "Еще проверьте что в зад
 - **Handed to the documenter (out of the coder's scope, §11(a)):** one sentence in `docs/integration.md`/`README.md` that a host `ColorScheme` is picked up for free, and that `AisetTheme.fromColorScheme`/`fromThemeData` now exist for hosts constructing the theme directly.
 - **No `SPEC_.md` amendment** — an additive optional public factory, consistent with `SPEC.md §17` ("MAY use `ThemeExtension`") and `§48.1`; the editor's painted output is byte-identical by the decoy tests above.
 
-**ui-r1d — NEXT (no blocker): §5 remove the duplicate container title.**
+**ui-r1d — COMPLETE, verified by the coordinator (2026-12-09, committed by the user as `4956bd6`).**
+
+§5: the container's descriptor title no longer paints twice. `_SectionHeading` (class + construction) is deleted; the
+container's OWN row is the header, and the a11y landmark survives on it.
+
+- **Mechanism (the design as specified, landed clean):** `_NodeRow` gained ONE optional `isSectionHeader = false`,
+  fed by the OLD gate predicate (`path.isNotEmpty && _topLevelContainerPath(path) == path && model[path].isContainer`),
+  which is what keeps `_topLevelContainerPath` referenced — the trap I put in the brief (deleting the gate
+  would orphan the helper → `unused_element` → a 27th lint). `_titleText` wraps its `Text` in
+  `Semantics(header: true, label: title, excludeSemantics: true)` only when flagged; the key stays `row-title:<pointer>` on
+  the `Text` and the style stays `typography.title` + `primaryText` (§5 removes the duplicate STRING, it does not restyle).
+- **I verified independently, not on report:** `_SectionHeading` and `section-heading` both grep to **0**
+  across `lib/` and `test/` (HEAD had 32 textual / 29 code); `dart analyze` = **26** issues, all
+  `deprecated_member_use`, 0 errors/warnings (census confirms no new rule); `flutter test -j2` = **+478 All tests passed**
+  (477 + 1 net new case); `basic_editor` +47, `showcase` +9; `_commit(`=3; core/tool/fixtures porcelain empty;
+  Python clone pristine; l10n clean; md5s match the report (`aiset_editor e95e6460…`, `editor_rows 9cae8711…`).
+- **The a11y guarantee held — and it is the part I refused to let be traded for green:** `editor_form_layout_tb_test:273`
+  still asserts `matchesSemantics(isHeader: true, label: 'Player')`, now against `row-title:/player`. The session proved
+  it is real by mutation (`M2 isSectionHeader := false` → "missing flags: isHeader") and additionally that a re-introduced
+  duplicate header is caught (`M1` → "title is painted exactly once" `Expected: <1> Actual: <2>`;
+  `M4` a second nested `Semantics(header:true)` → landmark census `has length of <8>` vs 4).
+- **A genuinely strong dedup test:** it counts PAINTED `Text.data` occurrences (not key names), asserts
+  one header landmark per top-level container AND that the landmarks address distinct sections, and checks an ordinary row's
+  title is also painted once and carries NO header flag (so the count cannot be satisfied by "only headers dedupe").
+- **The session disagreed with two of my instructions and was RIGHT both times** — see §15's
+  round-table row and the two notes below; both are now the recorded design.
+  * **F2:** I said the two `leftInForm(tester,'section-heading:/ui')` inset assertions "must move to
+    `row-title:/ui`". Geometrically impossible — the retired heading sat at the raw content inset (`x = inset`), while a
+    container's NAME line sits at `inset + indent + toggleSlot` (measured 68.0 vs 26.0 at 390 px). Retargeting literally
+    would have replaced `report2/AISET-11`'s invariant with a different number. The session instead proves the heading-inset
+    property on the header row's own content edge (`row-toggle:` > 0 and `== inset + indent`; `row-title: == inset + indent +
+    toggleSlot`), and `M10` (header-only +12 px padding) reddens both UI2-B (38.0→50.0) and ALIGN-03 (1→2) — decisive without
+    lying about the geometry.
+  * **F3:** my verification gate demanded `grep "section-heading"` == 0 **and** an assertion that the retired key matches
+    nothing — self-contradictory. Resolved with `const kRetiredHeadingPrefix = 'section' '-heading:'`: const-folded, so the
+    assertion is genuine (M1 reddens it with `Actual: ['section-heading:/ui', …]`) while the literal grep stays 0.
+  * **F5/F6 corrections I accept:** the true census is 32 textual / 29 code lines (my brief said 31, my per-file table
+    said 13 for `form_layout`, actual 14) — the table above now carries the measured numbers. And `tree_rendering`/`disclosure`
+    had **no** retired-key code assertions to retarget, so a pure retarget would have left §5 with no behavioral test there; the
+    session added the real one (the header line does not move, the row grows downward, a later section is pushed, the
+    key line stays below the header), proven by `M8`.
+- **Methodological honesty worth recording:** the session self-reported that its FIRST `M8` attempt printed "All tests passed"
+  because a python heredoc raised `SyntaxError` and the mutation was never applied; it re-ran with an explicit "applied"
+  confirmation, which is when M8 went properly RED. That is exactly the false-green failure mode I have been guarding against
+  all cycle, caught by the session itself. Its environment note also confirms `/workspace/aiui`
+  ran `flutter test` concurrently (load 12.6) yet no contention flake occurred — every failure was deterministic.
+- **Doc debt from this round (handed over):** `docs/integration.md:439-442` and `ARCHITECTURE.md:105` still describe the retired
+  `_SectionHeading`/`section-heading:<path>` as shipped. The integration sentence "a heading never appears twice for one
+  container" is now TRUE but by a different mechanism. → documenter pass with the rest of §11(a) and TEST.md.
+
+**ui-r2a — COMPLETE, verified by the coordinator (2026-12-09, awaiting the user's commit).**
+
+§2 seam landed. The API is **declarative** (`presentPanel`/`presentMenu` return a `Widget`
+the caller puts in its own `build()`), and the three runtime paths are chosen by `modeOf(context)`:
+* **hostDialog** (Material `showGeneralDialog` + `RawDialogRoute`) when `Localizations`
+  resolves a delegate whose `type.toString() == 'MaterialLocalizations'` AND `Navigator.maybeOf(..., rootNavigator: true)` is non-null;
+* **overlayFloat** (bottom slide-out in a library-installed `AisetOverlayHost` theatre, positioned UNDER
+  all other injections so the theatre inherits `Directionality`/`MediaQuery`/`Theme`/`Localizations`
+  from the same ancestors the tree body sees) when no host `Navigator` but an `Overlay` is reachable;
+* **inline** (reuses the shipped `AisetEditorPanel` byte-identically) when neither of the above is available.
+
+44 test cases (3 groups: `probe_selection` 6, `path1_host_dialog` 5, `path2_widgets_overlay` 15, `path3_inline` 5, `lifecycle` 11) + `AisetOverlayHost` geometry pass-through 5.
+
+**Anti-vacuity (coordinator-run, 2 mutations `/tmp/dev-probe/uir2a-coordinator-antivac.py`):**
+* `K1 alwaysSizeToContent: true → false` (the theatre would then resize its children) → **THE-01 + THE-01b RED** (both geometry pass-through assertions); all other tests GREEN. ✓ The geometry guards are real.
+* `K2 detection matches ANY delegate (drop the type-name check)` → **PROBE-02/04/05 RED** (PROBE-05 is the lookalike-delegate false-positive guard). ✓ Detection is real, not vacuous.
+Both restores byte-exact (md5 `75573d7b…`).
+
+**Gates (serially, nothing else running):** `dart analyze` = **26** issues, all `deprecated_member_use`, 0 err/0 warn (baseline intact, census diff-identical modulo two line-number shifts from prior rounds). `flutter test -j2` = **+522 All tests passed** (478 → +522 = +44 new, exact). Isolated: seam 44, alignment 8, layout_ui2 9, chrome_contract 11, chrome_reserve 4 (the 72-config grid), ui01_breakpoint 7, pinned_chrome 19, search_accessibility 9, hit_targets 3. Examples serially: basic_editor +47, showcase +9. ARB 241 (no new strings), l10n clean, `_commit(`=3, core/fixtures/clone all porcelain-empty.
+
+**SDK traps the dead session did not know, and this session discovered by getting them wrong:** (R2A-L1, HIGH) `StatefulElement.unmount()` runs `super.unmount()` (element→defunct) BEFORE `state.dispose()`, so `State.mounted` is still TRUE inside `dispose()` while every context-ancestor lookup throws "Looking up a deactivated widget's ancestor is unsafe" (verified `framework.dart:6046`); the teardown must capture `NavigatorState` at mount time, not read it in `dispose()`. (R2A-L2, HIGH) `didUpdateWidget` runs INSIDE the build phase, and a route page or `OverlayEntry` lives in a DIFFERENT subtree, so `markNeedsBuild()`/`setState()` from there throws "setState() or markNeedsBuild() called during build" — fix is `addPostFrameCallback`, which is the very rule `OverlayEntry.remove` itself follows. (R2A-L3, MEDIUM) `_ModalScopeState` caches its page (`_page ??=`, `routes.dart:1228`), so `buildPage` runs ONCE per route: a page widget that copies the request into a field would FREEZE on the first content forever — the page must hold only a closure bound to the mount state. **These three are permanent package knowledge now: any future route/overlay/dispose work must check them first.**
+
+**Corrections to §2 that the session discovered by reading the SDK code and hitting failures:** (R2A-DET, info) My pseudocode in §2's "Detection idiom" used three API names that do not exist or do not behave as I described in Flutter 3.50.1: `Localizations.allOf`/`allSubDelegates` are absent (grep: 0 hits); `getElementForInheritedWidgetOfExactType<Localizations>()` returns `null` because `Localizations` is a `StatefulWidget`, not an `InheritedWidget`; and `Navigator.of(...)` never returns `null` (it asserts and throws), so only `Navigator.maybeOf` is a valid "is there a route stack" test. The session's implementation uses the **correct public API** (`findAncestorWidgetOfExactType<Localizations>()` + its `delegates` field + `Navigator.maybeOf`). §2's prose has been updated to reflect the working method. The algorithm is the same; the API surface names changed.
+
+**File shape (public-by-location, not a `part`):** standalone `lib/src/widgets/chrome_presentation.dart`, PUBLIC names (`AisetChrome`, `presentPanel`, `presentMenu`, `AisetOverlayHost`), **NOT** exported from `lib/aiset_flutter.dart`. Proof this is the project's own idiom: `aiset_host_basics.dart` has public `chromeOf`/`ensureHostBasics`/`withFallbackTheme`, is absent from the barrel, and 8 test files import it via `package:aiset_flutter/src/...`. A `part` would force `_underscore` names ⇒ unreachable from `test/` ⇒ the three runtime paths would be **UNTESTABLE**.
+
+**Test-host idiom (option (b), zero new deprecations):** the session did NOT import `material.dart` and did NOT use `AisetSettingsApp` (which forces the whole editor page as the route content and needs a live controller). Instead it uses a **minimal** `Localizations(delegates: AppLocalizations.localizationsDelegates) > Navigator(PageRouteBuilder)` host — `AppLocalizations.localizationsDelegates` carries `GlobalMaterialLocalizations.delegate` whose `delegate.type` IS the `MaterialLocalizations` `Type`, so the probe fires exactly as under a real `MaterialApp` at zero deprecations, and it additionally proves detection is on the TYPE and not on a Material widget class. This is stronger than option (b) for a seam test.
+
+**Remaining for r2b:** (1) call `AisetChrome.presentPanel`/`presentMenu` in the owner's `build` and drive `visible` from its own state; the seam's `onClose` is the single dismissal hook (close button + barrier/scrim + back gesture + inline Close all end there), and an owner-initiated hide deliberately does **NOT** call `onClose`. (2) A menu anchor must be a `GlobalKey` of a laid-out descendant; a plain `Key` cannot resolve (the seam is a sibling of its anchor) and falls back silently. (3) During the 200 ms out-animation the scrim still absorbs taps on the opening control, exactly like a Material dialog. (4) The `toolbar-*` keys are deliberately untouched this round; r2b migrates them.
+
+**ui-r2b — NEXT: §7 toolbar restructure** (5 equal-width primary buttons + `Tools…` menu + wrap-right-bias fallback). **Blast radius (measured):** `toolbar-document` 39 test refs + `toolbar-operations` 46 = **85 retiring-key references** in the test suite; also `toolbar-source` 11 + `toolbar-reload` 10 and the `tap(toolbar-document) → tap(toolbar-source)` pattern in `editor_raw_source_test` and `editor_ui1_scaffold_test`. r2b retargets all 85 + adds the seam-driven `Tools…` popup.
 
 
 

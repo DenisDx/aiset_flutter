@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'chrome_presentation.dart' show AisetOverlayHost;
 import 'theme_resolve.dart' show withFallbackTheme;
 
 /// The locale resolution order of the
@@ -103,7 +104,27 @@ AppLocalizations chromeOf(BuildContext context) =>
 Widget ensureHostBasics(Widget child, {Locale? explicitLocale}) {
   return Builder(
     builder: (context) {
-      Widget result = child;
+      // `proposal_ui_update1.md` §2 (ui-r2a): the ONE presentation
+      // theatre, installed INNERMOST — around the child and
+      // therefore UNDER every conditional injection below. Two
+      // reasons it must sit here and not around the whole
+      // result:
+      //
+      //  * the SDK's `_Theater` (the `Overlay`'s render object) calls
+      //    `Directionality.of` on its OWN ancestor, so a theatre above
+      //    the direction injection throws in the bare case it
+      //    exists for;
+      //  * a surface the seam installs inherits exactly the
+      //    ancestors the tree body has: the injected
+      //    direction, media metrics, fallback theme and chrome scope, so
+      //    `chromeOf`/`AisetPaint` resolve identically inside and outside
+      //    a panel.
+      //
+      // The box is a transparent pass-through (`AisetOverlayHost`'s doc
+      // carries the constraint/baseline proof), and the
+      // centered, width-capped `_formColumn` of the editor stays
+      // INSIDE it, so the theatre cannot move the form's left edge.
+      Widget result = AisetOverlayHost(child: child);
       if (Directionality.maybeOf(context) == null) {
         result = Directionality(textDirection: TextDirection.ltr, child: result);
       }
