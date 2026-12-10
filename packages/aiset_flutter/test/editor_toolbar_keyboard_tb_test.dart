@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/l10n_goldens.dart';
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 // `proposal_1.md` VISUAL row 1b (the toolbar) and the row-2
 // keyboard clause, at the TOOLBAR.
@@ -56,13 +57,19 @@ void main() {
   Finder key(String keyName) =>
       find.byKey(ValueKey<String>(keyName), skipOffstage: false);
 
-  /// The five VISUAL row 1b top-level commands.
+  // ui-r2b (`proposal_ui_update1.md` §7): the top-level run is SIX
+  // equal-width controls — the two inline overflow BUTTONS
+  // (`toolbar-document`, `toolbar-operations`) collapsed into one
+  // `toolbar-tools`, and Reload and the technical-details
+  // disclosure joined the row. Every one of them must be a
+  // keyboard stop, so the set below grew rather than shrank.
   const List<String> kToolbarCommands = [
     'toolbar-validate',
     'toolbar-apply',
     'toolbar-revert',
-    'toolbar-document',
-    'toolbar-operations',
+    'toolbar-reload',
+    'details-technical-toggle',
+    'toolbar-tools',
   ];
 
   Future<AisetEditorController> pumpEditor(
@@ -204,9 +211,12 @@ void main() {
     testWidgets('a focused toolbar command shows a visible focus ring',
         (tester) async {
       await pumpEditor(tester);
-      final node = ownFocusNode(tester, 'toolbar-document');
+      // ui-r2b: `toolbar-document` no longer exists; `toolbar-tools`
+      // is its successor in the run, so the ring is pinned on the
+      // control that took the overflow buttons' place.
+      final node = ownFocusNode(tester, 'toolbar-tools');
       expect(node, isNotNull,
-          reason: 'precondition: the Document tools command has a focus node');
+          reason: 'precondition: the Tools… command has a focus node');
       node!.requestFocus();
       await settle(tester);
       expect(node.hasFocus, isTrue);
@@ -214,7 +224,7 @@ void main() {
       // The same ring shape `editor_rows.dart` uses: a
       // 2px DecoratedBox under the control, painted only while focused.
       final rings = find
-          .descendant(of: key('toolbar-document'), matching: find.byType(DecoratedBox))
+          .descendant(of: key('toolbar-tools'), matching: find.byType(DecoratedBox))
           .evaluate()
           .map((e) => (e.widget as DecoratedBox).decoration)
           .cast<BoxDecoration>()
@@ -224,6 +234,19 @@ void main() {
           reason: 'SPEC.md §20 operable + amendment 40 locatable: the '
               'focused command must be VISIBLE to a keyboard user, as every '
               'row control already is');
+      // NON-VACUITY: the same census on an UNFOCUSED command finds no
+      // ring, so the assertion above really is about focus.
+      final plain = find
+          .descendant(
+              of: key('toolbar-reload'), matching: find.byType(DecoratedBox))
+          .evaluate()
+          .map((e) => (e.widget as DecoratedBox).decoration)
+          .cast<BoxDecoration>()
+          .where((d) => (d.border as Border?)?.top.width == 2.0)
+          .toList();
+      expect(plain, isEmpty,
+          reason: 'a 2px outline appears because the control is focused, '
+              'not because every button has one');
     });
 
     testWidgets('a DISABLED toolbar command is not a tab stop at all '
@@ -239,46 +262,156 @@ void main() {
     });
   });
 
-  group('TB-T3b the two overflows stay independent and keyboard-reachable',
-      () {
-    testWidgets('opening Document tools does NOT open the operations '
-        'overflow, and vice versa', (tester) async {
+  // TB-T3b (`proposal_ui_update1.md` §7): the contract this group
+  // used to pin — "the two overflows are independent lists" —
+  // NO LONGER EXISTS, because §7 removed one of the two
+  // overflows. What SURVIVES, and what is asserted below, is the
+  // invariant that independence was a way of stating:
+  //
+  //  * the toolbar has EXACTLY ONE overflow presentation (so
+  //    "independent" is now "exclusive": opening it cannot
+  //    silently coexist with a second list);
+  //  * opening `Tools…` neither runs nor leaves behind any other
+  //    chrome — no operation panel is mounted by the act of opening,
+  //    and a dismissal tears the whole surface down (no stale list
+  //    that a later press would inherit);
+  //  * the NEW command run is keyboard-reachable, which is the §20 half
+  //    of the old group's name.
+  //
+  // The old group's SECOND case ("the Source/Reload entries
+  // inside the document overflow ARE keyboard-operable") was NOT
+  // restatable in this file during ui-r2b: the seam's rows were
+  // `Semantics` + `GestureDetector` and owned no `Focus` node, so an open
+  // menu was not traversable. That was finding **UIR2B-M1**, and
+  // it is CLOSED by `ui-r2b-c1`: `_AisetChromeAction` is now a
+  // focusable control and the positive contract is pinned where it
+  // belongs, in `chrome_presentation_seam_test.dart` KB-01..KB-12 (tab stops,
+  // ENTER/SPACE activating the FOCUSED row's own command, Escape dismissing,
+  // focus returned to the opener, a disabled row refusing focus).
+  // Deliberately NOT re-asserted here: a §20 property pinned in two
+  // suites drifts, and the seam suite is the closer to the
+  // mechanism. The semantics shape that DOES reach an
+  // assistive technology is pinned in its place.
+  group('TB-T3b the single Tools… menu is exclusive, leaves no stale '
+      'chrome, and is keyboard-reachable', () {
+    /// Every menu surface the seam has mounted anywhere in the tree.
+    ///
+    /// A census rather than a lookup by name: "exactly one overflow" is
+    /// a statement about there being no SECOND list, which is what the
+    /// retired two-overflow independence pinned.
+    List<String> mountedMenus(WidgetTester tester) => find
+        .byWidgetPredicate((w) =>
+            w.key is ValueKey<String> &&
+            (w.key as ValueKey<String>).value.startsWith('chrome-menu:'))
+        .evaluate()
+        .map((e) => (e.widget.key as ValueKey<String>).value)
+        .toList();
+
+    /// The operation panels a command could have left open.
+    List<String> mountedPanels(WidgetTester tester) => const [
+          'source-panel',
+          'doctor-panel',
+          'export-panel',
+          'import-panel',
+          'lkg-panel',
+        ].where((n) => key(n).evaluate().isNotEmpty).toList();
+
+    testWidgets('opening Tools… mounts EXACTLY ONE menu, opens no panel, '
+        'and a second press and a dismissal each leave NOTHING '
+        'behind', (tester) async {
       await pumpEditor(tester);
-      expect(key('document-menu'), findsNothing);
-      expect(key('operations-menu'), findsNothing);
+      // The retired affordances render nothing at all, so a second list
+      // cannot come back beside the new one (§7).
+      expect(key('toolbar-document'), findsNothing,
+          reason: 'the inline document-tools overflow is retired (§7)');
+      expect(key('toolbar-operations'), findsNothing,
+          reason: 'the inline operations overflow is retired (§7)');
+      expect(mountedMenus(tester), isEmpty, reason: 'no menu is open');
+      expect(mountedPanels(tester), isEmpty,
+          reason: 'precondition: a fresh editor has no panel open, so the '
+              'census below cannot pass by accident');
 
-      await tester.tap(key('toolbar-document'), warnIfMissed: false);
-      await settle(tester);
-      expect(key('document-menu'), findsOneWidget);
-      expect(key('operations-menu'), findsNothing,
-          reason: 'row 1b: the two overflows have separate open bits');
+      await ToolsMenu.open(tester);
+      expect(mountedMenus(tester), <String>[ToolsMenu.menuKey],
+          reason: 'exactly one overflow presentation — the successor of '
+              '"the two overflows have separate open bits"');
+      expect(mountedPanels(tester), isEmpty,
+          reason: 'opening a LIST runs no command: no panel may be '
+              'mounted by the press itself');
+      ToolsMenu.expectOpen(tester);
 
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
+      // The same button closes it (it is a toggle, not a
+      // one-way opener), and nothing stale survives.
+      await tester.tap(ToolsMenu.button(), warnIfMissed: false);
       await settle(tester);
-      expect(key('document-menu'), findsOneWidget,
-          reason: 'opening More does not close the document list; they are '
-              'independent lists, not one exclusive menu');
-      expect(key('operations-menu'), findsOneWidget);
+      expect(mountedMenus(tester), isEmpty,
+          reason: 'the toggle tore the surface down');
+      ToolsMenu.expectClosed(tester);
+
+      // Re-open and dismiss through the SCRIM (the user's dismissal
+      // path), then check the census again: a dismissal must not
+      // leave a hidden list, a mounted panel, or an open command.
+      await ToolsMenu.open(tester);
+      expect(mountedMenus(tester), <String>[ToolsMenu.menuKey]);
+      await ToolsMenu.dismiss(tester);
+      expect(mountedMenus(tester), isEmpty,
+          reason: 'no stale menu state for the next press to inherit');
+      expect(mountedPanels(tester), isEmpty,
+          reason: 'dismissing a list is not a command and must not open '
+              'one either');
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the Source/Reload entries inside the document overflow '
-        'ARE keyboard-operable (they are `_FlatButton`s)', (tester) async {
+    testWidgets('the NEW command run is keyboard-reachable: ENTER on the '
+        'focused Tools… opens the menu with no pointer, and the open '
+        'entries publish their §D0 enablement to semantics',
+        (tester) async {
       await pumpEditor(tester);
-      await tester.tap(key('toolbar-document'), warnIfMissed: false);
+      final tools = ownFocusNode(tester, 'toolbar-tools');
+      expect(tools, isNotNull,
+          reason: 'the overflow is a command of §7\'s run, so it owns a '
+              'Focus node like every other control there');
+      tools!.requestFocus();
       await settle(tester);
-      expect(key('toolbar-source'), findsOneWidget);
+      expect(tools.hasFocus, isTrue);
 
-      final source = ownFocusNode(tester, 'toolbar-source');
-      expect(source, isNotNull, reason: 'the entry has a focus node');
-      source!.requestFocus();
-      await settle(tester);
-      expect(source.hasFocus, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await settle(tester);
-      expect(key('source-panel'), findsOneWidget,
-          reason: 'ENTER on the entry opens the Source panel and the list '
-              'closes with it (§D0)');
-      expect(key('document-menu'), findsNothing);
+      expect(ToolsMenu.list(), findsOneWidget,
+          reason: 'SPEC.md §20: the single overflow §7 introduced must be '
+              'reachable with the KEYBOARD — ENTER on the focused control '
+              'opens it exactly as a tap does');
+      ToolsMenu.expectOpen(tester);
+
+      // What an assistive technology sees of the open menu. The seam
+      // rows are `Semantics(button:, enabled:, label:)`, so the
+      // §D0 enablement of every entry — which is the whole point of
+      // the retired inline `_FlatButton` list — is still
+      // published, and it is published PER COMMAND.
+      //
+      // The rows own no Focus node, so this is NOT the
+      // traversal path the retired entries had: finding UIR2B-M1.
+      expect(ToolsMenu.entryEnabled(tester, 'toolbar-source'), isTrue,
+          reason: 'Source is a read command with no host seam');
+      expect(ToolsMenu.entryEnabled(tester, 'operations-doctor'), isTrue,
+          reason: 'UI-2a wired the Doctor seam');
+      for (final unwired in const ['operations-export', 'operations-import']) {
+        expect(ToolsMenu.entryEnabled(tester, unwired), isFalse,
+            reason: '$unwired stays a disabled command until its host seam '
+                'is wired (§D0) — and it is still announced, never hidden');
+      }
+      expect(ToolsMenu.entrySemantics(tester, 'operations-export'),
+          AisetEditorStrings.hintExportDisabled,
+          reason: 'the disabled entry names the missing seam, which '
+              'is amendment 40\'s honest-disabled contract');
+      expect(
+          tester
+              .widget<Semantics>(ToolsMenu.entry(tester, 'toolbar-source'))
+              .properties
+              .button,
+          isTrue,
+          reason: 'each row announces as a control, not as text');
+      expect(tester.takeException(), isNull);
     });
   });
 

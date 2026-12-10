@@ -53,6 +53,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -468,25 +469,64 @@ void main() {
   // -- the toolbar line -----------------------------------------------------
 
   group('UI-01 breakpoint: the toolbar reflows its command run', () {
-    // The TOP-LEVEL commands. `proposal_1.md` VISUAL row 1 moved
-    // Source and Reload into the `toolbar-document` overflow, so the
-    // row's five commands are Validate, Apply
-    // changes (N), Discard and the two overflows.
-    const List<String> buttons = [
-      'toolbar-validate',
-      'toolbar-apply',
-      'toolbar-revert',
-      'toolbar-document',
-      'toolbar-operations',
-    ];
+    // §7's TOP-LEVEL command run: six equal-width controls —
+    // Validate, Apply changes (N), Discard, Reload, Details and the one
+    // remaining overflow, `Tools…`. The two inline overflow
+    // buttons this list used to name (`toolbar-document`,
+    // `toolbar-operations`) are retired, and Reload plus the
+    // technical-details disclosure joined the row (§6/R4, §7).
+    const List<String> buttons = ToolbarRow.keys;
 
-    testWidgets('one run at 1600 px', (tester) async {
+    /// How many painted runs (horizontal lines) the command run
+    /// occupies: §7's fallback is a WRAP, so "the row fits" and
+    /// "the row is on one line" are different claims and this file
+    /// must not confuse them.
+    int runCount(WidgetTester tester) =>
+        <double>{for (final name in buttons) centerY(tester, name)}.length;
+
+    /// The controls that share the TOPMOST run.
+    int firstRunCount(WidgetTester tester) {
+      final top = <double>{for (final name in buttons) centerY(tester, name)}
+          .reduce((a, b) => a < b ? a : b);
+      return buttons
+          .where((name) => (centerY(tester, name) - top).abs() < 1.0)
+          .length;
+    }
+
+    testWidgets('at 1600 px the run packs several controls on one line, '
+        'keeps §7\'s order, and stays inside the capped form',
+        (tester) async {
       final controller = await openRenderController();
       final reported = await pumpEditor(tester, controller, kWideWidth);
-      for (final name in buttons.skip(1)) {
-        expect(dyBetween(tester, name, buttons.first), lessThanOrEqualTo(1),
-            reason: 'a wide toolbar fits every command on one line');
-      }
+      // ui-r2b restatement of the old "one run at 1600 px".
+      // §7 sizes EVERY control to the widest label of the group and
+      // VISUAL row 2 caps the form at 840 px, so the six cannot
+      // share one line at any shipped width: the row takes the
+      // compact-width fallback the user chose (2026-12-09).
+      // What the old case really protected is that a
+      // WIDE surface does not fragment the command run — that is
+      // pinned below, against the narrow breakpoint's behavior
+      // rather than against a pixel count.
+      expect(firstRunCount(tester), greaterThanOrEqualTo(2),
+          reason: 'a wide surface puts as many of the equal-width controls '
+              'on one line as the 840-capped form holds; one per line at '
+              '1600 px would mean the row ignores its width');
+      expect(runCount(tester), lessThan(buttons.length),
+          reason: 'and the run is NOT a one-control-per-line cascade '
+              'at the wide breakpoint');
+      // §7's order survives the wrap: reading the
+      // controls by (top, then left) must give the declared order.
+      final ordered = <String>[...buttons]
+        ..sort((a, b) {
+          final ra = rectAt(tester, a);
+          final rb = rectAt(tester, b);
+          return (ra.top - rb.top).abs() > 1.0
+              ? ra.top.compareTo(rb.top)
+              : ra.left.compareTo(rb.left);
+        });
+      expect(ordered, buttons,
+          reason: 'wrapping re-flows the command run, it does not '
+              're-order it');
       expectInsideTree(tester, buttons);
       expectNoOverflow(reported, kWideWidth);
     });
@@ -496,9 +536,14 @@ void main() {
       final controller = await openRenderController();
       final reported = await pumpEditor(tester, controller, kNarrowWidth);
       final firstRun = rectAt(tester, buttons.first);
-      expect(centerY(tester, 'toolbar-operations'), greaterThan(firstRun.bottom),
+      // §7: the overflow is the LAST control of the run, so
+      // it is the one that wraps below the first when the row is
+      // narrow (the retired `toolbar-operations` held that place).
+      expect(centerY(tester, 'toolbar-tools'), greaterThan(firstRun.bottom),
           reason: 'the command that does not fit must wrap BELOW the run '
               'instead of being clipped at the surface edge');
+      expect(runCount(tester), greaterThan(1),
+          reason: 'the narrow surface really does force more than one run');
       expectInsideTree(tester, buttons);
       expectNoOverflow(reported, kNarrowWidth);
     });

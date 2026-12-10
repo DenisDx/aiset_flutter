@@ -380,27 +380,37 @@ void main() {
           reason: 'a non-interactive indicator creates no Focus node on the '
               'walk');
 
-      // A DISABLED command button is a `_FlatButton`
-      // with `onTap: null`: the shipped example is `Apply` on
-      // a clean document, drawn by `_ToolbarButton`
-      // (OUT of this slice's scope), so the disabled
-      // case is proven on the toolbar's own
-      // `_FlatButton` overflow entry: with no `exportSink`
-      // seam the §D0 rule makes `operations-export` a
-      // disabled button.
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
+      // A DISABLED command button is a control that owns a
+      // focus node and REFUSES it. Before ui-r2b the shipped
+      // example was the `_FlatButton` entry
+      // `operations-export` inside the inline operations overflow;
+      // §7 retired that overflow and its entries are now the
+      // seam's rows, which own NO focus node at all (finding
+      // UIR2B-M1), so they cannot demonstrate this rule.
+      // The equivalent live case is `toolbar-apply` on a CLEAN
+      // document: `_ToolbarButton` builds the same
+      // `Focus(canRequestFocus: enabled)` shape, and this
+      // asserts the framework-side consequence
+      // (`requestFocus()` is refused), which is one step past
+      // the `canRequestFocus` read that
+      // `editor_toolbar_keyboard_tb_test.dart`'s last TB-T3 case
+      // makes.
       await settle(tester);
-      expect(key('operations-export'), findsOneWidget);
-      final export = Focus.maybeOf(tester.element(key('operations-export')));
-      expect(export, isNotNull,
-          reason: 'the overflow entry is a _FlatButton, so it owns a '
+      expect(key('toolbar-apply'), findsOneWidget);
+      expect(controller.isDirty, isFalse,
+          reason: 'precondition: a clean draft is what makes Apply '
+              'a command with no callback');
+      final apply = Focus.maybeOf(tester.element(key('toolbar-apply')));
+      expect(apply, isNotNull,
+          reason: 'the disabled command is still a control, so it owns a '
               'Focus node');
-      expect(export!.canRequestFocus, isFalse,
+      expect(apply!.canRequestFocus, isFalse,
           reason: 'but a disabled one asks for no focus '
-              '(_FlatButton: canRequestFocus: enabled)');
-      export.requestFocus();
+              '(_ToolbarButton: canRequestFocus: enabled, the '
+              'rule _FlatButton gave the overflow entries)');
+      apply.requestFocus();
       await tester.pump();
-      expect(export.hasFocus, isFalse,
+      expect(apply.hasFocus, isFalse,
           reason: 'requesting it is refused, so the keyboard can never land on a '
               'command that has no callback');
       expect(controller.pendingOperations, isEmpty);

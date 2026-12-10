@@ -95,15 +95,16 @@ void main() {
   Finder key(String keyName) =>
       find.byKey(ValueKey<String>(keyName), skipOffstage: false);
 
-  /// The `Semantics` node of the disclosure. `_TapArea` carries its
-  /// key on the inner `KeyedSubtree`, so the control's semantics is
-  /// the ANCESTOR (the same shape every other `_TapArea`-wrapped
-  /// control in this suite is read).
-  Semantics toggleSemantics(WidgetTester tester) => tester.widget<Semantics>(
-      find
-          .ancestor(
-              of: key('details-technical-toggle'), matching: find.byType(Semantics))
-          .first);
+  /// The `Semantics` node of the disclosure.
+  ///
+  /// ui-r2b (`proposal_ui_update1.md` §7): the disclosure moved from the
+  /// tree body (where `_TapArea` carried the key on a `KeyedSubtree`
+  /// INSIDE its `Semantics`, so the node was an ANCESTOR) into the
+  /// toolbar's `_ToolbarButton`, which carries the stable key
+  /// ON the `Semantics` node itself. Same control, same
+  /// announcement, one level closer to the widget that makes it.
+  Semantics toggleSemantics(WidgetTester tester) =>
+      tester.widget<Semantics>(key('details-technical-toggle'));
 
   /// Taps the disclosure and asserts the OBSERVABLE
   /// consequence, so a test never measures a state it only
@@ -519,6 +520,19 @@ void main() {
         const double surfaceHeight = 320;
         await pumpEditor(tester, width: width, height: surfaceHeight);
         // Fold /ui away first, so the reveal has real work to do.
+        //
+        // ui-r2b (§7) made this fold need a scroll: the
+        // disclosure control joined the toolbar's command run, so on
+        // this short surface the run plus its caption line occupy
+        // most of the viewport and the `/ui` row sits below the
+        // fold. A tap aimed at an off-screen toggle is silently
+        // absorbed by whatever is on screen and the section
+        // never folds, which is exactly the precondition
+        // failure this case must not paper over. So the row is
+        // brought on stage first and the tap is then a
+        // real pointer press on the real control.
+        await tester.ensureVisible(key('row-toggle:/ui'));
+        await tester.pump();
         await tester.tap(key('row-toggle:/ui'), warnIfMissed: false);
         await tester.pump();
         expect(key('node-row:/ui/volume'), findsNothing,

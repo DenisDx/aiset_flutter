@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/l10n_goldens.dart';
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 // Report2/AISET-9 — "the search field is rendered but cannot be
 // focused": a pointer click is ignored, Tab jumps past it, and the
@@ -34,10 +35,15 @@ import 'test_utils/render_fixtures.dart';
 //    it that way, and AF-05 pins the consequence in the
 //    host that actually installs the
 //    `Shortcuts`: a REAL Tab from the app root reaches the
-//    field through the package's own `MaterialApp` shell, and the
-//    stops before it are the three command-run controls
-//    (`toolbar-validate`, `toolbar-document`,
-//    `toolbar-operations`) — measured, not assumed.
+//    field through the package's own `MaterialApp` shell, and every
+//    stop before it is a control of §7's command run.
+//    Since ui-r2b the run is SIX controls, of which the
+//    LIVE ones on a clean draft are `toolbar-validate`
+//    (where focus starts), `toolbar-reload`,
+//    `details-technical-toggle` and `toolbar-tools`
+//    — the disclosure is now one of them (§7), and Apply/Discard
+//    are disabled and therefore not stops at all. Measured, not
+//    assumed.
 //  * SEMANTICS. This one is a REAL, measured
 //    defect. `EditableText` publishes
 //    `enabled: _hasInputConnection`
@@ -145,30 +151,68 @@ void main() {
               'the whole buffer');
     });
 
-    testWidgets('the tap is not absorbed by the chrome '
-        'tap-outside Listener: the field keeps the focus it just '
-        'took', (tester) async {
-      // The pinned field bar is wrapped in the toolbar's
-      // tap-outside `Listener` (§D0). A `Listener`
-      // observes a pointer-down without winning the
-      // gesture arena, so the same down must still focus the
-      // field — the ordering that makes "tapping the
-      // field closes `More`" AND "tapping the field focuses it" both
-      // true.
+    testWidgets('the tap is not absorbed by the chrome that closes an '
+        'overflow: with no popup open ONE tap on the field focuses it, '
+        'and the popup dismissal never leaves the field stuck',
+        (tester) async {
+      // ui-r2b (`proposal_ui_update1.md` §7) split the ONE claim
+      // this case made into the two it now makes, because the
+      // dismissal mechanism changed:
+      //
+      //  * the retired inline `toolbar-operations` list answered a
+      //    tap-outside with the toolbar's `Listener`, which OBSERVES a
+      //    pointer-down without winning the arena — so the SAME down
+      //    both closed the list and focused the field;
+      //  * §7 presents the single `toolbar-tools` menu through the §2
+      //    seam, whose floating modes own a MODAL scrim/route
+      //    barrier. A modal barrier is supposed to take the tap:
+      //    the press that dismisses the menu is therefore
+      //    absorbed by design, and `PIN-04`
+      //    (`editor_pinned_chrome_ui1_test.dart`) is the authority for
+      //    that half — including "no command under the scrim
+      //    fires", which the listener never gave.
+      //
+      // What AISET-9 actually complained about, and what stays pinned
+      // here, is that the chrome's close-handler never swallows the
+      // FIELD's own tap. So: one strict tap focuses it.
       await pumpEditor(tester);
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(key('operations-menu'), findsOneWidget,
-          reason: 'precondition: `More` is open');
+      ToolsMenu.expectClosed(tester);
+      // NO `warnIfMissed: false`, as shipped: a tap that hits nothing is
+      // exactly the reported defect.
       await tester.tap(key('search-field'));
       await settle(tester);
-      expect(key('operations-menu'), findsNothing,
-          reason: 'the pinned field is outside the toolbar subtree, so the '
-              'tap-outside rule closes `More` (the shipped UI-1 '
-              'PIN-04 behavior, unchanged)');
       expect(field(tester).focusNode.hasFocus, isTrue,
-          reason: 'and the SAME tap still focuses the field: observing '
-              'and focusing are not exclusive');
+          reason: 'the pointer tap must FOCUS the field while no popup '
+              'is open (AISET-9\'s "the click is ignored"); the tap-outside '
+              'rule must not eat it');
+      await tester.enterText(key('search-field'), 'volume');
+      await settle(tester);
+      expect(field(tester).controller.text, 'volume',
+          reason: 'the focused field takes the query, so the stop it '
+              'landed on is a live text box');
+
+      // And the other half: a press aimed at the field while the menu is
+      // open is an OUTSIDE tap. It closes the menu (§7's seam
+      // modality, the successor of the listener rule) and the
+      // field is reachable immediately afterwards —
+      // i.e. the dismissal does not leave the chrome stuck.
+      await tester.tap(key('toolbar-tools'), warnIfMissed: false);
+      await settle(tester);
+      expect(ToolsMenu.list(), findsOneWidget,
+          reason: 'precondition: the Tools… menu is open');
+      await tester.tap(key('search-field'));
+      await settle(tester);
+      expect(ToolsMenu.list(), findsNothing,
+          reason: 'tapping the pinned field is an outside tap for the menu: '
+              'the field is not part of the toolbar subtree, exactly as '
+              'the old body column was (UI-1 PIN-04, unchanged in meaning)');
+      await tester.tap(key('search-field'));
+      await settle(tester);
+      expect(field(tester).focusNode.hasFocus, isTrue,
+          reason: 'the NEXT press focuses the field: a dismissal is a '
+              'dismissal, not a stuck barrier that keeps swallowing '
+              'taps');
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -295,19 +339,53 @@ void main() {
     });
 
     testWidgets('the traversal order follows the PAINTED chrome order: the '
-        'command run, then the search field, then the technical-details '
-        'disclosure', (tester) async {
+        'command run (its last control being the technical-details '
+        'disclosure and then Tools…), then the search field, then the tree '
+        'rows', (tester) async {
       await pumpEditor(tester);
       expect(await focusNamed(tester, 'toolbar-validate'), isTrue,
           reason: 'precondition: start the walk from the command run');
       final labels = await walkFrom(tester);
       final fieldIndex = labels.indexOf('search-field');
-      final toggleIndex = labels.indexWhere((l) => l.startsWith('details-technical-toggle'));
+      final toggleIndex =
+          labels.indexWhere((l) => l.startsWith('details-technical-toggle'));
       expect(fieldIndex, greaterThanOrEqualTo(0),
           reason: 'the field is in the order at all: $labels');
-      expect(toggleIndex, greaterThan(fieldIndex),
-          reason: 'the disclosure is the pinned row AFTER the field bar '
-              '(item 6), so Tab follows the visual stack: $labels');
+      // §7 moved the disclosure INTO the command run, so its
+      // traversal position moved with it: it is now a
+      // stop of the run, i.e. BEFORE the field bar, and not a
+      // pinned row after it. The claim this case protected —
+      // "Tab follows the visual stack" — is unchanged and is
+      // what the assertion below states in §7's terms.
+      expect(toggleIndex, greaterThanOrEqualTo(0),
+          reason: 'the disclosure is a traversal stop at all: $labels');
+      expect(toggleIndex, lessThan(fieldIndex),
+          reason: 'the disclosure is a control of the command '
+              'run (§7), so the run — and with it the '
+              'disclosure — is traversed before the field bar that '
+              'sits below it: $labels');
+      // The run is traversed AS a run: the controls that are
+      // LIVE on this (clean) document come before the field, in
+      // painted order — `toolbar-validate` is where the
+      // walk starts, so it is not one of the stops.
+      final runStops = labels.take(fieldIndex).toList();
+      expect(runStops, containsAllInOrder(<String>[
+        'toolbar-reload',
+        'details-technical-toggle',
+        'toolbar-tools',
+      ]),
+          reason: '§7\'s run is one traversal group and the '
+              'disclosure is inside it, ahead of the field bar: $labels');
+      // NON-VACUITY: Apply and Discard are DISABLED on a clean
+      // document, and a disabled command is not a tab stop at
+      // all (SPEC §20 / HUI-09). If the walk DID pass through them
+      // here, the order claim above would be a statement about a
+      // broken focus model, not about §7.
+      for (final disabled in const ['toolbar-apply', 'toolbar-revert']) {
+        expect(runStops, isNot(contains(disabled)),
+            reason: '$disabled is disabled on a clean draft, so it must not '
+                'be a stop: $labels');
+      }
       // And the field is reached BEFORE any
       // tree-row control: the report's complaint was that
       // traversal passed the field on its way to the rows.
@@ -450,18 +528,33 @@ void main() {
       // answers to `requestFocus()`.
       expect(fieldNode.hasFocus, isTrue,
           reason: 'the traversal stop IS the field: it holds focus');
-      // And the route it took is the CHROME route: every
-      // stop before the field is a command-run control, so Tab did
+      // The route it took is the CHROME route: every
+      // stop before the field is a control of the command run, so Tab did
       // not detour through the tree on its way to the field
       // (that detour is literally what AISET-9 reports).
+      //
+      // §7 restated the membership of that run
+      // (Reload and the technical-details disclosure joined it
+      // and the two overflow buttons became one), so the
+      // old prefix test `'toolbar-'` would now fail on the
+      // disclosure — a control whose key predates §7 and whose
+      // name is not a `toolbar-*` name. What the clause
+      // protects is "a control of the run", so it is
+      // stated that way, against §7's own list of six.
       final beforeField = stops.take(stops.length - 1).toList();
       expect(beforeField, isNotEmpty,
           reason: 'the walk started somewhere: $stops');
       for (final stop in beforeField) {
-        expect(stop.startsWith('toolbar-'), isTrue,
+        expect(ToolbarRow.keys, contains(stop),
             reason: 'Tab from the app root must cross the command run and '
                 'then the field, never a tree row first: $stops');
       }
+      // NON-VACUITY: the disclosure really is one of the stops
+      // crossed, because §7 put it in the run. Without this the
+      // loop above could pass on a run that lost a control.
+      expect(beforeField, contains('details-technical-toggle'),
+          reason: 'the disclosure is part of the run Tab crosses '
+              'on its way to the field (§7): $stops');
 
       // And typing into it works afterwards. `enterText`
       // drives the framework's text-input channel the same way a

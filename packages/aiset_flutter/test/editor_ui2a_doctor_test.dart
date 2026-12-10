@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/l10n_goldens.dart';
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 // Stage-4 slice UI-2a (`proposal_stage4_service_operations.md` §D3,
 // `SPEC.md` amendment 14, acceptance DOC-01): the DISPLAY half of the
@@ -120,14 +121,20 @@ void main() {
           find.descendant(of: key(keyName), matching: find.byType(Text)))
       .data!;
 
-  /// Opens the Doctor panel through the overflow command and
-  /// settles its diagnosis.
+  /// Opens the Doctor panel through the `Tools…` menu and settles
+  /// its diagnosis.
+  ///
+  /// ui-r2b retarget (`proposal_ui_update1.md` §7): the inline
+  /// `toolbar-operations` overflow this helper pressed is retired, and
+  /// its list key `operations-menu` is replaced by the seam's own
+  /// `chrome-menu:toolbar-tools`. The Doctor entry is addressed by its
+  /// painted label, so this stays a statement about DOCTOR whatever
+  /// position the §7 list holds it at.
   Future<void> openDoctor(WidgetTester tester) async {
-    await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-    await settle(tester);
-    expect(key('operations-menu'), findsOneWidget,
-        reason: 'precondition: the overflow is open');
-    await tester.tap(key('operations-doctor'), warnIfMissed: false);
+    await ToolsMenu.open(tester);
+    expect(ToolsMenu.list(), findsOneWidget,
+        reason: 'precondition: the menu is open');
+    await ToolsMenu.tapEntry(tester, 'operations-doctor');
     await settle(tester);
   }
 
@@ -139,36 +146,33 @@ void main() {
       await pumpEditor(tester, h.controller);
       expect(key('doctor-panel'), findsNothing, reason: 'closed by default');
 
-      // The UI-1 §B order: Import/Export stay disabled until the host wires
-      // their seam, Doctor is enabled (UI-2a) and LKG is enabled (UI-5),
-      // each with its enabled `hint*` resource, not the `hint*Disabled` one.
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(textUnder(tester, 'operations-doctor'), AisetEditorStrings.actionDoctor);
-      expect(tester.widget<Semantics>(key('operations-doctor')).properties.enabled,
-          isTrue,
+      // The UI-1 §B order, now inside the ONE `Tools…` menu (§7):
+      // Import/Export stay disabled until the host wires their seam,
+      // Doctor is enabled (UI-2a) and LKG is enabled (UI-5), each with
+      // its enabled `hint*` resource, not the `hint*Disabled` one.
+      await ToolsMenu.open(tester);
+      expect(ToolsMenu.entryLabel(tester, 'operations-doctor'),
+          AisetEditorStrings.actionDoctor);
+      expect(ToolsMenu.entryEnabled(tester, 'operations-doctor'), isTrue,
           reason: 'UI-2a wires the Doctor seam, so §D0 lets the entry act');
-      expect(
-          tester.widget<Semantics>(key('operations-doctor')).properties.label,
+      expect(ToolsMenu.entrySemantics(tester, 'operations-doctor'),
           AisetEditorStrings.hintDoctor);
       for (final stillDisabled in const [
         'operations-import',
         'operations-export',
       ]) {
-        expect(tester.widget<Semantics>(key(stillDisabled)).properties.enabled,
-            isFalse,
+        expect(ToolsMenu.entryEnabled(tester, stillDisabled), isFalse,
             reason: '$stillDisabled stays a disabled command until its own '
                 'slice wires its seam (§D0)');
       }
       // UI-5 made LKG a real command too (§D4: a live read-only query
       // needs no host seam), so it joins Doctor as an ENABLED entry.
-      expect(tester.widget<Semantics>(key('operations-lkg')).properties.enabled,
-          isTrue,
+      expect(ToolsMenu.entryEnabled(tester, 'operations-lkg'), isTrue,
           reason: 'operations-lkg is ENABLED since UI-5 (§D4: the command '
               'is always available and runs on demand)');
       // The list is still open here: a disabled tap changes nothing
       // (UI-1's pinned behavior) and the doctor entry is the next action.
-      await tester.tap(key('operations-doctor'), warnIfMissed: false);
+      await ToolsMenu.tapEntry(tester, 'operations-doctor');
       await settle(tester);
 
       expect(key('panel'), findsOneWidget,
@@ -178,8 +182,9 @@ void main() {
       expect(textUnder(tester, 'panel-close'), AisetEditorStrings.panelClose);
       expect(tester.widget<Text>(key('panel-title')).data,
           AisetEditorStrings.doctorTitle);
-      expect(key('operations-menu'), findsNothing,
-          reason: 'the overflow is gone once Doctor was selected');
+      expect(ToolsMenu.list(), findsNothing,
+          reason: 'the menu is gone once Doctor was selected (§7: selecting '
+              'an entry closes the menu it came from)');
       expect(tester.takeException(), isNull);
 
       // The §D0 close affordance.

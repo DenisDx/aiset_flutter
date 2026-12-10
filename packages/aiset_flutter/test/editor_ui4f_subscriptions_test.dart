@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/fixtures.dart';
 import 'test_utils/l10n_goldens.dart';
+import 'test_utils/tools_menu.dart';
 
 // Stage-4 slice 4f (`proposal_stage4_service_operations.md` step 4f,
 // `SPEC.md` amendment 8): the OPEN editor live-updates from
@@ -310,10 +311,11 @@ void main() {
       )));
       await settle(tester);
 
-      // Open the Import review.
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      await tester.tap(key('operations-import'), warnIfMissed: false);
+      // Open the Import review — since ui-r2b
+      // (`proposal_ui_update1.md` §7) through the ONE
+      // `toolbar-tools` menu, addressing the entry by its painted
+      // label rather than by the retired inline key.
+      await ToolsMenu.openAndTap(tester, 'operations-import');
       await settle(tester);
       expect(key('import-panel'), findsOneWidget,
           reason: 'precondition: the review body is open and settled');

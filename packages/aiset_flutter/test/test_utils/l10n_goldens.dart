@@ -542,10 +542,10 @@ abstract final class AisetEditorStrings {
 
   /// The toolbar overflow command gathering the four document
   /// operations.
-  static const String actionOperations = 'More';
+  static const String actionOperations = 'Tools…';
 
   /// The hint of the overflow command.
-  static const String hintOperations = 'More document operations';
+  static const String hintOperations = 'Tools: the raw source view, export, import, doctor and the last-known-good copy';
 
   /// The overflow entry of the Import JSON5 operation.
   static const String actionImport = 'Import JSON5';
@@ -824,10 +824,10 @@ abstract final class AisetEditorStrings {
       "Document tools: the raw source view and rereading the document";
   /// (detailsTechnicalShow) — VISUAL row 2: the collapsed label of the
   /// editor's global technical-details disclosure (`details-technical-toggle`).
-  static const String detailsTechnicalShow = "Show technical details";
+  static const String detailsTechnicalShow = "Details";
   /// (detailsTechnicalHide) — VISUAL row 2: the expanded label of the same
   /// disclosure, so the control always names what its next tap does.
-  static const String detailsTechnicalHide = "Hide technical details";
+  static const String detailsTechnicalHide = "Hide details";
   /// (hintTechnicalDetails) — the disclosure's semantics hint: keys/types
   /// live in the details, security/read-only/pending/error chips never do.
   static const String hintTechnicalDetails =

@@ -12,6 +12,8 @@ import 'package:aiset_flutter/src/widgets/chrome_presentation.dart'
         AisetOverlayHost,
         kAisetMaterialLocalizationsTypeName;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
+import 'package:flutter/services.dart'
+    show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -791,6 +793,642 @@ void main() {
     });
   });
 
+  // -- the §20 keyboard path (ui-r2b-c1, finding UIR2B-M1) --------------------------
+
+  group('SPEC §20: a chrome control is keyboard-operable, and a floating '
+      'presentation takes the keyboard and hands it back', () {
+    /// Two wired rows and one DISABLED command (§D0), each with the
+    /// `keyName` a real consumer owns.
+    List<AisetChromeMenuItem> kbItems(List<String> calls) =>
+        <AisetChromeMenuItem>[
+          AisetChromeMenuItem(
+              keyName: 'alpha',
+              label: AisetEditorStrings.actionShowSource,
+              onTap: () => calls.add('alpha')),
+          AisetChromeMenuItem(
+              keyName: 'beta',
+              label: AisetEditorStrings.actionReload,
+              onTap: () => calls.add('beta')),
+          const AisetChromeMenuItem(
+              keyName: 'gamma', label: 'not wired in this build'),
+        ];
+
+    String? primaryLabel(WidgetTester tester) =>
+        FocusManager.instance.primaryFocus?.debugLabel;
+
+    /// The row's OWN node, read through its positional key: the row is the
+    /// `Focus` widget's child, so this answers the control and not the
+    /// ambient scope.
+    FocusNode rowNode(WidgetTester tester, String menu, int index) =>
+        Focus.of(tester.element(key('chrome-menu-item:$menu:$index')));
+
+    /// Whether the node behind [keyName] is a member of the DEFAULT traversal:
+    /// it owns a node, that node accepts focus, and it is not skipped. The
+    /// three-part test `editor_toolbar_keyboard_tb_test.dart` applies to the
+    /// toolbar, restated here because a shared helper may not
+    /// grow assertions into a suite it does not own.
+    bool isTabStop(WidgetTester tester, String keyName) {
+      final FinderResult<Element> found = key(keyName).evaluate();
+      if (found.isEmpty) return false;
+      final FocusNode? node = Focus.maybeOf(found.first);
+      return node != null && node.canRequestFocus && !node.skipTraversal;
+    }
+
+    /// Opens [owner]'s presentation with the KEYBOARD and nothing else.
+    Future<void> openWithEnter(
+      WidgetTester tester,
+      FocusNode opener,
+      List<String> calls,
+    ) async {
+      opener.requestFocus();
+      await settle(tester);
+      expect(opener.hasFocus, isTrue,
+          reason: 'precondition: the opener is the keyboard owner');
+      final before = calls.length;
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(calls.length, greaterThan(before),
+          reason: 'the opener itself must answer ENTER (the host half of the '
+              'pair; without it the cases below measure nothing)');
+    }
+
+    testWidgets('KB-01 the rows of an OPEN floating menu are real tab '
+        'stops, and the disabled row is NOT one (§20 + §D0)', (tester) async {
+      final calls = <String>[];
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      await tester.pumpWidget(theatreTree(
+          KbOwner(
+              keyName: 'kb-01',
+              isMenu: true,
+              calls: calls,
+              items: kbItems(calls),
+              openerNode: opener,
+              anchor: anchor),
+          onTreeTap: () => treeTaps++));
+      await settle(tester);
+      expect(key('chrome-menu:kb-01'), findsNothing);
+      expect(isTabStop(tester, 'chrome-menu-item:kb-01:0'), isFalse,
+          reason: 'non-vacuity: a row that is not mounted is not a stop, so '
+              'the census below can only pass with the menu OPEN');
+
+      await openWithEnter(tester, opener, calls);
+      expect(key('chrome-menu:kb-01'), findsOneWidget,
+          reason: 'precondition: ENTER on the focused opener opened the menu');
+
+      for (final int index in <int>[0, 1]) {
+        expect(isTabStop(tester, 'chrome-menu-item:kb-01:$index'), isTrue,
+            reason: 'SPEC.md §20: row $index must be usable with the keyboard. '
+                'Before ui-r2b-c1 this file owned NO `Focus` widget at all, so '
+                'no chrome control was reachable without a pointer — the '
+                '§20 regression finding UIR2B-M1 reported');
+      }
+
+      final disabled = rowNode(tester, 'kb-01', 2);
+      expect(disabled.canRequestFocus, isFalse,
+          reason: '§D0: an entry with no callback is a DISABLED command, so it '
+              'must not become a tab stop the keyboard can land on');
+      disabled.requestFocus();
+      await settle(tester);
+      expect(disabled.hasFocus, isFalse,
+          reason: 'it really refuses the keyboard, it does not merely claim to');
+      expect(calls, ['opener'],
+          reason: 'and landing on it fires no command');
+      opener.dispose();
+    });
+
+    testWidgets('KB-02 mounting the menu TAKES the keyboard and lands '
+        'on the first ENABLED row, never on a disabled one and never on the '
+        'host (STEP 2)', (tester) async {
+      final calls = <String>[];
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      await tester.pumpWidget(theatreTree(
+          KbOwner(
+              keyName: 'kb-02',
+              isMenu: true,
+              calls: calls,
+              // Row 0 is the DISABLED one, so "the first row" and "the first
+              // ENABLED row" are different answers here.
+              items: <AisetChromeMenuItem>[
+                const AisetChromeMenuItem(
+                    keyName: 'gamma', label: 'not wired in this build'),
+                AisetChromeMenuItem(
+                    keyName: 'alpha',
+                    label: AisetEditorStrings.actionShowSource,
+                    onTap: () => calls.add('alpha')),
+              ],
+              openerNode: opener,
+              anchor: anchor),
+          onTreeTap: () => treeTaps++));
+      await settle(tester);
+      await openWithEnter(tester, opener, calls);
+
+      expect(key('chrome-menu-item:kb-02:name:alpha'), findsOneWidget,
+          reason: 'precondition: the menu is mounted');
+      expect(rowNode(tester, 'kb-02', 1).hasFocus, isTrue,
+          reason: 'the user pressed ENTER on `Tools…` and must land INSIDE the '
+              'menu on a row they can actually fire');
+      expect(rowNode(tester, 'kb-02', 0).hasFocus, isFalse,
+          reason: 'the disabled row 0 is skipped, which is what makes '
+              'the assertion above about ENABLEMENT and not about order');
+      expect(opener.hasFocus, isFalse,
+          reason: 'the surface holds the keyboard now, not the opener');
+      opener.dispose();
+    });
+
+    testWidgets('KB-03 ENTER fires the FOCUSED row\'s OWN command — a '
+        'different row fires a different command (b)', (tester) async {
+      final calls = <String>[];
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      await tester.pumpWidget(theatreTree(
+          KbOwner(
+              keyName: 'kb-03',
+              isMenu: true,
+              calls: calls,
+              items: kbItems(calls),
+              openerNode: opener,
+              anchor: anchor),
+          onTreeTap: () => treeTaps++));
+      await settle(tester);
+      await openWithEnter(tester, opener, calls);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      // The measured ORDER, pinned rather than assumed: `dismiss()`
+      // only STARTS the theatre's out-transition, so the picked command runs
+      // immediately and the owner is told the presentation closed when
+      // the surface is actually gone. A keyboard pick is therefore never
+      // delayed behind the animation.
+      expect(calls, ['opener', 'alpha', 'onClose'],
+          reason: 'row 0 was focused, so row 0\'s OWN command ran, the menu '
+              'dismissed, and the command was not queued behind the '
+              'out-transition');
+      expect(key('chrome-menu:kb-03'), findsNothing,
+          reason: 'picking a row closes the menu');
+      expect(FocusManager.instance.primaryFocus, same(opener),
+          reason: 'STEP 3: the keyboard goes back to the control that '
+              'opened the surface, so a keyboard user keeps their place');
+
+      // Re-open, move the focus to row 1, and fire: a
+      // DIFFERENT command must run, which is what separates
+      // "ENTER activates the focused entry" from "ENTER activates row 0".
+      calls.clear();
+      await openWithEnter(tester, opener, calls);
+      rowNode(tester, 'kb-03', 1).requestFocus();
+      await settle(tester);
+      expect(rowNode(tester, 'kb-03', 1).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(calls, contains('beta'),
+          reason: 'the command that ran is the FOCUSED row\'s, not a fixed one');
+      expect(calls, isNot(contains('alpha')),
+          reason: 'and row 0\'s command did not fire from row 1');
+      opener.dispose();
+    });
+
+    testWidgets('KB-04 SPACE activates the same command, once, and '
+        'the event stops at the control (c)', (tester) async {
+      final calls = <String>[];
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      // A host that installs the platform bindings, i.e. what a real
+      // keyboard user has: `WidgetsApp` maps `Space` to
+      // `ActivateIntent` (and on the web to a page scroll as well).
+      // The bare tree the other cases use has NO bindings at all, which is
+      // exactly why the assertion below would be vacuous there.
+      await tester.pumpWidget(theatreTree(
+          Shortcuts(
+            shortcuts: <ShortcutActivator, Intent>{
+              const SingleActivator(LogicalKeyboardKey.space):
+                  const PrioritizedIntents(orderedIntents: <Intent>[
+                ActivateIntent(),
+                ScrollIntent(
+                    direction: AxisDirection.down,
+                    type: ScrollIncrementType.page),
+              ]),
+            },
+            child: Actions(
+              actions: <Type, Action<Intent>>{
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                    onInvoke: (ActivateIntent intent) =>
+                        calls.add('framework-activate')),
+                ScrollIntent: CallbackAction<ScrollIntent>(
+                    onInvoke: (ScrollIntent intent) => calls.add('framework-scroll')),
+              },
+              child: KbOwner(
+                  keyName: 'kb-04',
+                  isMenu: true,
+                  calls: calls,
+                  items: kbItems(calls),
+                  openerNode: opener,
+                  anchor: anchor),
+            ),
+          ),
+          onTreeTap: () => treeTaps++));
+      await settle(tester);
+      opener.requestFocus();
+      await settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await settle(tester);
+      expect(key('chrome-menu:kb-04'), findsOneWidget,
+          reason: 'precondition: SPACE on the opener opened the menu');
+      expect(calls, isNot(contains('framework-activate')),
+          reason: 'non-vacuity: the ambient ActivateIntent binding is live in '
+              'this host, so its absence below is the control handling the key');
+
+      calls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await settle(tester);
+      expect(calls, contains('alpha'),
+          reason: 'SPEC.md §20: SPACE activates the focused command, as '
+              'the retired inline `_FlatButton` entries did');
+      expect(calls.where((String c) => c == 'alpha'), hasLength(1),
+          reason: 'exactly ONCE — a `handled` keyDown must not also be '
+              'activated by the framework on the same node');
+      expect(calls, isNot(contains('framework-scroll')),
+          reason: 'and the key stopped at the control, so it cannot page the '
+              'panel body the surface scrolls in');
+      opener.dispose();
+    });
+
+    testWidgets('KB-05 ESCAPE dismisses the theatre surface and returns '
+        'the keyboard to the opener (d)+(e)', (tester) async {
+      final calls = <String>[];
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      await tester.pumpWidget(theatreTree(
+          KbOwner(
+              keyName: 'kb-05',
+              isMenu: true,
+              calls: calls,
+              items: kbItems(calls),
+              openerNode: opener,
+              anchor: anchor),
+          onTreeTap: () => treeTaps++));
+      await settle(tester);
+      await openWithEnter(tester, opener, calls);
+      expect(key('chrome-menu:kb-05'), findsOneWidget);
+      expect(rowNode(tester, 'kb-05', 0).hasFocus, isTrue,
+          reason: 'precondition: the surface holds the keyboard, which is what '
+              'makes `Escape` the surface\'s key');
+
+      calls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(key('chrome-menu:kb-05'), findsNothing,
+          reason: 'SPEC.md §20: `Escape` dismisses a keyboard-opened popup — the '
+              'single key a keyboard user reaches for, and it dismissed nothing before '
+              'ui-r2b-c1');
+      expect(calls, ['onClose'],
+          reason: 'one dismissal, reported once, and no command ran');
+      expect(FocusManager.instance.primaryFocus, same(opener),
+          reason: 'STEP 3: focus RETURNS to `Tools…`. Without this the keyboard '
+              'user is dumped at the root of the tree and has '
+              'to traverse the whole editor again');
+      expect(treeTaps, 0, reason: 'dismissing is not a command on the tree');
+      opener.dispose();
+    });
+
+    testWidgets('KB-06 ESCAPE on the host-route path pops the route exactly '
+        'once and returns the keyboard', (tester) async {
+      final calls = <String>[];
+      final observer = _RecordingObserver();
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      await tester.pumpWidget(hostDialogTree(
+          KbOwner(
+              keyName: 'kb-06',
+              isMenu: true,
+              calls: calls,
+              items: kbItems(calls),
+              openerNode: opener,
+              anchor: anchor),
+          rootObserver: observer));
+      await settle(tester);
+      await openWithEnter(tester, opener, calls);
+      expect(observer.chromePushed, ['aiset-chrome:kb-06'],
+          reason: 'precondition: path 1 mounted the menu as a real route');
+
+      calls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(key('chrome-menu:kb-06'), findsNothing,
+          reason: '`Escape` dismisses on the host path too, not only in the theatre');
+      expect(observer.chromePopped, ['aiset-chrome:kb-06'],
+          reason: 'exactly ONE pop: the surface handles the key and stops it, so a '
+              'host `DismissIntent` binding cannot dismiss the same route twice');
+      expect(calls, ['onClose'], reason: 'one report to the owner');
+      expect(FocusManager.instance.primaryFocus, same(opener),
+          reason: 'and the keyboard comes back to the opener on this path as well');
+      expect(tester.takeException(), isNull);
+      opener.dispose();
+    });
+
+    testWidgets('KB-07 ESCAPE dismisses a PANEL and its close '
+        'affordance is a keyboard stop (panel path of STEP 1/3)', (tester) async {
+      final calls = <String>[];
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      await tester.pumpWidget(theatreTree(
+          KbOwner(
+              keyName: 'kb-07',
+              isMenu: false,
+              calls: calls,
+              items: kbItems(calls),
+              openerNode: opener,
+              anchor: anchor),
+          onTreeTap: () => treeTaps++));
+      await settle(tester);
+      await openWithEnter(tester, opener, calls);
+      expect(key('chrome-panel:kb-07'), findsOneWidget);
+
+      expect(isTabStop(tester, 'chrome-close:kb-07'), isTrue,
+          reason: 'SPEC.md §20: the panel\'s close affordance was as unreachable as '
+              'the menu rows (this is the half finding UIR2B-M1 did not even reach)');
+      expect(primaryLabel(tester), startsWith('chrome-close:'),
+          reason: 'the floating panel claims the keyboard on its own close '
+              'control, which is what makes `Escape` readable inside the surface');
+
+      calls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(key('chrome-panel:kb-07'), findsNothing,
+          reason: '`Escape` dismisses a panel, on all three of the paths that '
+              'own a floating surface');
+      expect(calls, ['onClose']);
+      expect(FocusManager.instance.primaryFocus, same(opener),
+          reason: 'STEP 3 for the panel path: focus returns to the opener');
+
+      // And ENTER on the close affordance dismisses the way a tap does.
+      calls.clear();
+      await openWithEnter(tester, opener, calls);
+      calls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(calls, ['onClose'],
+          reason: 'ENTER on the focused close affordance runs the dismissal a '
+              'pointer tap runs');
+      expect(key('chrome-panel:kb-07'), findsNothing);
+      opener.dispose();
+    });
+
+    testWidgets('KB-08 traversal cannot leave the open surface: the scrim is '
+        'modal to the KEYBOARD as well as to the pointer (STEP 6)',
+        (tester) async {
+      final calls = <String>[];
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      await tester.pumpWidget(theatreTree(
+          KbOwner(
+              keyName: 'kb-08',
+              isMenu: true,
+              calls: calls,
+              items: kbItems(calls),
+              openerNode: opener,
+              anchor: anchor),
+          onTreeTap: () => treeTaps++));
+      await settle(tester);
+      await openWithEnter(tester, opener, calls);
+      final FocusNode first = rowNode(tester, 'kb-08', 0);
+
+      // Two ENABLED rows, so eight walks is four full cycles: enough
+      // that a single escape hatch would be caught.
+      final visited = <String>[];
+      for (int i = 0; i < 8; i++) {
+        FocusManager.instance.primaryFocus!.nextFocus();
+        await settle(tester);
+        visited.add(primaryLabel(tester) ?? '(null)');
+      }
+      expect(visited.toSet(), everyElement(startsWith('chrome-menu-item:kb-08:name:')),
+          reason: 'every stop of the walk is a row of the open menu — a '
+              'keyboard user must not be able to traverse the content behind a '
+              'modal scrim (the visited path: $visited)');
+      expect(opener.hasFocus, isFalse,
+          reason: 'the opener is OUT of the loop while the surface is up');
+      expect(first, isNotNull);
+      expect(calls, ['opener'], reason: 'walking the surface runs no command');
+      opener.dispose();
+    });
+
+    testWidgets('KB-09 the focus indicator is VISIBLE and moves no geometry: '
+        '2px `paint.accent` while focused, 1px `paint.border` when not, identical '
+        'boxes either way (STEP 1)', (tester) async {
+      final calls = <String>[];
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      await tester.pumpWidget(theatreTree(
+          KbOwner(
+              keyName: 'kb-09',
+              isMenu: true,
+              calls: calls,
+              items: kbItems(calls),
+              openerNode: opener,
+              anchor: anchor),
+          onTreeTap: () => treeTaps++));
+      await settle(tester);
+      await openWithEnter(tester, opener, calls);
+
+      /// Every 2 px outline under the row: the ring, if it has one.
+      List<BoxDecoration> ringsOf(String keyName) => find
+          .descendant(
+              of: key(keyName), matching: find.byType(DecoratedBox))
+          .evaluate()
+          .map((Element e) => (e.widget as DecoratedBox).decoration)
+          .cast<BoxDecoration>()
+          .where((BoxDecoration d) => (d.border as Border?)?.top.width == 2.0)
+          .toList();
+
+      final focused = ringsOf('chrome-menu-item:kb-09:0');
+      expect(focused, hasLength(1),
+          reason: 'SPEC.md §20 operability needs the focus to be SEEABLE: a bare '
+              '`Focus` paints nothing, which is why the old "the framework\'s '
+              'default visuals are the host\'s business" comment was wrong');
+
+      final Rect focusedRect = tester.getRect(key('chrome-menu-item:kb-09:0'));
+      final Size focusedPanel = tester.getSize(key('chrome-panel:kb-09'));
+
+      // The unfocused sibling shows NO ring, and its outline is a
+      // different colour: the census is about FOCUS and not about every row
+      // always having a 2 px box.
+      final List<BoxDecoration> sibling = ringsOf('chrome-menu-item:kb-09:1');
+      expect(sibling, isEmpty,
+          reason: 'non-vacuity: the unfocused row has no 2px ring');
+      final BoxDecoration plain = tester
+          .widgetList<DecoratedBox>(
+              find.descendant(
+                  of: key('chrome-menu-item:kb-09:1'),
+                  matching: find.byType(DecoratedBox)))
+          .map((DecoratedBox b) => b.decoration)
+          .cast<BoxDecoration>()
+          .firstWhere((BoxDecoration d) => (d.border as Border?)?.top.width == 1.0);
+      expect((focused.single.border! as Border).top.color,
+          isNot(plain.border!.top.color),
+          reason: 'the ring is a different COLOUR as well as a different width, '
+              'so it reads on a theme where accent and border are close');
+
+      rowNode(tester, 'kb-09', 0).unfocus();
+      await settle(tester);
+      expect(tester.getRect(key('chrome-menu-item:kb-09:0')), focusedRect,
+          reason: 'GEOMETRY: gaining and losing focus must not move the row — '
+              'the reserve table in `aiset_editor.dart` is calibrated to the '
+              'chrome, so a ring that resized a control would be a defect');
+      expect(tester.getSize(key('chrome-panel:kb-09')), focusedPanel,
+          reason: 'and the surface box is identical focused or not');
+      expect(tester.getSize(key('chrome-menu-item:kb-09:0')).height,
+          greaterThanOrEqualTo(44),
+          reason: 'the 44 px hit floor survives the ring (AISET-8)');
+      opener.dispose();
+    });
+
+    testWidgets('KB-10 the inline fallback is keyboard-operable but '
+        'NEVER steals focus and never claims `Escape` (§2 path 3, honestly)',
+        (tester) async {
+      final calls = <String>[];
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      await tester.pumpWidget(inlineTree(KbOwner(
+          keyName: 'kb-10',
+          isMenu: true,
+          calls: calls,
+          items: kbItems(calls),
+          openerNode: opener,
+          anchor: anchor)));
+      await settle(tester);
+      await openWithEnter(tester, opener, calls);
+      expect(key('chrome-menu:kb-10'), findsOneWidget,
+          reason: 'inline: the same rows in flow, no scrim and no entry');
+
+      for (final int index in <int>[0, 1]) {
+        expect(isTabStop(tester, 'chrome-menu-item:kb-10:$index'), isTrue,
+            reason: 'the inline rows are as operable as the floating ones — this '
+                'is the operability the retired inline `_FlatButton` list had, and '
+                'the seam must not lose it either');
+      }
+      expect(primaryLabel(tester), 'kb-opener',
+          reason: 'but an in-flow list does NOT take the keyboard: it is not '
+              'modal, so autofocusing it would yank the focus out of '
+              'whatever the host was editing');
+
+      rowNode(tester, 'kb-10', 1).requestFocus();
+      await settle(tester);
+      calls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(calls, contains('beta'),
+          reason: 'ENTER fires the inline row\'s command just the same');
+      expect(FocusManager.instance.primaryFocus, same(opener),
+          reason: 'the dismissal returns the keyboard here too');
+
+      // The honest limit, pinned rather than hidden: an inline
+      // list owns no scope, so `Escape` is not the seam's key there and must
+      // not silently close something that is not modal.
+      calls.clear();
+      await openWithEnter(tester, opener, calls);
+      expect(key('chrome-menu:kb-10'), findsOneWidget);
+      calls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(key('chrome-menu:kb-10'), findsOneWidget,
+          reason: 'finding UIR2B-C1-F1: `Escape` dismisses the TWO FLOATING paths '
+              'only. The inline fallback is in-flow content, where '
+              '`Escape` belongs to the host');
+      expect(calls, isEmpty, reason: 'and it reports no dismissal');
+      opener.dispose();
+    });
+
+    testWidgets('KB-11 a row answers to its STABLE `:name:` key as well as to '
+        'the positional one, and the name carried is the ITEM\'s own '
+        '(UIR2B-F1)', (tester) async {
+      final calls = <String>[];
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      await tester.pumpWidget(theatreTree(
+          KbOwner(
+              keyName: 'kb-11',
+              isMenu: true,
+              calls: calls,
+              items: kbItems(calls),
+              openerNode: opener,
+              anchor: anchor),
+          onTreeTap: () => treeTaps++));
+      await settle(tester);
+      await openWithEnter(tester, opener, calls);
+
+      // The positional key still addresses exactly one laid-out row box.
+      for (final int index in <int>[0, 1, 2]) {
+        expect(key('chrome-menu-item:kb-11:$index'), findsOneWidget,
+            reason: 'the delivered positional key must not be broken');
+      }
+      // The stable key addresses exactly one row, by the ITEM's name.
+      final stable = key('chrome-menu-item:kb-11:name:beta');
+      expect(stable, findsOneWidget,
+          reason: 'UIR2B-F1: `AisetChromeMenuItem.keyName` must reach the row, '
+              'so a consumer addresses its own command and not a position');
+      // It is the row's `Semantics` node, which is where §D0 state is read.
+      final Semantics row = tester.widget<Semantics>(stable);
+      expect(row.properties.button, isTrue,
+          reason: 'a name-addressed row still announces as a control');
+      expect(row.properties.enabled, isTrue);
+      expect(row.properties.label, AisetEditorStrings.actionReload,
+          reason: 'and the row it names is `beta` — the ARB label is the proof the '
+              'key resolved to the right COMMAND and not merely to a row');
+      expect(key('chrome-menu-item:kb-11:name:alpha'), findsOneWidget);
+      expect(tester.element(key('chrome-menu-item:kb-11:name:alpha')),
+          isNot(same(tester.element(stable))),
+          reason: 'non-vacuity: the two names resolve to two DIFFERENT elements, '
+              'so the suffix is the item\'s value and not a restated index');
+      expect(key('chrome-menu-item:kb-11:name:no-such-entry'), findsNothing,
+          reason: 'an unknown name matches NOTHING rather than falling back to '
+              'a positional accident');
+      // The named row is the same box the positional key measures,
+      // and it is still keyboard-operable through the name.
+      expect(tester.getRect(stable), tester.getRect(key('chrome-menu-item:kb-11:1')),
+          reason: 'one row, two addresses: the stable key lives on the '
+              'same laid-out surface the positional key measures');
+      expect(Focus.of(tester.element(stable)).canRequestFocus, isTrue,
+          reason: 'and a name-addressed row is the control itself, not a label');
+      opener.dispose();
+    });
+
+    testWidgets('KB-12 a menu whose entries are ALL disabled takes no '
+        'focus and leaves the host alone (§D0 + the boundary of STEP 2)',
+        (tester) async {
+      final opener = FocusNode(debugLabel: 'kb-opener');
+      final anchor = GlobalKey(debugLabel: 'kb-anchor');
+      final calls = <String>[];
+      await tester.pumpWidget(theatreTree(
+          KbOwner(
+              keyName: 'kb-12',
+              isMenu: true,
+              calls: calls,
+              items: const <AisetChromeMenuItem>[
+                AisetChromeMenuItem(keyName: 'gamma', label: 'not wired'),
+              ],
+              openerNode: opener,
+              anchor: anchor),
+          onTreeTap: () => treeTaps++));
+      await settle(tester);
+      opener.requestFocus();
+      await settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(key('chrome-menu:kb-12'), findsOneWidget,
+          reason: 'precondition: the menu is open (§D0: present, greyed, inert)');
+      expect(primaryLabel(tester), 'kb-opener',
+          reason: 'with nothing activatable the surface must NOT take the '
+              'keyboard: a focus the user cannot act on is worse than '
+              'leaving them where they were');
+      expect(opener.hasFocus, isTrue);
+      expect(calls, ['opener'],
+          reason: 'the menu really was opened by the keyboard, so the '
+              'focus assertion above is about a live surface');
+      expect(tester.takeException(), isNull);
+      opener.dispose();
+    });
+  });
+
   // -- lifecycle ---------------------------------------------------------------------
 
   group('a floating presentation cannot outlive its owner', () {
@@ -1357,6 +1995,114 @@ class MenuSeam extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AisetChrome.presentMenu(context,
       keyName: keyName, items: items, anchor: anchor, onClose: onClose);
+}
+
+/// A keyboard-operable OWNER for the §20 cases: the control that
+/// opens a presentation (a real `Focus` + ENTER/SPACE handler, the shape
+/// `editor_toolbar.dart`'s `Tools…` command has) plus the seam
+/// itself, so a case can ask "who holds the keyboard now"
+/// without a pointer ever touching the screen.
+///
+/// It reports through [calls] rather than a counter so a case can
+/// pin the ORDER: §D0's "close first, then run the command" is
+/// part of the contract under test.
+class KbOwner extends StatefulWidget {
+  const KbOwner({
+    super.key,
+    required this.keyName,
+    required this.isMenu,
+    required this.items,
+    required this.openerNode,
+    required this.anchor,
+    this.calls = const <String>[],
+  });
+
+  final String keyName;
+  final bool isMenu;
+  final List<AisetChromeMenuItem> items;
+  final FocusNode openerNode;
+  final GlobalKey anchor;
+
+  /// The owner's own log, filled by the caller so a
+  /// case can read it after the dismissal it is measuring.
+  final List<String> calls;
+
+  @override
+  State<KbOwner> createState() => _KbOwnerState();
+}
+
+class _KbOwnerState extends State<KbOwner> {
+  bool _open = false;
+
+  void _toggle() {
+    widget.calls.add('opener');
+    setState(() => _open = !_open);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        // The `Tools…` analogue: a focusable control that opens the
+        // presentation from the keyboard. The anchor key rides the
+        // laid-out box, exactly as `_ToolbarButton` does.
+        Focus(
+          focusNode: widget.openerNode,
+          onKeyEvent: (FocusNode node, KeyEvent event) {
+            if (event is! KeyDownEvent) return KeyEventResult.ignored;
+            if (event.logicalKey != LogicalKeyboardKey.enter &&
+                event.logicalKey != LogicalKeyboardKey.space) {
+              return KeyEventResult.ignored;
+            }
+            _toggle();
+            return KeyEventResult.handled;
+          },
+          child: KeyedSubtree(
+            key: widget.anchor,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _toggle,
+              child: const SizedBox(
+                width: 120,
+                height: 44,
+                child: Text('TOOLS', textScaler: TextScaler.noScaling),
+              ),
+            ),
+          ),
+        ),
+        if (widget.isMenu)
+          AisetChrome.presentMenu(
+            context,
+            keyName: widget.keyName,
+            items: widget.items,
+            visible: _open,
+            anchor: widget.anchor,
+            onClose: () {
+              widget.calls.add('onClose');
+              if (mounted) setState(() => _open = false);
+            },
+          )
+        else
+          AisetChrome.presentPanel(
+            context,
+            keyName: widget.keyName,
+            titleText: AisetEditorStrings.titleSourceSection,
+            visible: _open,
+            // The same marker `main`'s `body()` gives the other
+            // cases; this wrapper lives outside `main`, so it states the
+            // key rather than calling a closure it cannot see.
+            body: const Text('the seam body marker',
+                textScaler: TextScaler.noScaling,
+                key: ValueKey<String>('seam-body-sentinel')),
+            onClose: () {
+              widget.calls.add('onClose');
+              if (mounted) setState(() => _open = false);
+            },
+          ),
+      ],
+    );
+  }
 }
 
 /// Lets a test mutate the owner's own state and rebuild the seam.

@@ -198,13 +198,17 @@ void main() {
             1,
             reason: 'the control carries real TEXT, not a glyph '
                 '(proposal_1 119-120)');
+        // ui-r2b: §7 moved the disclosure onto the toolbar's
+        // `_ToolbarButton`, which puts its stable key ON the
+        // `Semantics` node itself (the retired
+        // `_TechnicalDetailsToggle` carried it on a `KeyedSubtree`
+        // INSIDE the semantics). So the announcement is
+        // read from the keyed node rather than from an
+        // ancestor of it — the same claim, one level
+        // closer to the widget that makes it.
         expect(
             tester
-                .widget<Semantics>(
-                    find.ancestor(
-                        of: key('details-technical-toggle'),
-                        matching: find.byType(Semantics))
-                    .first)
+                .widget<Semantics>(key('details-technical-toggle'))
                 .properties
                 .button,
             isTrue,

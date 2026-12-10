@@ -66,12 +66,72 @@
 ///  * `chrome-close:<keyName>` its close affordance,
 ///  * `chrome-scrim:<keyName>` the THEATRE path's modal barrier (the host path
 ///    uses the route's own barrier, which the SDK owns),
-///  * `chrome-menu:<keyName>` and `chrome-menu-item:<keyName>:<index>` the menu
-///    list and its rows.
+///  * `chrome-menu:<keyName>` the menu list,
+///  * `chrome-menu-item:<keyName>:<index>` a menu row's POSITIONAL key, on the
+///    `KeyedSubtree` that owns the row's laid-out box (what `tester.getRect`
+///    and the tap hit test measure),
+///  * `chrome-menu-item:<keyName>:name:<item.keyName>` the SAME row's STABLE
+///    value key, on the row's `Semantics` node, so a consumer addresses its OWN
+///    command and a menu reorder cannot silently repoint it
+///    (finding UIR2B-F1). Both keys are present on every row.
+///
+/// The two keys are SPLIT the way the shipped `_FlatButton`/
+/// `_ToolbarButton` splits its own pair (`editor_toolbar.dart:866-885`): the
+/// laid-out anchor on the `KeyedSubtree`, the stable VALUE key on the
+/// `Semantics`. That placement is load-bearing, not
+/// cosmetic: a delivered consumer reads the row's semantics through
+/// `tester.widget<Semantics>(<the entry finder>)`, so the stable key has to be
+/// the `Semantics` node for a name-addressed row to still answer
+/// as a control.
 ///
 /// A route the seam pushes is named `aiset-chrome:<keyName>` in its
 /// [RouteSettings], so a host that inspects its own route stack sees what pushed
 /// it.
+///
+/// ## Keyboard operability (`SPEC.md` §20: "usable with mouse, keyboard and touch")
+///
+/// Before `ui-r2b-c1` this file contained NO [Focus] widget at all, so every
+/// chrome control was pointer-only: `Tab` never entered an open menu,
+/// `Enter` on the focused `Tools…` button closed it instead of running a command,
+/// and `Escape` dismissed nothing. That was a §20 regression against
+/// the retired inline `_FlatButton` entries. Each control now mirrors the
+/// shipped `editor_toolbar.dart` idiom (which itself mirrors
+/// `editor_rows.dart`'s `_FlatButton`/`_TapArea`):
+///
+///  * every [_AisetChromeAction] owns a [Focus] node with
+///    `canRequestFocus: enabled` — a disabled entry stays a disabled command and
+///    is NOT a tab stop — and activates on `Enter`/`NumpadEnter`/`Space` through
+///    [_activateOnChromeKey], returning `handled` so `Space` cannot scroll the
+///    panel body and a framework `ActivateIntent` cannot fire it twice;
+///  * a focused control switches its 1 px `paint.border` outline to the 2 px
+///    `paint.accent` ring the row controls use. The framework paints nothing
+///    for a bare [Focus], so an explicit indicator is required — an older comment
+///    here claimed otherwise and was wrong. The ring moves no measured pixel: a
+///    `DecoratedBox` is a `RenderProxyBox` that lays its child out with the
+///    INCOMING constraints, so the border width is paint-only, which is the
+///    same flip the shipped toolbar already makes on its primary command
+///    (`editor_toolbar.dart`, whose 2 px ring coexists with the pinned/reserve
+///    grids). The wrapper this step adds — `KeyedSubtree` plus a `Focus`
+///    whose own semantics node is a proxy box — likewise owns no
+///    layout;
+///  * the floating surface is a [FocusScope] (a plain,
+///    FOCUSABLE one: a scope with `canRequestFocus: false` was measured to
+///    refuse its OWN descendants' focus, so the wall has to be the scope's
+///    identity and not a refusal), and a menu autofocuses its first
+///    ENABLED row while a panel autofocuses its own close affordance. `Enter`
+///    on `Tools…` therefore lands the user IN the menu. Because that scope is
+///    the nearest one, traversal cannot leave the surface: a keyboard user
+///    cannot walk into the content behind the scrim;
+///  * `Escape` dismisses the presentation through the scope's own
+///    [Focus.onKeyEvent], and focus then returns to the control that held the
+///    keyboard when the surface mounted, so a keyboard user does not lose
+///    their place (see [_AisetChromeMountState]).
+///
+/// Because `Escape` is read INSIDE the surface, it dismisses exactly when
+/// the surface holds the keyboard. A menu whose entries are ALL disabled takes
+/// no focus (nothing is activatable), and `Escape` is then the host's
+/// key, not the seam's; that is the honest boundary of this step and
+/// it is recorded as finding UIR2B-C1-F1 rather than hidden.
 ///
 /// The inline path owns NO keys of its own: it renders the shipped
 /// `AisetEditorPanel` verbatim, so its output stays byte-identical to today's
@@ -79,6 +139,8 @@
 /// path 3).
 library;
 
+import 'package:flutter/services.dart'
+    show KeyEvent, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
 import 'aiset_editor.dart' show AisetEditorPanel;
@@ -86,6 +148,40 @@ import 'aiset_host_basics.dart' show chromeOf;
 import 'theme_resolve.dart' show AisetPaint;
 
 // -- the seam's own constants ------------------------------------------------
+
+/// The keyboard activation of a chrome control: `Enter`, numpad `Enter` and
+/// `Space` fire the same callback a tap fires.
+///
+/// A private restatement of `editor_rows.dart`'s `_activateOnKey` — a standalone
+/// library cannot import a private name, the same cost
+/// [_kAisetChromeMinTouchTarget] pays — because a chrome control has to answer
+/// the keyboard the way every shipped row control already does.
+///
+/// Only a `KeyDownEvent` activates: the framework delivers an auto-repeat as
+/// a separate `KeyRepeatEvent`, and this is what keeps a HELD `Escape` or a held
+/// `Space` from popping a host route twice.
+///
+/// Returning [KeyEventResult.handled] is load-bearing, not tidiness: it stops
+/// the event before the ambient `Shortcuts`, so a `Space` keyDown can
+/// neither scroll the panel's own `SingleChildScrollView` nor be fired a second
+/// time by a framework `Action<ActivateIntent>` on the same node.
+/// Anything else is [KeyEventResult.ignored], so traversal keeps working.
+KeyEventResult _activateOnChromeKey(
+  FocusNode node,
+  KeyEvent event,
+  VoidCallback? onTap,
+) {
+  if (onTap == null) return KeyEventResult.ignored;
+  if (event is! KeyDownEvent) return KeyEventResult.ignored;
+  final LogicalKeyboardKey key = event.logicalKey;
+  if (key != LogicalKeyboardKey.enter &&
+      key != LogicalKeyboardKey.numpadEnter &&
+      key != LogicalKeyboardKey.space) {
+    return KeyEventResult.ignored;
+  }
+  onTap();
+  return KeyEventResult.handled;
+}
 
 /// The name of the Material chrome resource type, as a STRING.
 ///
@@ -121,6 +217,14 @@ const double _kAisetChromeMaxMenuWidth = 320;
 /// restated here because a standalone library cannot import a private name.
 const double _kAisetChromeMinTouchTarget = 44;
 
+/// The width of the seam's focus indicator: the SAME 2 px of
+/// `paint.accent` every row control uses (`editor_rows.dart`'s private
+/// `_kAisetFocusRingWidth`, restated here for the same reason as
+/// [_kAisetChromeMinTouchTarget]). Not a new token: the shipped hairline
+/// (`radii.borderWidth`) is far too quiet for a focus indicator, and the
+/// emphasis width is already the one the primary toolbar command draws at.
+const double _kAisetChromeFocusRingWidth = 2.0;
+
 /// The [RouteSettings.name] of a route the seam pushes.
 String aisetChromeRouteName(String keyName) => 'aiset-chrome:$keyName';
 
@@ -154,7 +258,12 @@ class AisetChromeMenuItem {
     this.hint,
   });
 
-  /// The stable suffix of the row's `chrome-menu-item:<menu>:<index>` key.
+  /// The consumer's own name for this entry. It is the stable suffix of the
+  /// row's `chrome-menu-item:<menu>:name:` value key, so a test or a host
+  /// addresses its command by name and a menu reorder cannot silently
+  /// repoint it. The row ALSO keeps the positional
+  /// `chrome-menu-item:<menu>:<index>` key on its laid-out box (see the
+  /// library doc's key table).
   final String keyName;
 
   /// The row's visible label — an `AppLocalizations` resource the CALLER
@@ -717,18 +826,25 @@ class _AisetChromeMountState extends State<_AisetChromeMount> {
 
   /// The floating content — the panel or menu surface — shared by both floating
   /// paths: §2's "the content widget is written once".
+  ///
+  /// Wrapped in [_AisetChromeScope], which is what makes the surface
+  /// the keyboard's: the scope is the nearest one, so traversal cannot
+  /// walk into the content behind the scrim, and `Escape` is read
+  /// here because this is the only place that knows both the
+  /// dismissal and the mode.
   Widget _chromeCard(BuildContext surfaceContext) {
     final _AisetChromeRequest request = widget.request;
     final VoidCallback dismiss = request.mode == AisetChromeMode.hostDialog
         ? _dismissRoute
         : _beginClose;
-    return switch (request.kind) {
+    final Widget surface = switch (request.kind) {
       _AisetChromeKind.panel => _AisetChromeSurface(
           keyName: request.keyName,
           titleText: request.titleText!,
           hintText: request.hintText,
           body: request.body,
           onClose: dismiss,
+          takesKeyboard: true,
         ),
       _AisetChromeKind.menu => _AisetChromeSurface(
           keyName: request.keyName,
@@ -737,6 +853,7 @@ class _AisetChromeMountState extends State<_AisetChromeMount> {
           menu: _AisetChromeMenu(
             keyName: request.keyName,
             items: request.items!,
+            takesKeyboard: true,
             onSelect: (VoidCallback action) {
               dismiss();
               action();
@@ -745,6 +862,11 @@ class _AisetChromeMountState extends State<_AisetChromeMount> {
           onClose: null,
         ),
     };
+    return _AisetChromeScope(
+      debugLabel: 'aiset-chrome:${request.keyName}',
+      onEscape: dismiss,
+      child: surface,
+    );
   }
 
   Widget _buildRouteTransition(
@@ -799,6 +921,144 @@ class _AisetChromeMountState extends State<_AisetChromeMount> {
 
 Color _chromeScrim(BuildContext context) =>
     AisetPaint.of(context).scheme.scrim.withValues(alpha: 0.45);
+
+/// The keyboard wall of ONE floating presentation, wrapped around the surface
+/// by [_AisetChromeMountState._chromeCard].
+///
+/// Three jobs, and the reason each is here:
+///
+///  * CONFINEMENT (§20 modality, `ui-r2b-c1` STEP 6): a [FocusScope] bounds
+///    traversal, so `Tab` cycles the surface's own rows and cannot walk
+///    into the content behind the scrim. The task listed this as an optional
+///    stretch; it turned out to be the mechanism STEP 2 needs anyway — without
+///    a scope of its own, the surface's rows are autofocused into the
+///    enclosing VIEW/route scope, where a delivered traversal case (search
+///    §AF-03) walks that same list and would gain a stop every time a
+///    menu is open.
+///  * The keyboard claim: a surface that takes the keyboard must have a
+///    scope to take it INTO, and this is where the returned focus is
+///    handed back (see [dispose]).
+///  * `Escape`: keys travel from the FOCUSED node up through its ancestors,
+///    so a handler can only see `Escape` while the surface holds the keyboard
+///    — which is exactly what [_AisetChromeMenu]'s first ENABLED row and
+///    [_AisetChromeSurface]'s close affordance make happen.
+///
+/// It is a NON-STOP wrapper: `skipTraversal: true`, because the wall owns no
+/// box of its own and must not become a tab stop.
+///
+/// It deliberately does NOT set `canRequestFocus: false`. Measured in a probe:
+/// `FocusNode.canRequestFocus` conjoins every ancestor's
+/// `descendantsAreFocusable`, so a refusing scope makes its OWN rows
+/// unreachable and its key handler never runs. The wall is the scope's
+/// IDENTITY, not a refusal.
+class _AisetChromeScope extends StatefulWidget {
+  const _AisetChromeScope({
+    required this.debugLabel,
+    required this.onEscape,
+    required this.child,
+  });
+
+  final String debugLabel;
+  final VoidCallback onEscape;
+  final Widget child;
+
+  @override
+  State<_AisetChromeScope> createState() => _AisetChromeScopeState();
+}
+
+class _AisetChromeScopeState extends State<_AisetChromeScope> {
+  /// The surface's own scope node, OWNED and disposed here: a [FocusScope]
+  /// does not dispose a node it was handed, and the theatre entry that hosts
+  /// this widget can be taken a frame before anything else
+  /// notices.
+  late final FocusScopeNode _node =
+      FocusScopeNode(debugLabel: widget.debugLabel);
+
+  /// The keyboard owner this surface took the keyboard FROM, restored
+  /// when the surface leaves (§20: "usable with keyboard" is worth
+  /// nothing if every dismissal drops the user back at the root of the tree).
+  ///
+  /// Read in [initState], which the build phase runs BEFORE the framework
+  /// applies any pending autofocus: `FocusScopeNode.autofocus` queues onto
+  /// `FocusManager._pendingAutofocuses` and the persistent frame callback
+  /// drains it after the frame. So at this moment the primary focus is still
+  /// the control that opened the surface, and the restore is exact.
+  FocusNode? _returnFocus;
+
+  @override
+  void initState() {
+    super.initState();
+    _returnFocus = FocusManager.instance.primaryFocus;
+  }
+
+  @override
+  void didUpdateWidget(_AisetChromeScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.debugLabel != widget.debugLabel) {
+      _node.debugLabel = widget.debugLabel;
+    }
+  }
+
+  @override
+  void dispose() {
+    _restoreFocus();
+    _node.dispose();
+    super.dispose();
+  }
+
+  /// Handing the keyboard back.
+  ///
+  /// Both guards are load-bearing. `canRequestFocus` is the public
+  /// liveness test — [FocusNode.parent] survives `FocusNode.dispose`,
+  /// so it would not catch a control whose widget went away (a plain
+  /// host-dialog close rebuilds the toolbar, and a node disposed in that
+  /// rebuild must simply not be focused). And `requestFocus`
+  /// is deferred to a post-frame callback because this runs from
+  /// [dispose], where the framework has already marked the element `defunct`
+  /// while `State.mounted` is still true — the trap recorded for this file.
+  void _restoreFocus() {
+    final FocusNode? captured = _returnFocus;
+    _returnFocus = null;
+    if (captured == null) return;
+    final FocusNode target = captured;
+    if (!_live(target)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Re-checked: a host can dispose the control while the surface's
+      // out-transition is still running.
+      if (_live(target)) target.requestFocus();
+    });
+  }
+
+  /// Whether [node] may be focused: it is still in the focus tree
+  /// ([FocusNode.parent] is nulled by `detach`, which `dispose` calls, and a
+  /// probe measured exactly that for a node whose entry was taken) and
+  /// it still accepts focus. A keyboard owner that a rebuild removed
+  /// — a disabled control, or the whole tree going away with a
+  /// surface open — is simply left alone.
+  static bool _live(FocusNode? node) =>
+      node != null && node.parent != null && node.canRequestFocus;
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusScope(
+      node: _node,
+      skipTraversal: true,
+      onKeyEvent: (FocusNode node, KeyEvent event) {
+        // KeyDown/KeyRepeat only, and `handled`: a held `Escape` must not pop
+        // a host route once per auto-repeat, and stopping the key here is what
+        // keeps a host shell's own `DismissIntent` binding from dismissing the
+        // SAME surface a second time in one press.
+        if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+            event.logicalKey != LogicalKeyboardKey.escape) {
+          return KeyEventResult.ignored;
+        }
+        widget.onEscape();
+        return KeyEventResult.handled;
+      },
+      child: widget.child,
+    );
+  }
+}
 
 /// The laid-out rect of [key] in GLOBAL coordinates, or `null`. See
 /// [AisetChrome.presentMenu] for why only a [GlobalKey] can resolve.
@@ -1113,6 +1373,7 @@ class _AisetChromeSurface extends StatelessWidget {
     required this.onClose,
     this.body,
     this.menu,
+    this.takesKeyboard = false,
   });
 
   final String keyName;
@@ -1121,6 +1382,13 @@ class _AisetChromeSurface extends StatelessWidget {
   final Widget? body;
   final Widget? menu;
   final VoidCallback? onClose;
+
+  /// Whether the close affordance claims the keyboard on mount: set only by
+  /// the FLOATING paths, which own a modal surface and therefore need
+  /// something inside [_AisetChromeScope] to hold the keyboard so `Escape` is
+  /// readable there. The inline fallback renders the shipped `AisetEditorPanel`
+  /// verbatim (§2 path 3) and must not steal the host's focus.
+  final bool takesKeyboard;
 
   @override
   Widget build(BuildContext context) {
@@ -1188,6 +1456,10 @@ class _AisetChromeSurface extends StatelessWidget {
                       keyName: 'chrome-close:$keyName',
                       label: chromeOf(context).panelClose,
                       onTap: close,
+                      // A floating panel IS a modal surface: the platform
+                      // dialog it stands in for takes the keyboard too, so
+                      // `Escape` has something inside the scope to be read by.
+                      autofocus: takesKeyboard,
                     ),
                   ),
                 ),
@@ -1199,22 +1471,42 @@ class _AisetChromeSurface extends StatelessWidget {
   }
 }
 
-/// The menu list, mounted by the floating surface and by the inline fallback
-/// alike: one implementation for both.
+/// The menu list, mounted by the floating surface and by the inline
+/// fallback alike: one implementation for both.
+///
+/// [takesKeyboard] is what makes a floating menu claim the keyboard:
+/// only its FIRST ENABLED row is autofocused, so `Enter` on `Tools…`
+/// lands the user on a row they can actually fire, and a
+/// list whose entries are all disabled takes nothing (it has no
+/// command to offer). The inline fallback passes `false`: it is in-flow
+/// content, and stealing focus from the host's own field would be a
+/// defect, not a feature.
 class _AisetChromeMenu extends StatelessWidget {
   const _AisetChromeMenu({
     required this.keyName,
     required this.items,
     required this.onSelect,
+    this.takesKeyboard = false,
   });
 
   final String keyName;
   final List<AisetChromeMenuItem> items;
   final void Function(VoidCallback action) onSelect;
+  final bool takesKeyboard;
+
+  /// The index of the row that claims the keyboard, or `-1`.
+  int get _firstEnabled {
+    if (!takesKeyboard) return -1;
+    for (int index = 0; index < items.length; index++) {
+      if (items[index].onTap != null) return index;
+    }
+    return -1;
+  }
 
   @override
   Widget build(BuildContext context) {
     final AisetPaint paint = AisetPaint.of(context);
+    final int focused = _firstEnabled;
     return Column(
       key: ValueKey<String>('chrome-menu:$keyName'),
       mainAxisSize: MainAxisSize.min,
@@ -1224,9 +1516,18 @@ class _AisetChromeMenu extends StatelessWidget {
           Padding(
             padding: EdgeInsets.only(top: index == 0 ? 0 : paint.spacing.chipGap),
             child: _AisetChromeAction(
-              keyName: 'chrome-menu-item:$keyName:$index',
+              // The stable VALUE key rides the `Semantics` node and the
+              // positional key the laid-out `KeyedSubtree`, the
+              // same split `_FlatButton` uses: a consumer that knows
+              // its own command addresses it by NAME and cannot be
+              // silently repointed by a §7 reorder (UIR2B-F1),
+              // while every delivered address of
+              // `chrome-menu-item:<menu>:<index>` keeps working.
+              keyName: 'chrome-menu-item:$keyName:name:${items[index].keyName}',
+              boxKey: ValueKey<String>('chrome-menu-item:$keyName:$index'),
               label: items[index].label,
               hint: items[index].hint,
+              autofocus: index == focused,
               // A disabled entry stays a disabled command (§D0).
               onTap: items[index].onTap == null
                   ? null
@@ -1238,58 +1539,154 @@ class _AisetChromeMenu extends StatelessWidget {
   }
 }
 
-/// The seam's own labelled affordance.
+/// The seam's own labelled affordance: a real keyboard control.
 ///
 /// A standalone library cannot import a private name, so the editor's
 /// `_FlatButton`/`_TapArea`/`_FocusRing` are unreachable here — the same cost
 /// `export_panel.dart`, `import_panel.dart` and `lkg_panel.dart` already pay for
-/// the same stated reason. This one is deliberately smaller than `_FlatButton`: a
-/// chrome entry needs no focus ring of its own (the framework's default `Focus`
-/// visuals are the host's business) and no hover cursor, so it is `Semantics` + a
-/// `GestureDetector` + the 44 px floor.
-class _AisetChromeAction extends StatelessWidget {
+/// the same stated reason. That is why this widget RESTATES the shipped
+/// idiom rather than reusing it: a `Focus` with `canRequestFocus: enabled`,
+/// `onFocusChange` driving the ring, `onKeyEvent` running
+/// [_activateOnChromeKey], and the same 2 px `paint.accent` indicator the
+/// row controls use. It was a `StatelessWidget` until `ui-r2b-c1` because it held
+/// no focus state at all — the ring needs a rebuild on focus
+/// change, so it is now a `StatefulWidget` exactly like `_FlatButton`.
+///
+/// `Focusable` is NOT the widgets-layer alternative here: the
+/// only such widget in the pinned SDK is `FocusableActionDetector`, which
+/// answers mouse ENTER/EXIT and activation through Actions/Shortcuts. It would
+/// therefore depend on an ambient `Shortcuts` map the library may not assume
+/// (`SPEC.md` amendment 16 lets a host render this tree with a bare
+/// `pumpWidget`, and a bare tree installs NO bindings — a
+/// probe confirmed a raw `Tab` key event does nothing there). A
+/// `Focus.onKeyEvent` handler works in every host shape, which is precisely why
+/// every shipped control in this package uses it.
+class _AisetChromeAction extends StatefulWidget {
   const _AisetChromeAction({
     required this.keyName,
     required this.label,
     required this.onTap,
     this.hint,
+    this.boxKey,
+    this.autofocus = false,
   });
 
+  /// The stable VALUE key, carried by the `Semantics` node — where
+  /// a consumer reads the row's label/enabled state and where
+  /// `tester.widget<Semantics>` lands.
   final String keyName;
+
+  /// The optional key on the row's LAID-OUT box (a `KeyedSubtree`
+  /// above the `Semantics`): the positional
+  /// `chrome-menu-item:<menu>:<index>` address, which the shipped
+  /// `_FlatButton`/`_ToolbarButton` pair keeps SEPARATE from [keyName] for
+  /// exactly the same reason (finding UIR2B-F1).
+  final Key? boxKey;
+
   final String label;
   final String? hint;
   final VoidCallback? onTap;
 
+  /// Whether this control takes the keyboard when it mounts: set
+  /// for the FIRST ENABLED row of a floating menu, and for the close
+  /// affordance of a floating panel. Never for the inline fallback, whose
+  /// list is in-flow content and must not steal the host's focus.
+  final bool autofocus;
+
+  @override
+  State<_AisetChromeAction> createState() => _AisetChromeActionState();
+}
+
+class _AisetChromeActionState extends State<_AisetChromeAction> {
+  /// The control's OWN node, as `_FlatButton`/`_ToolbarButton` own one: the
+  /// ring follows it and it is disposed with the control.
+  late final FocusNode _focusNode;
+
+  /// Whether [_focusNode] (or a descendant) holds the focus right now — the only
+  /// thing that makes the ring get painted.
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode(debugLabel: widget.keyName);
+  }
+
+  @override
+  void didUpdateWidget(_AisetChromeAction oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.keyName != widget.keyName) {
+      _focusNode.debugLabel = widget.keyName;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final AisetPaint paint = AisetPaint.of(context);
+    final VoidCallback? onTap = widget.onTap;
     final bool enabled = onTap != null;
+    // A command with no callback is never a focus candidate, so it never
+    // reaches the ring branch — the shipped rule
+    // (`editor_toolbar.dart`, which defers to `editor_rows.dart`).
+    final bool ringShown = enabled && _focused;
     final Color color = enabled ? paint.primaryText : paint.disabledText;
-    return Semantics(
-      key: ValueKey<String>(keyName),
-      button: true,
-      enabled: enabled,
-      label: hint ?? label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minWidth: _kAisetChromeMinTouchTarget,
-            minHeight: _kAisetChromeMinTouchTarget,
-          ),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border.all(color: enabled ? paint.border : color),
-              borderRadius: BorderRadius.circular(paint.radii.button),
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                  horizontal: paint.spacing.buttonGap,
-                  vertical: paint.spacing.fieldVertical),
-              child: Text(
-                label,
-                style: paint.typography.control.merge(TextStyle(color: color)),
+    final Color outline =
+        ringShown ? paint.accent : (enabled ? paint.border : color);
+    return Focus(
+      focusNode: _focusNode,
+      canRequestFocus: enabled,
+      autofocus: widget.autofocus,
+      onFocusChange: (bool hasFocus) {
+        if (!mounted) return;
+        // The focus change is only a paint change: a rebuild must not
+        // fire a callback the user did not ask for.
+        setState(() => _focused = hasFocus);
+      },
+      onKeyEvent: (FocusNode node, KeyEvent event) =>
+          _activateOnChromeKey(node, event, onTap),
+      child: KeyedSubtree(
+        key: widget.boxKey,
+        child: Semantics(
+          key: ValueKey<String>(widget.keyName),
+          button: true,
+          enabled: enabled,
+          label: widget.hint ?? widget.label,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: _kAisetChromeMinTouchTarget,
+                minHeight: _kAisetChromeMinTouchTarget,
+              ),
+              // The ring never resizes the box: `RenderDecoratedBox` is a
+              // `RenderProxyBox` that lays its child out with the INCOMING
+              // constraints, so the border width is a paint-only property and
+              // the 44 px floor the grids pin is untouched.
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: outline,
+                    width: ringShown ? _kAisetChromeFocusRingWidth : 1.0,
+                  ),
+                  borderRadius: BorderRadius.circular(paint.radii.button),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                      horizontal: paint.spacing.buttonGap,
+                      vertical: paint.spacing.fieldVertical),
+                  child: Text(
+                    widget.label,
+                    style:
+                        paint.typography.control.merge(TextStyle(color: color)),
+                  ),
+                ),
               ),
             ),
           ),

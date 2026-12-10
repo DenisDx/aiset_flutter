@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/l10n_goldens.dart';
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 // Stage-4 slice UI-3 (`proposal_stage4_service_operations.md` §D2,
 // `SPEC.md` amendment 12 + `SPEC_.md` amendment 45): the Export panel
@@ -426,14 +427,14 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(AisetEditor(controller: cNo));
       await tester.pump();
-      // Open the overflow.
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(key('operations-menu'), findsOneWidget,
-          reason: 'the overflow opened');
-      expect(semanticsEnabled(tester, 'operations-export'), isFalse,
+      // Open the overflow — ui-r2b (§7): the ONE
+      // `toolbar-tools` menu, its entries addressed by painted label.
+      await ToolsMenu.open(tester);
+      expect(ToolsMenu.list(), findsOneWidget,
+          reason: 'the menu opened');
+      expect(ToolsMenu.entryEnabled(tester, 'operations-export'), isFalse,
           reason: 'no sink → entry stays disabled (§D0)');
-      expect(tester.widget<Semantics>(key('operations-export')).properties.label,
+      expect(ToolsMenu.entrySemantics(tester, 'operations-export'),
           AisetEditorStrings.hintExportDisabled);
 
       // 2. WITH A SINK: the entry becomes enabled; tapping it
@@ -446,21 +447,21 @@ void main() {
         exportSink: (req) async => const AisetSinkOutcome(success: true),
       ));
       await settle(tester);
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(semanticsEnabled(tester, 'operations-export'), isTrue,
+      await ToolsMenu.open(tester);
+      expect(ToolsMenu.entryEnabled(tester, 'operations-export'), isTrue,
           reason: 'a wired sink ENABLES the entry (§D0: '
               'no seam → no command; a seam → real command)');
-      expect(tester.widget<Semantics>(key('operations-export')).properties.label,
+      expect(ToolsMenu.entrySemantics(tester, 'operations-export'),
           AisetEditorStrings.hintExport,
           reason: 'the enabled hint is `hintExport`, not the disabled one');
 
-      // Tap the enabled export entry: it closes the overflow
+      // Tap the enabled export entry: it closes the menu
       // and opens the panel in the body.
-      await tester.tap(key('operations-export'), warnIfMissed: false);
+      await ToolsMenu.tapEntry(tester, 'operations-export');
       await settle(tester);
-      expect(key('operations-menu'), findsNothing,
-          reason: 'the enabled export entry closes the overflow');
+      expect(ToolsMenu.list(), findsNothing,
+          reason: 'the enabled export entry closes the menu (§7: a floating '
+              'surface keeps no content once an entry is selected)');
       expect(key('export-panel'), findsOneWidget,
           reason: 'the Export panel body mounts in the editor body-slot '
               'on the shared AisetEditorPanel scaffold (§D0/§D2)');

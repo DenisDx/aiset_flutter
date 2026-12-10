@@ -336,3 +336,109 @@ issue keeps the rule name `union` (decision C7d).
 Reference: reviewer finding P02A-02; Python `src/aiset/validator.py`
 (`value is None and node.nullable` short-circuits before the union branch);
 Dart `packages/aiset_core/lib/src/validator/validate.dart` (~:100-112, :328-360).
+
+## UI chrome: the toolbar command run may re-flow onto more than one row
+
+Affected: SPEC.md §20 (UI adaptive for compact, medium and expanded widths).
+
+Approval: PROVISIONAL — coordinator decision 2026-12-10 under the user's
+delegation ("Разрешите конфликт так, как считаете более
+правильным, пометив выборы в SPEC_ как предварительные"). Until the user
+ratifies it, this entry takes NO precedence over the baseline.
+
+State: implemented (the re-flow shipped in round ui-r2b; this entry
+records the interpretation of §20 it relies on).
+
+Change: the editor's primary command row is a set of equal-width controls that
+keeps ONE width for the whole group, sized to the widest label. §20's
+adaptivity requirement for this row is satisfied by: no overflow at
+any supported width, the command ORDER preserved across the
+re-flow, every control reachable and visible, and the wrapped runs
+right-biased inside the form. §20 does NOT require the group to occupy a single
+row at any particular width, and a test MUST NOT assert "these commands share
+one line": the row's shared width is driven by the widest localized label
+plus its own padding, so a wider translation legitimately re-flows the group.
+
+Reference: `proposal_ui_update1.md` §7 (equal width, the wrap + right-bias
+fallback the user chose 2026-12-09) and §0/R4; finding UIR2B-M4.
+
+## UI chrome: keyboard operability of a transient presented surface
+
+Affected: SPEC.md §20 (usable with mouse, keyboard and touch).
+
+Approval: PROVISIONAL — coordinator decision 2026-12-10 under the same
+delegation as the entry above. Until the user ratifies it, this entry takes NO
+precedence over the baseline.
+
+State: confirmed requirement; implementation in progress (round
+ui-r2b-c), so this provision is NOT yet satisfied by the code.
+
+Change: when the library presents a transient chrome surface — a menu
+opened from the toolbar, or a panel with a close affordance — that
+surface is itself keyboard-operable, and this is a §20 obligation on the
+surface, not only on the control that opened it. Specifically: focus enters the
+surface when it opens; the enabled entries are traversal
+stops and one entry is focused at a time; ENTER or SPACE activates the
+focused entry; a disabled entry is presented as disabled and is not a traversal
+stop; Escape dismisses the surface; and on dismissal focus returns to the
+control that opened it, so a keyboard user does not lose their place. A
+visible focus indicator is required for every focusable chrome
+control, using existing theme tokens. An
+operating system gesture or a pointer tap remains a sufficient
+alternative dismissal, and a surface may be dismissed by a tap outside it.
+
+Reference: `proposal_ui_update1.md` §2 and §7; findings UIR2B-M1
+(the seam mounted no focusable control at all) and the shipped
+keyboard suite `test/editor_toolbar_keyboard_tb_test.dart`.
+
+## AisetTheme constructed from a host ColorScheme or ThemeData
+
+Affected: SPEC.md §48.1 (Flutter theme integration), the sentence that
+`AisetTheme` projects common tokens into a normal Material 3 color scheme and
+text theme.
+
+Approval: user instruction 2026-12-09 — the user directed that the
+inward construction be built, overruling the coordinator's recommendation
+that no code was needed.
+
+State: implemented.
+
+Change: in addition to projecting its tokens outward into a Material 3
+`ColorScheme` and `TextTheme`, `AisetTheme` can be built FROM a host theme:
+`AisetTheme.fromColorScheme(ColorScheme, {Brightness})` and
+`AisetTheme.fromThemeData(ThemeData)`. The mapping is the exact
+inverse of the outward projection for every role the projection publishes, so
+a host that already owns a palette gets the library's UI in its own
+colors with no configuration. Roles the outward projection does not publish
+keep the built-in defaults, and a value that cannot be derived honestly from a
+`ColorScheme` uses the brightness-selected shipped default rather than a
+guessed approximation — that choice is what makes the inverse law exact.
+
+Reference: `proposal_ui_update1.md` §17 decision and the ui-r5 round
+ledger; `packages/aiset_flutter/lib/src/theme/aiset_theme.dart`.
+
+## Host Material theme governs color and typography, not the library's own surface shape
+
+Affected: SPEC.md §48.1 (a host-supplied `ThemeData` governs standard
+elements).
+
+Approval: PROVISIONAL — coordinator decision 2026-12-10, the accepted
+consequence of the user's adaptive-seam posture of 2026-12-09
+(`proposal_ui_update1.md` §17, "B with nuances"). Until the user ratifies it,
+this entry takes NO precedence over the baseline.
+
+State: implemented.
+
+Change: a host Material theme governs the library's standard elements in COLOR
+and TYPOGRAPHY. It does not govern the library's own transient surfaces'
+elevation, shape, or inset padding: those come from the library theme,
+so a surface looks the same whether the host supplies Material or not. This
+is a deliberate narrowing of §48.1 for library-owned surfaces: reusing
+the host's Material dialog geometry would require the library to
+depend on Material widget classes it currently avoids by design. Host dialogs
+still receive the host's `ColorScheme` and `TextTheme`, and a host that wants
+its own dialog geometry keeps the option of hosting the editor in its
+own dialog.
+
+Reference: `proposal_ui_update1.md` §2 (the three presentation paths) and
+§17; `packages/aiset_flutter/lib/src/widgets/chrome_presentation.dart`.

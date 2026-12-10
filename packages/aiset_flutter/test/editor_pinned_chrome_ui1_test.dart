@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 // `local_aiset_bug_report1.md` AISET-1 — the editor's toolbar
 // and search field used to scroll away with the tree because ONE
@@ -105,14 +106,26 @@ void main() {
     }
   }
 
-  /// The five top-level command keys the suite family
+  /// The top-level command keys the suite family
   /// addresses (the report's compatibility obligation).
+  ///
+  /// ui-r2b RETARGET (`proposal_ui_update1.md` §7): the five keys were
+  /// `validate · apply · revert · document · operations`,
+  /// the last two being the inline overflow BUTTONS. §7 retires
+  /// both buttons and makes Reload and the technical-details
+  /// disclosure primary controls, so the report's obligation
+  /// - "the commands a reader scrolls away from stay addressable" -
+  /// is now discharged by SIX controls plus the
+  /// one `toolbar-tools` overflow. The two retired
+  /// keys are asserted ABSENT at the end of PIN-01 so the
+  /// retarget cannot hide a lost affordance.
   const List<String> kToolbarKeys = [
     'toolbar-validate',
     'toolbar-apply',
     'toolbar-revert',
-    'toolbar-document',
-    'toolbar-operations',
+    'toolbar-reload',
+    'details-technical-toggle',
+    'toolbar-tools',
   ];
 
   // -- PIN-01: the keys survive the split -------------------------
@@ -125,6 +138,17 @@ void main() {
       for (final name in kToolbarKeys) {
         expect(key(name), findsOneWidget,
             reason: '$name survives the pinned-chrome split (host/test surface)');
+      }
+      // The two overflow BUTTONS §7 retires: gone, and their
+      // commands are accounted for above (Reload as a
+      // primary control, Source and the four operations inside
+      // `toolbar-tools`, which PIN-06 opens).
+      for (final retired in const [
+        'toolbar-document',
+        'toolbar-operations'
+      ]) {
+        expect(key(retired), findsNothing,
+            reason: '$retired is the retired inline overflow button (§7)');
       }
       expect(key('toolbar-status'), findsNothing,
           reason: 'the status line renders only once a command ran — '
@@ -260,80 +284,125 @@ void main() {
     });
   });
 
-  // -- PIN-04: tap-outside and `More` toggle (requirement 3) ---------
+  // -- PIN-04: the outside-tap dismissal (requirement 3) --------------
+  //
+  // ui-r2b RETARGET, and the MEANING is what is preserved. AISET-1
+  // requirement 3 is "opening the overflow is one press and it
+  // never races the body's close handler". Under the retired
+  // inline lists that was the `_onBodyPointerDown` tap-outside `Listener`.
+  // `proposal_ui_update1.md` §7 presents the single `toolbar-tools`
+  // menu through the §2 seam, so in both modes the EDITOR is in
+  // (`hostDialog`, `overlayFloat`) the dismissal is the seam's own MODAL
+  // scrim or route barrier - a strictly stronger guarantee than the
+  // listener, because the outside tap cannot reach a
+  // command at all. Every case below therefore asserts the SAME
+  // obligation, and says which mechanism answers it.
+  group('PIN-04 the outside-tap dismissal and the non-racing Tools… toggle', () {
+    testWidgets('`Tools…` opens; a SECOND press closes it (not '
+        'close-then-reopen) — and the press is taken by the modal scrim, '
+        'so no command under it fires either', (tester) async {
+      final controller = await pumpEditor(tester, height: kTallHeight);
 
-  group('PIN-04 the tap-outside rule and the non-racing `More` toggle', () {
-    testWidgets('`More` opens; a SECOND tap on `More` toggles it CLOSED '
-        '(not close-then-reopen) because the toolbar is outside the tap-outside '
-        'region', (tester) async {
-      await pumpEditor(tester, height: kTallHeight);
-
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
+      await tester.tap(key('toolbar-tools'), warnIfMissed: false);
       await settle(tester);
-      expect(key('operations-menu'), findsOneWidget,
+      expect(key('chrome-menu:toolbar-tools'), findsOneWidget,
           reason: 'the overflow is open');
 
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
+      await tester.tap(key('toolbar-tools'), warnIfMissed: false);
       await settle(tester);
-      expect(key('operations-menu'), findsNothing,
+      expect(key('chrome-menu:toolbar-tools'), findsNothing,
           reason: 'the same control that opened it closes it — no race with '
               'the body tap-outside handler (AISET-1 req 3)');
+      // The mechanism, named rather than assumed: the
+      // second press lands on the scrim (§D0 modality).
+      expect(controller.stagedOperations, isEmpty,
+          reason: 'precondition: nothing was staged, so the assertion below '
+              'cannot pass by accident');
+      expect(key('toolbar-status'), findsNothing,
+          reason: 'and the absorbed press ran no command: a modal popup does '
+              'not also press the control beneath it');
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a tap in the TREE closes the open `More` overflow '
-        '(the body Listener wraps the tree subtree only)', (tester) async {
+    testWidgets('the tree cannot be tapped while the menu is open: the scrim '
+        'covers the tree viewport, and the tree is '
+        'tappable again the moment the menu is dismissed (the '
+        'successor of "a tap in the TREE closes the overflow")',
+        (tester) async {
       await pumpEditor(tester, height: kTallHeight);
 
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
+      await tester.tap(key('toolbar-tools'), warnIfMissed: false);
       await settle(tester);
-      expect(key('operations-menu'), findsOneWidget);
+      expect(key('chrome-menu:toolbar-tools'), findsOneWidget);
+      final scrim = rect(tester, 'chrome-scrim:toolbar-tools');
+      final tree = rect(tester, 'aiset-editor-scroll');
+      expect(scrim.top, lessThanOrEqualTo(tree.top + 0.01),
+          reason: 'the barrier covers the tree from its own top edge — a tap '
+              'there is an OUTSIDE tap, which is why the retired listener '
+              'needs no successor');
+      expect(scrim.bottom, greaterThanOrEqualTo(tree.bottom - 0.01),
+          reason: 'and covers it to the bottom of the surface');
 
-      await tester.tap(key('row-title:/ui/volume'), warnIfMissed: false);
+      // A press aimed at a row while the menu is OPEN is
+      // absorbed: it closes the menu and reaches no row
+      // command. `row-toggle:/ui` is the witness - a delivered
+      // tap would FOLD the /ui subtree and remove
+      // its child rows, an absorbed one leaves them.
+      expect(key('node-row:/ui/volume'), findsOneWidget,
+          reason: 'precondition: the /ui subtree is open, so the witness is '
+              'there to be removed by a delivered tap');
+      await tester.tap(key('row-toggle:/ui'), warnIfMissed: false);
       await settle(tester);
-      expect(key('operations-menu'), findsNothing,
-          reason: 'a pointer-down inside the tree still closes the '
-              'overflow after the split');
-      expect(tester.takeException(), isNull);
+      expect(key('chrome-menu:toolbar-tools'), findsNothing,
+          reason: 'the outside press closed the menu (§D0)');
+      expect(key('node-row:/ui/volume'), findsOneWidget,
+          reason: 'NON-VACUITY: and the SAME press did not reach the row '
+              'toggle beneath the scrim - if the barrier let taps '
+              'through, /ui would be folded and this row gone');
+
+      // And the tree is live again once the menu is gone.
+      await tester.tap(key('row-toggle:/ui'), warnIfMissed: false);
+      await settle(tester);
+      expect(key('node-row:/ui/volume'), findsNothing,
+          reason: 'the row press is DELIVERED once the scrim left with the '
+              'menu: the dismissal is not a stuck barrier');
     });
 
-    testWidgets('a tap on the pinned SEARCH FIELD also closes the open '
-        '`More` overflow (the chrome is outside the toolbar subtree, like the '
-        'old body column)', (tester) async {
+    testWidgets('a tap on the pinned SEARCH FIELD is an outside tap too '
+        '(the chrome is outside the toolbar subtree, like the old body '
+        'column)', (tester) async {
       await pumpEditor(tester, height: kTallHeight);
 
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
+      await tester.tap(key('toolbar-tools'), warnIfMissed: false);
       await settle(tester);
-      expect(key('operations-menu'), findsOneWidget);
+      expect(key('chrome-menu:toolbar-tools'), findsOneWidget);
 
       await tester.tap(key('search-field'));
       await settle(tester);
-      expect(key('operations-menu'), findsNothing,
+      expect(key('chrome-menu:toolbar-tools'), findsNothing,
           reason: 'tapping the pinned search field is a tap-outside for the '
-              'overflow — the behavior the single pre-split body '
-              'column had');
+              'menu — the behavior the single pre-split body column had');
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('tapping `More` while a tree row is reachable does not '
-        'reopen it: opening stays one tap and the tree tap-outside '
-        'is the only closer', (tester) async {
+    testWidgets('opening stays ONE press and a re-open works on a SHORT '
+        'pinned surface (the closer never leaves the control stuck)',
+        (tester) async {
       await pumpEditor(tester, height: kShortHeight);
 
-      // Open, close via the tree, then re-open on a SHORT
-      // surface where the chrome and the scrollable coexist.
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
+      await tester.tap(key('toolbar-tools'), warnIfMissed: false);
       await settle(tester);
-      expect(key('operations-menu'), findsOneWidget);
+      expect(key('chrome-menu:toolbar-tools'), findsOneWidget);
 
       await tester.tap(key('search-field'));
       await settle(tester);
-      expect(key('operations-menu'), findsNothing);
+      expect(key('chrome-menu:toolbar-tools'), findsNothing);
 
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
+      await tester.tap(key('toolbar-tools'), warnIfMissed: false);
       await settle(tester);
-      expect(key('operations-menu'), findsOneWidget,
+      expect(key('chrome-menu:toolbar-tools'), findsOneWidget,
           reason: 're-open works on the pinned layout too');
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -381,61 +450,91 @@ void main() {
     });
   });
 
-  // -- PIN-06: the open `More` overlay is not clipped ----------------------
-
-  group('PIN-06 the open `More` overflow is not clipped by the '
-      'smaller scrollable', () {
-    testWidgets('on a short surface every `More` entry stays laid out on screen '
-        'with the list open (the command run row is never capped)',
+  // -- PIN-06: the open overflow is never clipped ----------------------
+  //
+  // ui-r2b RETARGET (`proposal_ui_update1.md` §7). AISET-1's
+  // requirement here was "an open overflow list is complete
+  // rather than clipped by the smaller scrollable". Under the retired
+  // inline lists that was a statement about the COMMAND RUN
+  // being uncapped. §7 replaces the mechanism: the single
+  // `toolbar-tools` menu is presented through the §2 seam as a FLOATING
+  // surface, so it is not inside the command run, the capped band or
+  // the tree scroller at all - which satisfies the old requirement by
+  // construction. What a test must still prove is that the
+  // claim is non-vacuous: the surface really is mounted,
+  // every §7 entry is COMPLETE and on screen on the tightest
+  // surface, and a tree scroll neither moves nor strands it.
+  //
+  // The entries are addressed through `ToolsMenu`,
+  // which resolves the seam's rows by their painted ARB
+  // label (the seam keys rows by index -
+  // finding UIR2B-F1).
+  group('PIN-06 the open Tools… overflow is complete and never clipped', () {
+    testWidgets('on a short compact surface every §7 entry is on screen with '
+        'the menu open, and the menu is NOT inside any scroller',
         (tester) async {
       // A compact width where the command run wraps to its own runs
       // is the tightest case for the uncapped pinned rows.
       await pumpEditor(tester, width: 360, height: 760);
 
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(key('operations-menu'), findsOneWidget);
+      await ToolsMenu.open(tester);
+      ToolsMenu.expectOpen(tester);
 
-      const entries = [
-        'operations-import',
-        'operations-export',
-        'operations-doctor',
-        'operations-lkg',
-      ];
-      final menu = rect(tester, 'operations-menu');
-      for (final entry in entries) {
-        expect(key(entry), findsOneWidget,
-            reason: '$entry is present with the list open');
-        final r = rect(tester, entry);
+      final panel = rect(tester, ToolsMenu.panelKey);
+      for (final entry in ToolsMenu.entryKeys) {
+        final r = tester.getRect(ToolsMenu.entry(tester, entry));
         expect(r.top, greaterThanOrEqualTo(0),
-            reason: '$entry is on screen: the command run that owns the '
-                'list is pinned, never scrolled/clipped (AISET-1 req 3 + '
-                'the `More`-overlay note)');
-        expect(r.bottom, lessThanOrEqualTo(760 + 0.01));
+            reason: '$entry is on screen: the menu floats above the '
+                'chrome instead of being clipped by it');
+        expect(r.bottom, lessThanOrEqualTo(760 + 0.01),
+            reason: '$entry is complete, not cut at the surface edge');
+        expect(r.top, greaterThanOrEqualTo(panel.top - 0.01),
+            reason: '$entry is inside the mounted surface');
+        expect(r.bottom, lessThanOrEqualTo(panel.bottom + 0.01),
+            reason: '$entry is not spilling out of the surface either');
       }
-      // The list sits ABOVE the tree viewport: it is chrome, not scrolled
-      // content, so it cannot be pushed under the fold by a tree drag.
-      expect(menu.bottom, lessThanOrEqualTo(rect(tester, 'aiset-editor-scroll').top + 0.01),
-          reason: 'the open list is entirely in the pinned area above '
-              'the tree scroller');
+      // The §7 promise, in the pinned shape: the
+      // menu is NOT a row of the command run, so it
+      // cannot sit in the uncapped area and push the
+      // tree down. It lives in the theatre, above
+      // the form's own subtree.
+      expect(
+          find
+              .descendant(
+                  of: key('aiset-editor-tree'),
+                  matching: ToolsMenu.list())
+              .evaluate()
+              .isEmpty,
+          isTrue,
+          reason: 'the open list is NOT in flow inside the form: it is a '
+              'floating surface (§7), which is why the tree never moves');
+      expect(
+          find
+              .descendant(
+                  of: key('aiset-editor-scroll'),
+                  matching: ToolsMenu.list())
+              .evaluate()
+              .isEmpty,
+          isTrue,
+          reason: 'and it is certainly not tree content either');
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a tree scroll never moves and never re-opens the '
-        'pinned `More` list (the list is chrome, not scrolled content; '
-        'its pointer-down does close it, per §D0)', (tester) async {
+    testWidgets('a tree scroll neither moves nor re-opens nor strands the '
+        'floating menu (it is above the scrollables, not '
+        'content of one; a pointer-down inside the tree is '
+        'the scrim\'s outside tap, per §D0)', (tester) async {
       await pumpEditor(tester, width: 360, height: 760);
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      final menuTop = rect(tester, 'operations-menu').top;
+      await ToolsMenu.open(tester);
+      final menuTop = rect(tester, ToolsMenu.panelKey).top;
       final searchTop = rect(tester, 'search-field').top;
+      final toolsTop = rect(tester, 'toolbar-tools').top;
 
       // Scroll the tree WITHOUT any pointer input: driving the
-      // scroll position directly isolates "does the
-      // pinned area move" from the §D0 tap-outside rule
-      // (a `drag` starts with a pointer-down INSIDE the tree,
-      // which correctly closes the overflow — pinned by the test
-      // above).
+      // scroll position directly isolates "does the floating
+      // surface move" from the §D0 outside-tap rule (a
+      // `drag` starts with a pointer-down, which correctly dismisses
+      // the menu - pinned by PIN-04).
       // `SingleChildScrollView` is stateless; the
       // `Scrollable` it builds owns the position.
       tester.state<ScrollableState>(find
@@ -447,12 +546,14 @@ void main() {
           .jumpTo(200.0);
       await settle(tester);
 
-      expect(key('operations-menu'), findsOneWidget,
-          reason: 'scrolling the tree alone leaves the pinned list open');
-      expect(rect(tester, 'operations-menu').top, closeTo(menuTop, 0.01),
-          reason: 'the pinned list does not move when the tree scrolls');
+      expect(key('chrome-menu:toolbar-tools'), findsOneWidget,
+          reason: 'scrolling the tree alone leaves the open menu mounted');
+      expect(rect(tester, ToolsMenu.panelKey).top, closeTo(menuTop, 0.01),
+          reason: 'the floating menu does not move when the tree scrolls');
       expect(rect(tester, 'search-field').top, closeTo(searchTop, 0.01),
           reason: 'and the pinned field does not move either');
+      expect(rect(tester, 'toolbar-tools').top, closeTo(toolsTop, 0.01),
+          reason: 'neither does its anchor, so the placement stays valid');
       expect(rect(tester, 'aiset-editor-body').top, lessThan(searchTop),
           reason: 'non-vacuity: the tree content really did scroll up behind '
               'the pinned chrome');
@@ -559,9 +660,10 @@ void main() {
           reason: 'the revealed row is on screen');
     });
 
-    testWidgets('the `More` overflow still toggles and closes with a staged '
-        'draft present (the dirty chip does not disturb the '
-        'pinned chrome geometry)', (tester) async {
+    testWidgets('the `Tools…` overflow still opens and dismisses with a '
+        'staged draft present (the dirty chip does not disturb the '
+        'pinned chrome geometry, and §7 moved the chip onto '
+        'its own line under the run)', (tester) async {
       final controller = await pumpEditor(tester, height: kShortHeight);
       await controller.stageOperation(const AisetOperation(
           kind: AisetOperationKind.set, path: '/ui/volume', valueText: '4'));
@@ -570,14 +672,18 @@ void main() {
           reason: 'the dirty chip is present in the pinned command run');
       expect(onScreen(tester, 'toolbar-dirty', kShortHeight), isTrue);
 
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(key('operations-menu'), findsOneWidget);
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(key('operations-menu'), findsNothing,
-          reason: 'the toggle is unaffected by the dirty chip / pinned '
-              'layout');
+      await ToolsMenu.open(tester);
+      ToolsMenu.expectOpen(tester);
+      await ToolsMenu.dismiss(tester);
+      ToolsMenu.expectClosed(tester);
+      // The badge survives the popup: it is a
+      // separate in-flow line, so opening or closing the
+      // menu neither hides nor duplicates it.
+      expect(key('toolbar-dirty'), findsOneWidget,
+          reason: 'the dirty chip is chrome that the floating menu cannot '
+              'displace');
+      expect(onScreen(tester, 'toolbar-dirty', kShortHeight), isTrue);
+      expect(tester.takeException(), isNull);
     });
   });
 }

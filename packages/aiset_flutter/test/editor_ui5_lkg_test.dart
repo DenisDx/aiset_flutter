@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/l10n_goldens.dart';
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 // Stage-4 slice UI-5 (`proposal_stage4_service_operations.md` §D4,
 // `SPEC.md` amendments 11 + 14, acceptance LKG-01): the Last-known-good
@@ -445,19 +446,25 @@ void main() {
       await pumpEditor(tester, harness.controller);
       expect(key('lkg-panel'), findsNothing, reason: 'closed by default');
 
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(key('operations-menu'), findsOneWidget,
-          reason: 'precondition: the overflow is open');
-      expect(semanticsEnabled(tester, 'operations-lkg'), isTrue,
+      // ui-r2b (`proposal_ui_update1.md` §7): the inline
+      // `toolbar-operations` overflow is retired and its entries
+      // live in the ONE `toolbar-tools` menu, presented through the
+      // §2 seam. The menu is floating, so its content exists
+      // only while open, and each entry is addressed by its painted
+      // label rather than by a positional key.
+      await ToolsMenu.open(tester);
+      expect(ToolsMenu.list(), findsOneWidget,
+          reason: 'precondition: the menu is open');
+      expect(ToolsMenu.entryEnabled(tester, 'operations-lkg'), isTrue,
           reason: 'UI-5 made the entry a real command');
-      await tester.tap(key('operations-lkg'), warnIfMissed: false);
+      await ToolsMenu.tapEntry(tester, 'operations-lkg');
       await settle(tester);
 
       // §D0 ordering: an enabled entry CLOSES the list and then opens its
       // panel — the list must never stay open under the panel.
-      expect(key('operations-menu'), findsNothing,
-          reason: 'selecting LKG closed the overflow');
+      expect(ToolsMenu.list(), findsNothing,
+          reason: 'selecting LKG closed the menu (§7: a floating surface '
+              'keeps no content once dismissed)');
       expect(key('lkg-panel'), findsOneWidget,
           reason: 'the body slot mounted the panel, which ran the query');
       expect(textOf(tester, 'panel-title'), AisetEditorStrings.lkgTitle);
@@ -530,14 +537,12 @@ void main() {
       expect(key('import-panel'), findsNothing,
           reason: 'the shared scaffold close still works on a handed-off '
               'review');
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(semanticsEnabled(tester, 'operations-import'), isFalse,
+      await ToolsMenu.open(tester);
+      expect(ToolsMenu.entryEnabled(tester, 'operations-import'), isFalse,
           reason: 'and the host still has no reader seam: the entry is '
               'disabled again, never left acting on a dropped copy (§D0)');
       expect(key('import-panel'), findsNothing);
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
+      await ToolsMenu.dismiss(tester);
 
       // -- Block B: the same command for a principal WITHOUT
       // `settings_load_lkg`. UI1-OVR-05's fact pinned BEHAVIOURALLY: the entry
@@ -549,12 +554,11 @@ void main() {
           reason: 'fixture: this actor really lacks settings_load_lkg');
       await harness.reset(seam: recoveredSeam, actor: noLkg);
       await pumpEditor(tester, harness.controller);
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(semanticsEnabled(tester, 'operations-lkg'), isTrue,
+      await ToolsMenu.open(tester);
+      expect(ToolsMenu.entryEnabled(tester, 'operations-lkg'), isTrue,
           reason: 'the command is never greyed for a missing permission: the '
               'gate lives in the core and the panel paints its answer (§D0)');
-      await tester.tap(key('operations-lkg'), warnIfMissed: false);
+      await ToolsMenu.tapEntry(tester, 'operations-lkg');
       await settle(tester);
 
       expect(key('lkg-panel'), findsOneWidget);

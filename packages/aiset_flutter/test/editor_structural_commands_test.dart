@@ -183,11 +183,18 @@ void main() {
     await settle(tester);
   }
 
-  /// Opens the `toolbar-document` overflow (Source + Reload moved
-  /// there by `proposal_1.md` VISUAL row 1) and taps [keyName]
-  /// inside it.
+  // `proposal_ui_update1.md` §6/§7 + round ui-r2b: the
+  // `toolbar-document` overflow this helper pressed is retired. Reload is
+  // a PRIMARY control of the command run (§6/R4 — Reload and
+  // Discard are different operations), so reaching it is one press and
+  // no menu at all. The helper is kept as the single place
+  // that states this, and it asserts the retirement so
+  // a regression that brought the overflow back cannot pass.
   Future<void> tapDocumentTool(WidgetTester tester, String keyName) async {
-    await tap(tester, 'toolbar-document');
+    expect(key('toolbar-document'), findsNothing,
+        reason: 'the inline document-tools overflow is retired (§7)');
+    expect(key('toolbar-reload'), findsOneWidget,
+        reason: 'Reload is a visible primary control, not a menu entry');
     await tap(tester, keyName);
   }
 
@@ -257,7 +264,11 @@ void main() {
           reason: 'Apply needs a non-empty draft');
       expect(semanticsEnabled(tester, 'toolbar-revert'), isFalse,
           reason: 'Discard needs a non-empty draft');
-      await tap(tester, 'toolbar-document');
+      // §6/R4: Reload left the retired document-tools
+      // overflow and is a PRIMARY control of the run, so its enabled
+      // state is read directly — no overflow to open.
+      expect(affordance('toolbar-reload'), findsOneWidget,
+          reason: 'Reload is a visible primary button (§7\'s row)');
       expect(semanticsEnabled(tester, 'toolbar-reload'), isTrue,
           reason: 'Reload is a read command: always enabled');
       expect(find.text(AisetEditorStrings.toolbarDirty), findsNothing);

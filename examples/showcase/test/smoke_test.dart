@@ -87,6 +87,23 @@ ExportTarget captureExportTarget(List<String> captured) => ExportTarget(
       description: 'test capture (memory://showcase-smoke)',
     );
 
+/// The seam's menu key for the `Tools…` presentation (§7), and the
+/// toolbar control that owns it: the seam's own documented
+/// `chrome-*` names, restated here because a test util of another
+/// package cannot be imported (see the note inside `main`).
+const String kToolsButtonKey = 'toolbar-tools';
+const String _toolsMenuName = 'toolbar-tools';
+
+/// The seam's list key inside that presentation: asserting it is
+/// what makes the enablement checks below about an OPEN menu
+/// rather than about nothing at all.
+const String kToolsMenuKey = 'chrome-menu:toolbar-tools';
+
+/// The seam's STABLE row key for one `Tools…` command
+/// (`chrome-menu-item:<menu>:name:<item.keyName>`).
+String toolsEntryKey(String commandKeyName) =>
+    'chrome-menu-item:$_toolsMenuName:name:$commandKeyName';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -115,6 +132,38 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 40));
     }
+  }
+
+  // -- the `Tools…` popup address (ui-r2b, `proposal_ui_update1.md` §7) ----
+  //
+  // WHY THESE LINES ARE INLINED HERE AND NOT IMPORTED. The library's
+  // own suites reach the same address through
+  // `packages/aiset_flutter/test/test_utils/tools_menu.dart`, but this example
+  // is a SEPARATE package with its own pubspec: another package's
+  // `test/` is not importable, so the constants above ([toolsEntryKey],
+  // [kToolsButtonKey]) are restated here. They are the seam's OWN
+  // documented key names (`chrome_presentation.dart`'s key table), which is
+  // what makes the restatement safe rather than a copy of a private detail.
+  //
+  // §7 moved the two document transfers out of the retired
+  // `toolbar-operations` inline overflow and into the `Tools…` popup, so an
+  // entry exists ONLY while the menu is open and is addressed by its
+  // STABLE key (`toolsEntryKey`) — i.e. by the command's own name, exactly
+  // as the package's helper now does.
+
+  /// Opens the `Tools…` popup and drains the seam's one-frame mount
+  /// deferral plus its 200 ms transition ([settle] covers both).
+  Future<void> openTools(WidgetTester tester) async {
+    await tester.tap(key(kToolsButtonKey), warnIfMissed: false);
+    await settle(tester);
+  }
+
+  /// Opens the popup and taps the entry that runs [commandKeyName].
+  Future<void> openToolsAndTap(
+      WidgetTester tester, String commandKeyName) async {
+    await openTools(tester);
+    await tester.tap(key(toolsEntryKey(commandKeyName)), warnIfMissed: false);
+    await settle(tester);
   }
 
   /// The example's runtime over the connection glue's
@@ -199,13 +248,17 @@ void main() {
       // seams wired, §D0 turns the two commands LIVE (with no seam
       // they are disabled entries — UI-1/UI-5 pin that posture; here
       // the same read proves THIS app wires them).
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      expect(key('operations-menu'), findsOneWidget,
-          reason: 'precondition: the overflow is open');
-      expect(semanticsEnabled(tester, 'operations-import'), isTrue,
+      // ui-r2b (§7): the two document transfers moved from the retired
+      // inline `toolbar-operations` overflow into the `Tools…` popup. The
+      // example's CLAIM is unchanged — with the host seams wired, §D0 turns
+      // the two commands LIVE — only the address of the command moved,
+      // to the seam's stable per-item key.
+      await openTools(tester);
+      expect(key(kToolsMenuKey), findsOneWidget,
+          reason: 'precondition: the `Tools…` popup is open');
+      expect(semanticsEnabled(tester, toolsEntryKey('operations-import')), isTrue,
           reason: 'a wired AisetImportSourceReader enables the command');
-      expect(semanticsEnabled(tester, 'operations-export'), isTrue,
+      expect(semanticsEnabled(tester, toolsEntryKey('operations-export')), isTrue,
           reason: 'a wired AisetExportSink enables the command');
 
       // The example's own demo panel (host chrome, host prose).
@@ -291,10 +344,10 @@ void main() {
       await pumpApp(tester, ShowcaseApp(runtime: runtime, importReader: sampleReader));
 
       // Open the overflow → `operations-import` → the §D1 review.
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      await tester.tap(key('operations-import'), warnIfMissed: false);
-      await settle(tester);
+      // ui-r2b (§7): the entry now lives in the `Tools…` popup
+      // addressed by its stable `:name:` key; the review it
+      // opens and the commit it makes are unchanged.
+      await openToolsAndTap(tester, 'operations-import');
       expect(key('import-panel'), findsOneWidget,
           reason: 'the wired reader mounted the panel (§D0)');
       expect(key('import-previewing'), findsNothing,

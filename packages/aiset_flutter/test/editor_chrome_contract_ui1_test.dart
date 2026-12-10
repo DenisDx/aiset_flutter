@@ -10,8 +10,7 @@ import 'test_utils/render_fixtures.dart';
 // UI1-06 (the keys and their geometric order survive the two
 // shapes), plus `ui-1-fixes` items 4 and 6 (the fallback row ORDER
 // equals the shipped pre-`85a4ead` one, and the technical-details
-// disclosure renders EXACTLY ONCE per shape — in pinned chrome, and
-// at its shipped relative slot in the fallback).
+// disclosure renders EXACTLY ONCE per shape).
 //
 // The shipped sequence was read from
 // `git show 85a4ead:packages/aiset_flutter/lib/src/widgets/aiset_editor.dart`:
@@ -21,7 +20,40 @@ import 'test_utils/render_fixtures.dart';
 // `_DiagnosticsPanel`, :892 `_DocumentBanner`, :900
 // `_TechnicalDetailsToggle`, then the tree rows. The split turns that
 // ONE `_SearchPanel` slot into the field bar immediately followed by
-// the results; nothing else moves.
+// the results.
+//
+// ui-r2b (`proposal_ui_update1.md` §7, `local_aiset_bug_report2.md`
+// §AISET-5) moved ONE member of that stack, and the order
+// asserted below is DERIVED from that change rather than
+// read off the running build:
+//
+//  * §7 says `Details`/`Hide details` "moves the technical-details toggle
+//    out of the tree body into this row", where "this row" is the
+//    `Validate · Apply · Discard · Reload · Details` + `Tools…`
+//    command run (§0/R4) — the row that
+//    occupies the TOOLBAR slot;
+//  * the toolbar's slot is fixed by the shipped geometry this file was
+//    written against: `aiset_editor.dart` builds
+//    `Column([toolbar, body…])`, i.e. the command run is ABOVE
+//    every operation panel, the status line and chips, the
+//    search surface and the banners, in BOTH shapes
+//    (report2/AISET-5 names it as the first pinned
+//    row and §0/R2 pins it);
+//  * therefore the disclosure takes the TOOLBAR's slot and
+//    LOSES its :900 slot. In the fallback it is the FIRST row
+//    of the stack rather than the last one before the tree; in the
+//    pinned shape it is in uncapped pinned row 1, i.e. ABOVE the
+//    capped band (row 2) and above the search field bar (row 3).
+//  * the :900 slot itself is simply gone — no other
+//    member moves into it, so every other pair keeps the shipped
+//    order in both shapes.
+//
+// What AISET-5's sentence "a view command is chrome,
+// not tree content" MEANS is unchanged by that move and is still
+// the point of FO-01/FO-02: the disclosure is in pinned chrome, it
+// renders EXACTLY ONCE, it never scrolls with the tree, and it stays
+// above the first section row. Only WHICH pinned row holds it changed,
+// so the geometric claims are restated, not dropped.
 //
 // Order is asserted on PAINTED TOPS of the keyed surfaces, not
 // on a widget list: the row groups (`_StatusLine`,
@@ -182,35 +214,41 @@ void main() {
   }
 
   /// The order-sensitive surfaces of state A.
+  ///
+  /// §7's move is inside this list, not beside it: the
+  /// disclosure is one of the command run's controls (see the file
+  /// header for the derivation), so it takes the TOOLBAR's slot at the
+  /// HEAD of the stack and every other pair keeps its shipped
+  /// order.
   const List<String> kSequenceA = <String>[
+    'details-technical-toggle',
     'toolbar-status',
     'status-chips',
     'search-panel',
     'search-results',
     'conflict-title',
     'draft-panel',
-    'details-technical-toggle',
   ];
 
   /// The order-sensitive surfaces of state B.
   const List<String> kSequenceB = <String>[
+    'details-technical-toggle',
     'toolbar-status',
     'status-chips',
     'search-panel',
     'search-results',
     'draft-panel',
     'diagnostics-panel',
-    'details-technical-toggle',
   ];
 
   // -- FO-01: the fallback keeps the shipped order -------------------
 
-  group('FO-01 the fallback shape stacks the shipped pre-85a4ead order',
-      () {
+  group('FO-01 the fallback shape stacks the shipped order, with §7\'s '
+      'disclosure in the toolbar slot', () {
     testWidgets('in the REFUSED-APPLY state the stack is exactly '
-        'status line → chips → search FIELD → search RESULTS → conflict '
-        'banner → draft → technical-details toggle → tree rows (item 4)',
-        (tester) async {
+        'technical-details toggle (in the command run) → status line → '
+        'chips → search FIELD → search RESULTS → conflict banner → draft → '
+        'tree rows (item 4, as amended by §7)', (tester) async {
       final store = AisetMemoryStorage(initialText: kSixLeafDocument);
       final controller = await pumpEditor(tester,
           width: 360, height: 240, store: store);
@@ -221,16 +259,21 @@ void main() {
 
       expect(orderByName(tester, kSequenceA),
           containsAllInOrder(kSequenceA),
-          reason: 'the fallback order IS the shipped one: the status line '
-              'and its chips sit above the search surface, the field bar is '
-              'immediately followed by its hit list (the two halves of the old '
-              'single `_SearchPanel`, in the old slot), then the conflict '
-              'banner (:871), the draft panel (:877), the disclosure (:900) '
-              'and the rows');
+          reason: 'the fallback order is the shipped one with exactly §7\'s '
+              'one change: the disclosure left its :900 slot and took the '
+              'command run\'s, which is the FIRST row of the stack, so it '
+              'precedes the status line (:852) and its chips (:853); the '
+              'status line and its chips still sit above the search '
+              'surface, the field bar is still immediately followed by its '
+              'hit list (the two halves of the old single `_SearchPanel`, '
+              'in the old slot), then the conflict banner (:871), the '
+              'draft panel (:877) and the rows');
 
-      // The disclosure is the LAST row before the tree body,
-      // which is what :900 means: immediately before the first
-      // section row.
+      // The clause :900 was really about survives unchanged: a
+      // view command that reads as TREE content is the defect
+      // AISET-5 names. The disclosure is still ABOVE every
+      // section row — now by a whole chrome band instead of by
+      // one row — and it is still not one of the tree's own rows.
       final toggleTop = tester.getRect(key('details-technical-toggle')).top;
       final firstRowBelow =
           tester.getRect(find
@@ -240,12 +283,29 @@ void main() {
           .top;
       expect(firstRowBelow, greaterThan(toggleTop),
           reason: 'the disclosure comes before the section rows, as shipped');
+      // And the move did not make it TREE content: the toolbar is the
+      // scroller's first child and the body is its second, so the
+      // disclosure sits OUTSIDE `aiset-editor-body`. This is the
+      // same "chrome, not content" statement the pinned
+      // shape makes by keeping the disclosure out of the tree
+      // viewport (FO-02), expressed in the one shape where
+      // everything shares a single scroller.
+      expect(
+          find
+              .descendant(of: key('aiset-editor-body'),
+                  matching: key('details-technical-toggle'))
+              .evaluate()
+              .isEmpty,
+          isTrue,
+          reason: 'the disclosure belongs to the command run, not to the '
+              'body column: §7 moved it out of the tree, and the '
+              'fallback must show that too (AISET-5)');
     });
 
     testWidgets('in the FAILED-VALIDATION state the stack is exactly '
-        'status line → chips → search FIELD → search RESULTS → draft → '
-        'diagnostics → technical-details toggle → tree rows (item 4)',
-        (tester) async {
+        'technical-details toggle (command run) → status line → chips → '
+        'search FIELD → search RESULTS → draft → diagnostics → tree rows '
+        '(item 4, as amended by §7)', (tester) async {
       final store = AisetMemoryStorage(initialText: kSixLeafDocument);
       final controller = await pumpEditor(tester,
           width: 360, height: 240, store: store);
@@ -256,9 +316,10 @@ void main() {
       expect(orderByName(tester, kSequenceB),
           containsAllInOrder(kSequenceB),
           reason: 'the draft panel (:877) precedes the diagnostics list '
-              '(:884), and both precede the disclosure (:900) and '
-              'the rows — the shipped sequence for the validation '
-              'state');
+              '(:884) and both precede the rows, as shipped; the '
+              'disclosure (:900) left the stack for the command run, '
+              'which is the first row of it — §7 moved the control, '
+              'it did not re-order the document panels');
     });
 
     testWidgets('the search FIELD is never placed between the banners and '
@@ -387,16 +448,49 @@ void main() {
       final field = tester.getRect(key('search-panel'));
       final toggle = tester.getRect(key('details-technical-toggle'));
       final tree = tester.getRect(key('aiset-editor-scroll'));
+      // The pinned stacking order, DERIVED from the design rather than
+      // read off the build (§0/R2 + report2/AISET-5 + §7):
+      //   row 1  the command run — uncapped, never scrolled, and
+      //          since §7 it CARRIES the technical-details disclosure;
+      //   row 2  the capped band (panels, status line/chips, conflict);
+      //   row 3  the search FIELD bar, uncapped;
+      //   then   the tree viewport, the only thing that scrolls.
+      // So the disclosure is pinned by being in the FIRST
+      // row, which is what AISET-5's "a view command
+      // is chrome, not tree content" always meant. The claim this
+      // case made before §7 — "the disclosure is pinned AFTER the field
+      // bar" — was about WHICH uncapped row held it, and §7
+      // changed that row. It is restated, not dropped: the
+      // disclosure is still above the band, above the
+      // field, above the tree, and never inside the scroller.
       expect(band.top, lessThan(tree.top),
           reason: 'the capped band is chrome, above the scrolling tree');
+      expect(toggle.top, lessThan(band.top),
+          reason: 'the disclosure is in the command run, the FIRST pinned '
+              'row, so it is above the capped band (§7 + R2)');
       expect(field.top, greaterThanOrEqualTo(band.bottom - 0.01),
           reason: 'the field bar is BELOW the band and still above the '
-              'tree: the pinned stack is band → field → disclosure → tree');
-      expect(toggle.top, greaterThanOrEqualTo(field.bottom - 0.01),
-          reason: 'the disclosure is pinned AFTER the field bar (report2/'
-              'AISET-5: a view command is chrome, not tree content)');
+              'tree: the pinned stack is run → band → field → tree');
+      expect(band.top, lessThan(field.top),
+          reason: 'and the band is above the field bar: the order is '
+              'strict, not merely non-overlapping');
+      expect(toggle.bottom, lessThanOrEqualTo(field.top + 0.01),
+          reason: 'a view command pinned in row 1 is on screen whatever '
+              'row 2 and row 3 hold (report2/AISET-5: a view command is '
+              'chrome, not tree content)');
       expect(toggle.bottom, lessThanOrEqualTo(tree.top + 0.01),
           reason: 'and it is before the tree viewport starts');
+      expect(
+          find
+              .descendant(of: key('aiset-editor-scroll'),
+                  matching: key('details-technical-toggle'))
+              .evaluate()
+              .isEmpty,
+          isTrue,
+          reason: 'the disclosure is NOT in the scrolling viewport '
+              'in either shape: §7 moved it out of the tree, and '
+              'pinning it in the command run is what keeps AISET-5 '
+              'from coming back');
 
       expect(
           find

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/l10n_goldens.dart';
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 // Stage-4 slice UI-2b (`proposal_stage4_service_operations.md` §D3,
 // `SPEC.md` amendment 14, acceptance DOC-01): the REPAIR half of the
@@ -59,14 +60,19 @@ void main() {
     }
   }
 
-  /// Opens the Doctor panel through the overflow command and settles its
+  /// Opens the Doctor panel through the `Tools…` menu and settles its
   /// report-only diagnosis (the same path UI-2a's helper uses).
+  ///
+  /// ui-r2b retarget (`proposal_ui_update1.md` §7): the inline
+  /// `toolbar-operations` overflow this pressed is retired and its list
+  /// key `operations-menu` became the seam's `chrome-menu:toolbar-tools`.
+  /// The entry is addressed by its painted label, so this keeps
+  /// naming DOCTOR whatever position the §7 list holds it at.
   Future<void> openDoctor(WidgetTester tester) async {
-    await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-    await settle(tester);
-    expect(key('operations-menu'), findsOneWidget,
-        reason: 'precondition: the overflow is open');
-    await tester.tap(key('operations-doctor'), warnIfMissed: false);
+    await ToolsMenu.open(tester);
+    expect(ToolsMenu.list(), findsOneWidget,
+        reason: 'precondition: the menu is open');
+    await ToolsMenu.tapEntry(tester, 'operations-doctor');
     await settle(tester);
   }
 

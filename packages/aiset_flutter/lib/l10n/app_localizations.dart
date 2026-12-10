@@ -886,16 +886,16 @@ abstract class AppLocalizations {
   /// **'The raw source is not available to this principal'**
   String get statusSourceHidden;
 
-  /// The toolbar overflow command that gathers the four document operations (Import JSON5, Export JSON5, Doctor, Last known good) of SPEC.md amendment 14 / stage-4 slice UI-1. The label names the affordance (more operations); the dropdown's own rows name each operation.
+  /// The label of the single `toolbar-tools` overflow command that opens the document-operations menu (`proposal_ui_update1.md` §7): the raw Source view, Export JSON5, Import JSON5, Doctor and Last known good. It replaces the two former inline overflow buttons, so the label stays short and the full content is named by `hintOperations`.
   ///
   /// In en, this message translates to:
-  /// **'More'**
+  /// **'Tools…'**
   String get actionOperations;
 
-  /// The hint of the overflow command: tapping it reveals the additional document operations.
+  /// The hint the `toolbar-tools` command publishes to semantics (amendment 40): it names every entry the menu holds, because the visible label is deliberately short.
   ///
   /// In en, this message translates to:
-  /// **'More document operations'**
+  /// **'Tools: the raw source view, export, import, doctor and the last-known-good copy'**
   String get hintOperations;
 
   /// The overflow entry of the Import JSON5 operation (SPEC.md amendment 14, stage-4 D1). UI-1 ships the command entry; the panel body and the host reader seam arrive with UI-4.
@@ -1513,13 +1513,13 @@ abstract class AppLocalizations {
   /// The collapsed state of the editor's global technical-details disclosure (`proposal_1.md` VISUAL row 2: 'keep technical keys/types available in details'). The key `row-key:<pointer>` of every row and the `row-type:<pointer>` chip of every row are hidden while the disclosure is collapsed, and this wording names what the next tap does because `proposal_1.md` 119-120 forbids icon-only controls. It is a pure view toggle: it never resets the staged draft or the focus, and it never hides a security, read-only or error state (see `hintTechnicalDetails`).
   ///
   /// In en, this message translates to:
-  /// **'Show technical details'**
+  /// **'Details'**
   String get detailsTechnicalShow;
 
   /// The expanded state of the editor's global technical-details disclosure: the wording flips to this while `row-key:`/`row-type:` are on screen, so the control always names the action the next tap performs (`proposal_1.md` VISUAL row 2, and 119-120's no-icon-only rule).
   ///
   /// In en, this message translates to:
-  /// **'Hide technical details'**
+  /// **'Hide details'**
   String get detailsTechnicalHide;
 
   /// The hint the technical-details disclosure publishes to semantics (the amendment-40 rule that every control carries one). It states both halves of `proposal_1.md` VISUAL row 2's acceptance: keys and types are available in details, while the security (`chip-secret`), read-only (`chip-readonly`), required/const (`chip-required`/`chip-const`), pending (`chip-pending`) and invalid (`chip-invalid`) indicators are NEVER part of the disclosure and never hidden by collapsing it.

@@ -416,10 +416,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'The raw source is not available to this principal';
 
   @override
-  String get actionOperations => 'More';
+  String get actionOperations => 'Tools…';
 
   @override
-  String get hintOperations => 'More document operations';
+  String get hintOperations =>
+      'Tools: the raw source view, export, import, doctor and the last-known-good copy';
 
   @override
   String get actionImport => 'Import JSON5';
@@ -755,10 +756,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Document tools: the raw source view and rereading the document';
 
   @override
-  String get detailsTechnicalShow => 'Show technical details';
+  String get detailsTechnicalShow => 'Details';
 
   @override
-  String get detailsTechnicalHide => 'Hide technical details';
+  String get detailsTechnicalHide => 'Hide details';
 
   @override
   String get hintTechnicalDetails =>

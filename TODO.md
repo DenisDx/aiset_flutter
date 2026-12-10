@@ -344,6 +344,7 @@ Normative text for the new work: `SPEC_.md` amendment 49 (two layers: syntactic
       (entry points)" still lists those planned classes WITHOUT an inline caveat, and the §2 table's
       `aiset_ai`/`aiset_mcp` rows describe planned surface. A dedicated
       documenter session is the right follow-up before stage-4 kicks off.
+      **See T-116 for the ui-r2 series additions (the same §2 row, one batch).**
 
 ## Amendment-47 visual style + UI QA (2026-16)
 - [x] **T-80 / S4a** token parser (AisetStyleTokens/aisetThemeFromTokens).
@@ -498,6 +499,40 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       band deliberately caps and self-scrolls, so a band-internal horizontal
       overflow is outside what the reserve model claims. Not covered by the ui-1 grid:
       that grid never opens Doctor.
+- [ ] **T-116 (documenter, ONE batch, only after ui-r2c closes on a green tree)**
+      The ui-r2 series changed documented architecture, and `ARCHITECTURE.md`/`docs/integration.md`
+      still describe the pre-r2 shape. Do this as a single pass, never mid-series — the target moves
+      until the seam's keyboard work lands. Items, each verified against the code as of 2026-12-10:
+      * `ARCHITECTURE.md` §2, the `flutter / presentation` row: remove the `toolbar-document`
+        overflow sentence. ui-r2b retired `toolbar-document` AND `toolbar-operations`; the command run is
+        now SIX equal-width controls — `Validate · Apply changes (N) · Discard · Reload · Details · Tools…` — and
+        `Tools…` opens the five entries through the §2 seam. Keep the `toolbar-source` /
+        `toolbar-reload` key claims accurate (Reload is a primary button, Source is a menu entry).
+      * same row: remove the `_SectionHeading` / `section-heading:<path>` claim (deleted in ui-r1d — a
+        top-level container's OWN row is the header, `Semantics(header: true, excludeSemantics: true)` on
+        `row-title:<path>`). `docs/integration.md` (~:439-442) still describes it too.
+      * same row: the sentence "every tap affordance (`_TapArea`, `_FlatButton`,
+        `_ToolbarButton`) is a stateful focusable control … and a disabled command is not a tab stop" is
+        now a **requirement**, not a fact — the chrome seam's own controls were not focusable at all
+        (finding UIR2B-M1). Restate it once ui-r2b-c lands, naming the seam's controls explicitly.
+      * ADD the §2 adaptive presentation seam as a component: `lib/src/widgets/chrome_presentation.dart`
+        (`AisetChrome.presentPanel`/`presentMenu`, `AisetOverlayHost`, the three runtime paths
+        `hostDialog`/`overlayFloat`/`inline`, the `chrome-*` key table, and the rule that it is public by
+        location but deliberately NOT exported from `lib/aiset_flutter.dart` — the same posture as
+        `aiset_host_basics.dart`).
+      * `ARCHITECTURE.md` §6 / `docs/integration.md`: the §17/§48.1 posture — a host `ColorScheme`/`TextTheme`
+        is picked up for standard elements **for free**, and `AisetTheme.fromColorScheme`/`fromThemeData`
+        build the library theme FROM a host theme (the exact inverse of `toColorScheme()` for the mapped
+        roles). State the narrowing honestly: a host Material theme governs color and typography,
+        NOT the library's own transient-surface elevation/shape/inset (`SPEC_.md` provisional entry).
+      * `TEST.md`: counts are stale (it says `aiset_flutter +407`); it must list the suites this series
+        added — `editor_row_layout_ui2_test.dart`, `editor_row_hit_targets_test.dart`,
+        `chrome_presentation_seam_test.dart`, `editor_toolbar_tools_menu_test.dart` — and record the ARB
+        parity count at **241**, naming `UI1-ARB-01/02` as its pin.
+      * Note in the integration doc that a menu's entries exist ONLY while it is open (a floating surface,
+        torn down on dismissal): a host that expected the old inline `Column` reads that as a bug otherwise.
+      Authority: documentation of already-verified behavior. The documenter owns `docs/**`, `TEST.md` and,
+      per T-21, `ARCHITECTURE.md`; the coordinator holds `SPEC_.md`, `proposal_*.md`, `TODO.md`, `memory/**`.
 - [ ] **T-114** Implement the ratified C3 numeric-spelling parity (user decision 2026-12-08,
       option A "adopt Python parity"). Requirement text:
       `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine semantics", C3 bullet

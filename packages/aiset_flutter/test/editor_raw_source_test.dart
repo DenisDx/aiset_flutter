@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/l10n_goldens.dart';
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 // Slice 4d (`SPEC.md` amendment 14, T-64): the raw source view of the
 // default editor — the toolbar "Source" command, the read-only
@@ -113,30 +114,36 @@ void main() {
     return buffer.toString();
   }
 
-  /// Opens the `toolbar-document` overflow (VISUAL row 1 moved
-  /// Source/Reload off the top level) and settles.
-  Future<void> openDocumentTools(WidgetTester tester) async {
-    await tester.tap(key('toolbar-document'), warnIfMissed: false);
-    await settle(tester);
-  }
+  // -- ui-r2b retarget (`proposal_ui_update1.md` §7) -------------------------
+  //
+  // The two inline overflow buttons this suite used to press
+  // (`toolbar-document`, `toolbar-operations`) are retired: Source is
+  // an entry of the ONE `toolbar-tools` menu, presented through the §2
+  // seam. The menu is a FLOATING surface, so its content exists ONLY
+  // while it is open — every path below opens the menu first, and the
+  // entry is addressed by its painted ARB label through
+  // `test_utils/tools_menu.dart` (the seam keys its rows by index, finding
+  // UIR2B-F1, so label addressing is what keeps these assertions about
+  // SOURCE rather than about whatever row happens to be first).
+  //
+  // The retired `openDocumentTools()` helper is gone from this
+  // suite: reaching Source is `openPanel`/`closePanel`
+  // below (both press the menu and then the Source
+  // entry, which TOGGLES the panel), and Reload left the
+  // overflow entirely (§6/R4), so no case needs the
+  // menu on its own any more.
 
   /// Opens the raw source panel and settles its fetch. Selecting
-  /// the entry closes the overflow (§D0's shape), so the
-  /// panel is the only thing left open.
-  Future<void> openPanel(WidgetTester tester) async {
-    await openDocumentTools(tester);
-    await tester.tap(key('toolbar-source'), warnIfMissed: false);
-    await settle(tester);
-  }
+  /// the entry closes the menu (§D0's shape), so the panel is the
+  /// only thing left open.
+  Future<void> openPanel(WidgetTester tester) =>
+      ToolsMenu.openAndTap(tester, 'toolbar-source');
 
-  /// Closes the raw source panel the same way a user now
-  /// reaches the command: the `toolbar-document` overflow first,
-  /// then the Source entry, which TOGGLES the panel off.
-  Future<void> closePanel(WidgetTester tester) async {
-    await openDocumentTools(tester);
-    await tester.tap(key('toolbar-source'), warnIfMissed: false);
-    await tester.pump();
-  }
+  /// Closes the raw source panel the same way a user now reaches the
+  /// command: the `toolbar-tools` menu first, then the Source
+  /// entry, which TOGGLES the panel off.
+  Future<void> closePanel(WidgetTester tester) =>
+      ToolsMenu.openAndTap(tester, 'toolbar-source');
 
   group('the raw source panel (amendment 14, read-only)', () {
     testWidgets('the secret reader gets the lossless source verbatim — '
@@ -144,12 +151,18 @@ void main() {
         'sub-section, while typing into the read-only body changes nothing',
         (tester) async {
       await pumpEditor(tester);
-      // VISUAL row 1: Source is an entry of the
-      // `toolbar-document` overflow, so it renders only while
-      // that list is open.
-      expect(key('toolbar-document'), findsOneWidget);
-      expect(key('toolbar-source'), findsNothing,
-          reason: 'the document-tools list starts closed');
+      // §7: Source is an entry of the ONE `toolbar-tools` menu, so it
+      // renders only while that menu is open, and the two inline
+      // overflow buttons that used to carry it are gone.
+      expect(ToolsMenu.button(), findsOneWidget,
+          reason: 'the single overflow of §7 is mounted');
+      expect(key('toolbar-document'), findsNothing,
+          reason: 'the inline document-tools overflow is retired (§7)');
+      expect(key('toolbar-operations'), findsNothing,
+          reason: 'the inline operations overflow is retired (§7)');
+      expect(ToolsMenu.entry(tester, 'toolbar-source'), findsNothing,
+          reason: 'the Tools… menu starts closed, so its Source entry is '
+              'not in the tree at all (§7 floating surface)');
       expect(key('source-panel'), findsNothing,
           reason: 'the panel starts closed');
 
@@ -271,8 +284,12 @@ void main() {
           kSixLeafDocument);
 
       store.writeExternally(kSixLeafDocument.replaceFirst('"alpha"', '"omega"'));
-      // Reload is the second document tool (VISUAL row 1).
-      await openDocumentTools(tester);
+      // §6/R4: Reload left the overflow entirely — it is a PRIMARY
+      // toolbar control, one press away, and it is not a
+      // `Tools…` entry (the menu's content is exactly
+      // the five §7 commands).
+      expect(key('toolbar-reload'), findsOneWidget,
+          reason: 'Reload is a visible primary control');
       await tester.tap(key('toolbar-reload'), warnIfMissed: false);
       await settle(tester);
 
@@ -290,14 +307,14 @@ void main() {
   group('the raw source panel on fluid surfaces (amendment 16)', () {
     /// The 360/1600 sweep of `ui01_breakpoint_test.dart`
     /// with the panel OPEN: the toolbar keeps the
-    /// `toolbar-document` overflow (whose entry opens this
+    /// `toolbar-tools` overflow (whose entry opens this
     /// panel) and the panel must fit the surface — its body
     /// has a bounded height and scrolls inside, so
     /// nothing overflows horizontally and the source rect stays
     /// within the surface edges.
     Future<void> expectFits(WidgetTester tester, double width) async {
       final body = tester.getRect(key('source-body'));
-      final toggle = tester.getRect(key('toolbar-document'));
+      final toggle = tester.getRect(ToolsMenu.button());
       expect(body.left, greaterThanOrEqualTo(0));
       expect(body.right, lessThanOrEqualTo(width));
       expect(toggle.right, lessThanOrEqualTo(width),
@@ -308,7 +325,7 @@ void main() {
       expect(tester.takeException(), isNull);
     }
 
-    testWidgets('360 px: the Document tools command wraps and the open '
+    testWidgets('360 px: the Tools… command wraps and the open '
         'panel fits the surface', (tester) async {
       await pumpEditor(tester,
           stage: const Size(360, 8000));
@@ -316,25 +333,55 @@ void main() {
           tester.getRect(key('toolbar-validate')).bottom;
       await openPanel(tester);
       expect(key('source-body'), findsOneWidget);
-      expect(tester.getRect(key('toolbar-document')).top,
+      expect(tester.getRect(ToolsMenu.button()).top,
           greaterThanOrEqualTo(firstRunBottom - 1),
           reason: 'at the narrow breakpoint the command row flows to its '
-              'own runs instead of clipping (VISUAL row 1: the '
-              'top-level row is Validate / Apply changes (N) / Discard / '
-              'Document tools / More)');
+              'own runs instead of clipping (§7: the row is Validate / '
+              'Apply changes (N) / Discard / Reload / Details / '
+              'Tools…, and the last control wraps below the first)');
       await expectFits(tester, 360);
     });
 
-    testWidgets('1600 px: the command row and the panel share one run '
-        'and fit the surface', (tester) async {
+    testWidgets('1600 px: the command run stays compact inside the '
+        'capped form and the panel fits the surface', (tester) async {
       await pumpEditor(tester, stage: const Size(1600, 8000));
       await openPanel(tester);
       expect(key('source-body'), findsOneWidget);
-      final validate = tester.getRect(key('toolbar-validate'));
-      final document = tester.getRect(key('toolbar-document'));
-      expect((document.center.dy - validate.center.dy).abs(),
-          lessThanOrEqualTo(1),
-          reason: 'a wide toolbar fits every command on one line');
+      // ui-r2b restatement (§7). This case used to pin "every command
+      // shares ONE line at 1600 px". That is no longer the truth
+      // and cannot be: §7 sizes all SIX primary controls to the widest
+      // label of the group, and VISUAL row 2 caps the form at
+      // 840 px, so the measured run is wider than the form at every
+      // shipped width and the row takes the compact-width fallback the
+      // user chose (2026-12-09): wrap, right bias.
+      // What survives, and what is asserted here, is the CLAUSE
+      // the original really protected — a wide surface is not
+      // allowed to fragment the command run:
+      final centres = <double>{
+        for (final name in ToolbarRow.keys)
+          tester.getRect(key(name)).center.dy
+      };
+      expect(centres.length, lessThanOrEqualTo(2),
+          reason: 'at the wide breakpoint the six equal-width controls take '
+              'at most two runs (§7\'s fallback is a wrap, not a '
+              'cascade of one control per line)');
+      final form = tester.getRect(key('aiset-editor-tree'));
+      for (final name in ToolbarRow.keys) {
+        final r = tester.getRect(key(name));
+        expect(r.left, greaterThanOrEqualTo(form.left - 0.01),
+            reason: '$name starts inside the capped form');
+        expect(r.right, lessThanOrEqualTo(form.right + 0.01),
+            reason: '$name ends inside the capped form (nothing past the '
+                'surface — the half of the old one-line claim that '
+                'was really about clipping)');
+      }
+      // And the wrapped run hugs the RIGHT content edge, which is the
+      // bias §7 chose: the toolbar pads its content box by
+      // `spacing.edge` = 8.
+      expect(tester.getRect(ToolsMenu.button()).right,
+          closeTo(form.right - 8.0, 0.01),
+          reason: 'the run that holds `Tools…` is right-biased, so a '
+              'wrap is a re-flow and not a scattered row');
       await expectFits(tester, 1600);
     });
   });

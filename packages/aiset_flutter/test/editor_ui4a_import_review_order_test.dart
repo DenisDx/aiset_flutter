@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/l10n_goldens.dart';
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 // `proposal_1.md` VISUAL row 3, SECOND HALF (library Import panel):
 // "Start import review with the source, what will change and what happens to
@@ -348,10 +349,11 @@ void main() {
               'panel even opens');
       expect(searchController.text, 'vol');
 
-      // Open the §D1 review through the real overflow.
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
-      await settle(tester);
-      await tester.tap(key('operations-import'), warnIfMissed: false);
+      // Open the §D1 review through the real overflow — since
+      // ui-r2b (`proposal_ui_update1.md` §7) that is the ONE
+      // `toolbar-tools` menu, and its entry is addressed by its painted
+      // label rather than by the retired inline key.
+      await ToolsMenu.openAndTap(tester, 'operations-import');
       await settle(tester);
       expect(key('import-panel'), findsOneWidget,
           reason: 'precondition: the review is open');

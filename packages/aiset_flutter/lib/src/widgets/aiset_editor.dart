@@ -80,6 +80,8 @@ import '../../l10n/app_localizations.dart';
 import '../controller/controller.dart';
 import '../theme/aiset_theme.dart';
 import 'aiset_host_basics.dart';
+import 'chrome_presentation.dart'
+    show AisetChrome, AisetChromeMenuItem;
 import 'export_panel.dart';
 import 'import_panel.dart';
 import 'lkg_panel.dart';
@@ -127,34 +129,61 @@ const double _kAisetChromeViewportFraction = 0.4;
 /// The absolute ceiling of the chrome band.
 const double _kAisetChromeMaxHeight = 600;
 
-// The pinned layout stacks THREE rows the document cannot resize —
-// the command run (with its inline `More` / `Document tools` lists,
-// never capped so an open overflow cannot be clipped), the search
-// field bar (report2/AISET-5's entry point) and the technical-details
-// disclosure — above the two areas whose height the document does
-// decide (the chrome band, the tree). Those rows therefore set
-// the floor of every cap below, and a `Column` with an `Expanded`
-// child overflows once they exceed the surface: below that the honest
-// shape is the shipped one-scroller editor, which the host or the user
-// scrolls as a unit.
+// The pinned layout stacks TWO rows the document cannot resize —
+// the command run and the search field bar (report2/AISET-5's entry
+// point) — above the two areas whose height the document does decide
+// (the chrome band, the tree). `proposal_ui_update1.md` §7 reduced
+// THREE to TWO by making the technical-details disclosure a control
+// OF the command run instead of a row of its own, and it removed the
+// reason the command run needed an uncapped inline
+// overflow: the single `toolbar-tools` menu is presented through the
+// §2 seam, so it FLOATS and adds nothing to this height (the two
+// retired inline lists used to be in flow here,
+// which is exactly the "pushes the content down" defect §7 fixes).
+//
+// What §7 did NOT remove is the reason these rows still set
+// a measured FLOOR rather than a guess: the command run is WRAPPED
+// TEXT and can now wrap to MORE runs than it used to (six equal-width
+// controls, §7's user decision), so its height is a staircase in the
+// text scale, and a `Column` with an `Expanded` child overflows once
+// the uncapped rows exceed the surface. Below that the honest shape is
+// the shipped one-scroller editor, which the host or the user scrolls
+// as a unit.
 
 /// The uncapped pinned rows, measured in px at the WORST reachable
 /// chrome state, as a step table over the text scale.
 ///
 /// Measurement method (the numbers below are MEASURED on this
-/// revision, not derived and not copied): the three uncapped rows'
-/// painted rects on the shipped render fixture —
+/// revision, not derived and not copied): the uncapped rows' painted
+/// rects on the shipped render fixture —
 /// `(chrome-band top − form top)` for the command run plus
-/// `(tree-scroll top − chrome-band bottom)` for the field bar and the
-/// disclosure row — on a 40 000 px surface so nothing is capped and
-/// every row shows its natural height, in the worst state:
-/// `Document tools` AND `More` open at once (UI1-DOC-02 pins that as
-/// legal), one staged operation (the dirty chip), a Validate status
-/// line, a typed query (so the clear command and the hit rows exist)
-/// and, for the reader variant, the reveal-feedback line — the
-/// maximum over BOTH principals is what the tables
-/// carry. Widths 180/200/240/280/300/320/360/420/500/600/700/760/840,
-/// text scalars 1.0/1.15/1.3/1.5/2.0/2.5/2.75/3.0/4.0.
+/// `(tree-scroll top − chrome-band bottom)` for the field bar — on a
+/// 40 000 px surface so nothing is capped and every row shows its
+/// natural height, in the worst state: one staged operation (the dirty
+/// chip), a Validate status line, a typed query (so the clear command
+/// and the hit rows exist) and, for the reader variant, the
+/// reveal-feedback line — the maximum over BOTH principals is what the
+/// tables carry. Widths 180/200/240/280/300/320/360/420/500/600/700/
+/// 760/840, text scalars 1.0/1.15/1.3/1.5/2.0/2.5/2.75/3.0/4.0.
+///
+/// The pre-ui-r2b wording of this list named
+/// `Document tools` AND `More` open at once as part of the worst
+/// state, because those two inline overflow lists laid out inside the
+/// command run's row. They are retired (§7): the one
+/// `toolbar-tools` menu is presented through the §2 seam, so in
+/// the two FLOATING modes an open menu adds NO height at all — which
+/// is the defect §7 exists to remove. The editor is always
+/// in one of those two modes: `ensureHostBasics` installs the
+/// `AisetOverlayHost` theatre, so `AisetChrome.modeOf` answers
+/// `overlayFloat` for a bare host and `hostDialog` under a Material
+/// host, and `inline` is reachable only for a caller that builds a
+/// seam owner OUTSIDE the editor (pinned by TT-01/TT-06 of
+/// `test/editor_toolbar_tools_menu_test.dart`). The rungs therefore no
+/// longer need to budget an open list. §D0's
+/// close hooks still fire in every mode: an entry selection
+/// closes the menu, and so do a reload and a controller
+/// swap; in a hypothetical inline host the body tap-outside closes it
+/// too, because there the list genuinely IS in flow.
 ///
 /// Why a table and not a linear reserve (review findings
 /// UI1-01/UI1-02): the rows are wrapped TEXT, so their height grows
@@ -200,6 +229,50 @@ const double _kAisetChromeMaxHeight = 600;
 /// measured rungs — do not trust the last slope, and do not
 /// read the two guards in [_aisetChromeBandHeight] as a net
 /// under an under-stated reserve.
+///
+/// RE-MEASURED at `proposal_ui_update1.md` ui-r2b, which changed
+/// WHAT the uncapped rows are — and a chrome change is exactly when
+/// this table must be re-run, not assumed:
+///
+///  * the technical-details disclosure is no longer an uncapped row of
+///    its own: §7 made it a control of the command run, so `toolbar`
+///    plus `searchField` are the uncapped rows and the disclosure's
+///    caption line now rides inside the first;
+///  * the command run can WRAP TO MORE RUNS than it used to (six
+///    equal-width controls instead of five natural-width ones — §7's
+///    user decision), which is the risk this note exists for: a taller
+///    toolbar over an unchanged reserve IS the UI1-02 failure class;
+///  * the two retired inline overflow lists add no in-flow height to
+///    the worst state any more, because the single `toolbar-tools` menu
+///    is presented through the §2 seam and floats (an open menu
+///    costs the layout nothing).
+///
+/// The measurement reuses the recipe
+/// `editor_chrome_reserve_ui1_test` RS-03 uses (bisect
+/// [_aisetUsePinnedChrome]'s switching height, then drive the worst
+/// chrome state THERE), over the FULL envelope — rungs
+/// 180/240/320/360/500/700/840 × scalars
+/// 1.0/1.15/1.3/1.5/2.0/2.5/2.75/3.0/4.0, 63 cells — with the
+/// overflow AXIS captured from `FlutterError.onError` so a VERTICAL
+/// `RenderFlex` could not hide inside a "Multiple exceptions"
+/// summary. Result, per cell: the SWITCHING HEIGHT is
+/// unchanged to the pixel in all 63 (so no rung moved and the
+/// predicate takes exactly the same decisions), the implied
+/// `px` of every cell reproduces the table below to under 1 px, and
+/// the layout is EXCEPTION-FREE in every cell in BOTH the worst state
+/// and the resting state. The worst-state uncapped chrome GREW in 7
+/// of the 63 cells and by at most 24 px (360 px at 1.0×, 500 px at
+/// 1.0/1.15/1.3×, 700 px at 1.5/2.0×, 840 px at 2.0× — the mid-range
+/// widths where the six controls gain one extra run), and
+/// FELL in the compact cells (mean 1 173 px → 1 049 px, because an
+/// open overflow list is no longer in flow). The tightest reserve
+/// headroom over the measured worst state is 56 px (500 px at 1.0×),
+/// more than the one caption line [_aisetChromeReserveMargin]
+/// exists to absorb. THEREFORE the rungs below are kept
+/// VERBATIM: they are proven by these numbers to bound the new
+/// chrome, and an over-stated reserve only costs a fallback —
+/// which `_aisetUsePinnedChrome`'s fail-safe direction
+/// prefers.
 class _AisetChromeReserveTable {
   const _AisetChromeReserveTable({required this.scales, required this.px});
 
@@ -617,14 +690,15 @@ class _AisetEditorState extends State<AisetEditor> {
   /// its buffers into a newer view.
   int _sourceRequestId = 0;
 
-  /// Whether the `toolbar-operations` overflow list is expanded (slice
-  /// UI-1, `SPEC.md` amendment 14, §D0). The state lives HERE — not
-  /// in the toolbar widget — so the same lifecycle hooks that
-  /// reset the rest of the view (a reload, a controller swap, and a
-  /// tap on the tree body) close it. All four of its commands are
-  /// present-but-disabled in UI-1: with no host seam and no panel
-  /// body wired, §D0's rule is a disabled command, never a fake.
-  bool _operationsExpanded = false;
+  /// Whether the `toolbar-tools` menu (`proposal_ui_update1.md` §7) is
+  /// open. The state lives HERE — not in the toolbar widget — exactly
+  /// as the retired `toolbar-operations` bit did, so the lifecycle hooks
+  /// that reset the rest of the view (a reload, a controller swap,
+  /// and, in the inline fallback only, a tap on the tree body) close
+  /// it from one place. The other two entry points of §D0's rule are
+  /// the seam's own: its scrim/barrier and the system back gesture
+  /// both end in the toolbar's `onClose`.
+  bool _toolsExpanded = false;
 
   /// Whether the inline Export panel is expanded (slice UI-3,
   /// `SPEC.md` amendment 12, §D2). The exported copy and every
@@ -833,9 +907,9 @@ class _AisetEditorState extends State<AisetEditor> {
       _revealed.clear();
       _revealMessage = null;
       _lastApply = null;
-      // Slice UI-1: the overflow is per-document presentation state;
+      // Slice UI-1: the tools menu is per-document presentation state;
       // a swap closes it with everything else.
-      _operationsExpanded = false;
+      _toolsExpanded = false;
       // Slice 4d: the raw view is per-document state;
       // a swap supersedes any in-flight fetch and drops the buffers.
       _sourceRequestId++;
@@ -1088,8 +1162,15 @@ class _AisetEditorState extends State<AisetEditor> {
       onValidate: _validate,
       onReload: _reload,
       onSourceToggle: _toggleSource,
-      operationsExpanded: _operationsExpanded,
-      onOperationsToggle: _toggleOperations,
+      // §7: the disclosure lives in the command run. Its STATE is
+      // still the editor's (`_technicalDetails`), so a reload or a
+      // controller swap keeps resetting it exactly as before.
+      detailsExpanded: _technicalDetails,
+      onDetailsToggle: () =>
+          setState(() => _technicalDetails = !_technicalDetails),
+      toolsExpanded: _toolsExpanded,
+      onToolsToggle: _toggleTools,
+      onToolsClose: _closeTools,
       onDoctor: _openDoctor,
       // §D0: with no host sink seam the entry stays a disabled
       // command, never a fake one.
@@ -1114,10 +1195,13 @@ class _AisetEditorState extends State<AisetEditor> {
     //
     //  * `toolbar` — the command run, FIRST, and never capped or
     //    scrolled: this is AISET-1's "the only way to Apply/Validate
-    //    or search is lost while reading a long tree". Its inline
-    //    `toolbar-operations` / `toolbar-document` lists lay out in
-    //    this row too, OUTSIDE the capped band below, so an open `More`
-    //    list is never clipped and never strands its own entries.
+    //    or search is lost while reading a long tree". Since
+    //    `proposal_ui_update1.md` §7 it also carries the
+    //    technical-details disclosure, and its single overflow
+    //    (`toolbar-tools`) is presented through the §2 seam, so it
+    //    FLOATS over the tree instead of laying out under this row and
+    //    pushing the content down — which is what the two retired
+    //    inline overflow lists did.
     //  * `panelRows` + `statusRows` + `conflictRows`
     //    (`aiset-editor-chrome` + `aiset-editor-chrome-scroll`
     //    when pinned) — the operation panels of §D0's "between the
@@ -1136,14 +1220,16 @@ class _AisetEditorState extends State<AisetEditor> {
     //    pinned shape; the fallback scrolls everything in one
     //    `aiset-editor-scroll`.
     //
-    // `detailsToggleRow` and `searchField` are the two uncapped
-    // ENTRY-POINT rows (report2/AISET-5: a view command that
-    // scrolls away is a command the reader cannot find): pinned they
-    // stack between the band and the tree, in the
-    // fallback they sit at their shipped slots, and either
-    // way each renders EXACTLY ONCE.
+    // `searchField` is the one uncapped ENTRY-POINT row of its
+    // own (report2/AISET-5: a view command that scrolls away is a
+    // command the reader cannot find): pinned it stacks between the
+    // band and the tree, in the fallback it keeps its shipped slot,
+    // and either way it renders EXACTLY ONCE. §7's second entry
+    // point, the technical-details disclosure, is now a control of
+    // the `toolbar` row, so it is pinned by being in the first
+    // row rather than by being one of its own.
     //
-    // The band, the search field, the disclosure and the tree each
+    // The band, the search field and the tree each
     // carry the SAME `_onBodyPointerDown` tap-outside
     // `Listener` the single pre-AISET-1 body column wrapped, so a
     // pointer-down anywhere but the command run still closes the
@@ -1313,23 +1399,19 @@ class _AisetEditorState extends State<AisetEditor> {
         ),
       if (bannerShowsInvalid) _DocumentBanner(reason: snapshot.invalidReason),
     ];
-    // `proposal_1.md` VISUAL row 2: the technical keys/types live in a
-    // global disclosure. Report2/AISET-5 moved it from the top of
-    // the tree body into the PINNED chrome, just after the search
-    // field: it is a view command, and the report's whole point is
-    // that a command which scrolls away is a command the reader
-    // cannot find. Its shipped RELATIVE slot is preserved in
-    // both shapes: after the status/search/draft/diagnostics
-    // panels, before the first section header row and before the
-    // root row — so the reader decides about technical data once,
-    // before reading any row, and the control is found by
-    // label AND by key like everything else here.
-    final detailsToggleRow = <Widget>[
-      _TechnicalDetailsToggle(
-        expanded: _technicalDetails,
-        onToggle: () => setState(() => _technicalDetails = !_technicalDetails),
-      ),
-    ];
+    // `proposal_1.md` VISUAL row 2's global technical-details
+    // disclosure has NO row of its own any more:
+    // `proposal_ui_update1.md` §7 moved the control into the toolbar's
+    // command run (the `toolbar` widget above), where report2/AISET-5's
+    // requirement — a view command must never scroll away — is
+    // met by the ONE pinned row that was always on screen anyway.
+    // The STATE is untouched (`_technicalDetails`, editor-owned, reset
+    // by a reload and by a controller swap) and so are the keys:
+    // `details-technical-toggle` on the control,
+    // `details-technical-toggle-label` on its `Text`, and
+    // `details-technical-hint` on the contract line that travels with it.
+    // Its shipped RELATIVE slot inside the tree stack is therefore gone,
+    // and the chrome-order contract names the new one.
     // The tree body itself: one node row per visible pointer,
     // the top-level containers among them marked as section headers.
     // report1/AISET-2 + report2/AISET-10 (A-I): the names the
@@ -1466,9 +1548,10 @@ class _AisetEditorState extends State<AisetEditor> {
           //    `Column` inside its own page scroller. Its viewport is
           //    above the editor, and an `Expanded` here would be the
           //    classic Flutter overflow error, not a pinned header.
-          //  * a surface too SHORT for the THREE uncapped pinned
-          //    rows (command run, search field bar, technical
-          //    -details disclosure) plus a usable band and
+          //  * a surface too SHORT for the TWO uncapped pinned
+          //    rows (the command run, which since §7 carries
+          //    the technical-details disclosure, and the search
+          //    field bar) plus a usable band and
           //    a readable tree strip (`_aisetUsePinnedChrome`): the same
           //    negative-free-space overflow. Scrolling the
           //    whole form is the honest answer there — the
@@ -1525,7 +1608,10 @@ class _AisetEditorState extends State<AisetEditor> {
                               ...resultsRow,
                               ...conflictRows,
                               ...documentRows,
-                              ...detailsToggleRow,
+                              // §7: no disclosure row here — the
+                              // technical-details control is a member of
+                              // the `toolbar` row above, in BOTH shapes,
+                              // so it renders EXACTLY ONCE.
                               ...treeRows,
                             ],
                           ),
@@ -1578,13 +1664,15 @@ class _AisetEditorState extends State<AisetEditor> {
                     // uncapped row so it is on screen whatever the
                     // band and the tree hold (AISET-1's second half).
                     _tapOutside(searchField),
-                    // Pinned row 4: the technical-details disclosure
-                    // (report2/AISET-5: a view command is chrome, not
-                    // tree content). The band's own scroll stays
-                    // the safety valve for the rows the document
-                    // can grow without limit (an open
-                    // Doctor report or import review).
-                    _tapOutside(Column(children: detailsToggleRow)),
+                    // §7: the pinned arm has THREE uncapped rows now
+                    // (the command run, the band, the search field):
+                    // the technical-details disclosure that used to be
+                    // the fourth is a control OF THE COMMAND RUN, so
+                    // it is pinned by sitting in the first row instead
+                    // of by being a row of its own. The band's
+                    // own scroll stays the safety valve for the rows the
+                    // document can grow without limit (an open Doctor
+                    // report or import review).
                     // The content: the ONLY thing that scrolls
                     // with a wheel or a drag. Its rows are the
                     // search HIT list, then the document-state
@@ -2049,7 +2137,7 @@ class _AisetEditorState extends State<AisetEditor> {
     // reloaded, so it closes with the same rule.
     setState(() {
       _busy = true;
-      _operationsExpanded = false;
+      _toolsExpanded = false;
       _doctorRequestId++;
       _doctorExpanded = false;
       _doctorLoading = false;
@@ -2092,28 +2180,44 @@ class _AisetEditorState extends State<AisetEditor> {
   /// the user's work); the conflict state and the banner clear.
   Future<void> _adoptConflict() => _reload();
 
-  // -- the operations overflow (slice UI-1, `SPEC.md`
-  //    amendment 14, §D0) ---------------------------------------------
+  // -- the `toolbar-tools` menu (slice UI-1's overflow, restructured by
+  //    `proposal_ui_update1.md` §7; `SPEC.md` amendment 14, §D0) ----------
 
-  /// Toggles the `toolbar-operations` inline command list.
-  /// Opening is pure presentation — every entry is disabled
-  /// until its seam is wired — so there is no fetch
-  /// and no busy guard here, only the one open/closed bit
-  /// this control owns.
-  void _toggleOperations() {
-    setState(() => _operationsExpanded = !_operationsExpanded);
+  /// Toggles the `Tools…` menu. Opening is pure presentation — no
+  /// entry fetches anything, and the disabled ones hold no command at
+  /// all — so there is no busy guard here, only the one open/closed bit.
+  void _toggleTools() {
+    setState(() => _toolsExpanded = !_toolsExpanded);
   }
 
-  /// Closes the overflow on a pointer-down inside the editor
-  /// body slot: §D0's tap-outside rule, implemented with a
-  /// `Listener(behavior: translucent)` over the body columns only
-  /// (`build`). The toolbar sits OUTSIDE that subtree, so the
-  /// `More` tap toggles and never races this handler;
-  /// a tap anywhere on the tree, a panel, or the status
-  /// line reaches it.
+  /// The seam's dismissal hook (`AisetChrome.presentMenu`'s `onClose`):
+  /// the scrim/barrier tap, the system back gesture and the entry
+  /// selection all end here, and the owner's only job is to
+  /// stop asking. `presentMenu` deliberately does NOT call
+  /// this when the OWNER hides the surface, so this never
+  /// re-enters the teardown path.
+  void _closeTools() {
+    if (!_toolsExpanded) return;
+    setState(() => _toolsExpanded = false);
+  }
+
+  /// Closes the menu on a pointer-down inside the editor body slot — §D0's
+  /// tap-outside rule, implemented with a `Listener(behavior:
+  /// translucent)` over the body columns only (`build`). The toolbar sits
+  /// OUTSIDE that subtree, so the `Tools…` tap toggles and never races this
+  /// handler.
+  ///
+  /// In the two FLOATING presentation modes this handler is not reached
+  /// while the menu is open, and that is deliberate: the seam's own
+  /// modal scrim is then the outside tap — it wins the hit test before any
+  /// body widget is reached and it runs the surface's
+  /// out-transition, ending in `onClose` — so §D0's rule is honoured by the
+  /// scrim rather than by this listener. In the inline fallback (§2 path 3)
+  /// the menu is a list in flow with NO scrim at all, so this listener is
+  /// exactly what closes it there.
   void _onBodyPointerDown(PointerDownEvent event) {
-    if (!_operationsExpanded) return;
-    setState(() => _operationsExpanded = false);
+    if (!_toolsExpanded) return;
+    setState(() => _toolsExpanded = false);
   }
 
   void _setStatus(String text, {required bool isError}) {
@@ -2839,85 +2943,15 @@ String _topLevelContainerPath(String path) {
   return pointerOfTokens([unescapePointerToken(raw)]);
 }
 
-/// The editor's global technical-details disclosure line
-/// (`proposal_1.md` VISUAL row 2).
-///
-/// Real TEXT chrome that flips its own wording so the control
-/// always names what the next tap does (119-120's no-icon-only rule),
-/// and the amendment-40 hint goes to SEMANTICS through [_TapArea]'s own
-/// `Semantics(label:)` — the same shape every other control in the
-/// library uses. `hintTechnicalDetails` states the whole
-/// contract in words: the stored key and the type are the
-/// details, and the security / read-only / pending / error indicators
-/// stay visible either way.
-///
-/// The widget is stateless: the flag lives in
-/// [_AisetEditorState] like every other view toggle, so a reload
-/// or a controller swap cannot leave an orphaned disclosure state, and
-/// toggling only rebuilds the row subtree in place
-/// (`node-row:` keys are unchanged), which is what keeps the
-/// draft and the focus alive.
-///
-/// The tap target is the whole labelled line
-/// (`details-technical-toggle`), not the tiny word box,
-/// because a disclosure is one click on one row of text.
-class _TechnicalDetailsToggle extends StatelessWidget {
-  const _TechnicalDetailsToggle({
-    required this.expanded,
-    required this.onToggle,
-  });
-
-  final bool expanded;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final chrome = chromeOf(context);
-    final paint = AisetPaint.of(context);
-    return Padding(
-      // The shipped small vertical gap (`rowGap`), so the line
-      // belongs to the tree it precedes.
-      padding: EdgeInsets.only(top: paint.spacing.rowGap),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: _TapArea(
-              keyName: 'details-technical-toggle',
-              hint: chrome.hintTechnicalDetails,
-              onTap: onToggle,
-              child: _ChipBox(
-                label: expanded
-                    ? chrome.detailsTechnicalHide
-                    : chrome.detailsTechnicalShow,
-                foreground: paint.primaryText,
-                keyName: 'details-technical-toggle-label',
-              ),
-            ),
-          ),
-          // The same sentence the control publishes to semantics, shown
-          // VISIBLE under it (the amendment-40 rule that a control
-          // carries a hint, and this disclosure's
-          // contract — keys/types appear, security/read-only/pending/
-          // error states never hide — is something the reader must know
-          // BEFORE opening it). The line is the ARB
-          // resource, never a second string.
-          Padding(
-            padding: EdgeInsets.only(top: paint.spacing.micro),
-            child: Text(
-              chrome.hintTechnicalDetails,
-              key: const ValueKey<String>('details-technical-hint'),
-              style: paint.typography.caption
-                  .merge(TextStyle(color: paint.secondaryText)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+// `proposal_ui_update1.md` §7 retired the `_TechnicalDetailsToggle`
+// line widget: the technical-details disclosure is a
+// control of the toolbar's command run now (`editor_toolbar.dart`,
+// the `details-technical-toggle` entry of `_ToolbarRow`),
+// and its visible contract line
+// (`details-technical-hint`, `hintTechnicalDetails`, amendment 40)
+// travels with it. Both keys, the state owner
+// (`_technicalDetails`) and the reset rules are unchanged; only the
+// widget and its row are gone.
 
 /// The capped, self-scrolling pinned CHROME BAND of AISET-1
 /// (`local_aiset_bug_report1.md`): the operation panels of §D0's
@@ -2932,15 +2966,16 @@ class _TechnicalDetailsToggle extends StatelessWidget {
 /// short viewport with no tree at all. So the band gets a ceiling
 /// (`_aisetChromeBandHeight`) and scrolls its own content inside it.
 ///
-/// Why exactly these rows, and not the command run, the search
-/// field or the technical-details disclosure: `toolbar` and
-/// `_SearchFieldBar` are the two affordances AISET-1 names ("the
-/// command run … and the search field stay visible") and
-/// `_TechnicalDetailsToggle` is the view command report2/
-/// AISET-5 adds to that set, so all THREE are pinned as their own
-/// uncapped rows — the command run ABOVE the band, the field bar and
-/// the disclosure BELOW it — and the band's cap can never
-/// hide them. Everything inside the band is
+/// Why exactly these rows, and not the command run or the search
+/// field: `toolbar` and `_SearchFieldBar` are the two affordances
+/// AISET-1 names ("the command run … and the search field stay
+/// visible"), so both are pinned as their own uncapped rows — the
+/// command run ABOVE the band, the field bar BELOW it — and the band's
+/// cap can never hide them. `proposal_ui_update1.md` §7 removed the
+/// third uncapped row, the technical-details disclosure,
+/// by making that view command a control of the command run, which
+/// serves report2/AISET-5's requirement from the row that is always on
+/// screen. Everything inside the band is
 /// document-derived state, and reaching the rest of it through the
 /// band's own scroll is the trade the §D0 panels already make
 /// inside `AisetEditorPanel`.

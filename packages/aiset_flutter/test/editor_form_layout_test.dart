@@ -37,6 +37,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/render_fixtures.dart';
+import 'test_utils/tools_menu.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -556,22 +557,48 @@ void main() {
           reason: 'the focus survived the rewrap too');
     });
 
-    testWidgets('the body tap-outside Listener still closes the overflow '
-        'after the centering wrapper', (tester) async {
+    // FORM-03, ui-r2b retarget (`proposal_ui_update1.md` §7).
+    // The claim this group makes about the centering wrapper
+    // is unchanged: wrapping the form in `Center` +
+    // `ConstrainedBox` must not break the OUTSIDE-tap
+    // dismissal of an open overflow. What changed is the mechanism
+    // that answers it: the retired inline lists were closed by the
+    // body's tap-outside `Listener`, whereas §7
+    // presents the single `toolbar-tools` menu through the §2
+    // seam, whose floating modes own a MODAL scrim / route barrier.
+    // The scrim is a strictly stronger guarantee — and it has to
+    // track the wrapped form, because a
+    // barrier that stopped at the form's edge would leave
+    // taps outside the cap unhandled.
+    testWidgets('the outside-tap dismissal still works after the centering '
+        'wrapper: a tap aimed at a row inside the capped form closes the '
+        'menu and reaches no row command', (tester) async {
       await pumpEditor(tester);
 
-      await tester.tap(key('toolbar-operations'), warnIfMissed: false);
+      await ToolsMenu.open(tester);
       await tester.pump();
-      expect(key('operations-menu'), findsOneWidget,
-          reason: 'the overflow list is open');
+      expect(ToolsMenu.list(), findsOneWidget,
+          reason: 'the menu list is open');
 
       // A tap on a row — inside the centered, capped form — closes it
       // exactly as it did at full width.
       await tester.tap(key('row-title:/ui/volume'), warnIfMissed: false);
       await tester.pump();
-      expect(key('operations-menu'), findsNothing,
-          reason: 'the tap-outside region tracks the wrapped form, so '
-              'centering does not leave the overflow stuck open');
+      await ToolsMenu.settle(tester);
+      expect(ToolsMenu.list(), findsNothing,
+          reason: 'the dismissal tracks the wrapped form, so centering '
+              'does not leave the menu stuck open');
+      // NON-VACUITY: the press that dismissed is an OUTSIDE
+      // press — it must not also reach the row beneath it. `row-title`
+      // sits on the container row's own toggle path, so a
+      // delivered tap would have folded `/ui` and removed its
+      // child row; an absorbed one leaves it.
+      expect(key('node-row:/ui/volume'), findsOneWidget,
+          reason: 'the dismissing press was absorbed by the '
+              'barrier and never reached the row under it');
+      expect(ToolsMenu.key(ToolsMenu.scrimKey), findsNothing,
+          reason: 'and the barrier itself left with the menu — no '
+              'invisible scrim is left over the wrapped form');
     });
   });
 }

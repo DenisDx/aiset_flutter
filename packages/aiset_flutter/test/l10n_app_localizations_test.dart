@@ -286,15 +286,44 @@ void main() {
     final controller = await openRenderController();
     // No settling pump at all: the label is there on frame one.
     await tester.pumpWidget(AisetEditor(controller: controller));
-    expect(buttonText(tester, 'toolbar-document'), 'Document tools');
+    // ui-r2b (`proposal_ui_update1.md` §7): the first-frame
+    // claim is the same, and it is now made about EVERY control
+    // of the six-control command run, because §7 rebuilt that
+    // row and the two labels this case used to read
+    // (`toolbar-document`, and `toolbar-reload`
+    // as a menu entry one tap deep) are gone with it.
+    const firstFrame = <String, String>{
+      'toolbar-validate': AisetEditorStrings.actionValidate,
+      'toolbar-apply': AisetEditorStrings.actionApplyChanges,
+      'toolbar-revert': AisetEditorStrings.actionDiscard,
+      'toolbar-reload': AisetEditorStrings.actionReload,
+      'details-technical-toggle': AisetEditorStrings.detailsTechnicalShow,
+      'toolbar-tools': AisetEditorStrings.actionOperations,
+    };
+    firstFrame.forEach((String keyName, String label) {
+      expect(key(keyName), findsOneWidget,
+          reason: '$keyName is a control of §7\'s command run and must be '
+              'mounted on frame one');
+      // `Apply changes` is the bare ARB label; the toolbar
+      // appends the staged count to it, so this is a prefix read.
+      expect(buttonText(tester, keyName), startsWith(label),
+          reason: '$keyName paints its ARB resource on the FIRST '
+              'frame: the injected chrome delegate resolves '
+              'synchronously');
+    });
     expect(tester.takeException(), isNull);
-    // Reload is the SECOND entry of that overflow since
-    // VISUAL row 1; its label is pinned here exactly as
-    // before, one tap later.
-    await tester.tap(find.byKey(const ValueKey<String>('toolbar-document'),
-        skipOffstage: false), warnIfMissed: false);
-    await tester.pump();
-    expect(buttonText(tester, 'toolbar-reload'), 'Reload');
+    // §6/R4: Reload is a PRIMARY control, so its label needs no
+    // overflow press any more — reading it above IS the
+    // assertion that it is one press closer than the retired
+    // document-tools entry was. The overflow itself is
+    // a button whose CONTENT only exists while it is open.
+    expect(buttonText(tester, 'toolbar-reload'), 'Reload',
+        reason: 'the exact label, unpumped, on the top level');
+    expect(key('toolbar-document'), findsNothing,
+        reason: 'the inline document-tools overflow is retired (§7)');
+    expect(key('toolbar-operations'), findsNothing,
+        reason: 'the inline operations overflow is retired '
+            '(§7)');
     expect(tester.takeException(), isNull);
   });
 

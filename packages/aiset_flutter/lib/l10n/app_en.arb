@@ -528,13 +528,13 @@
   "@statusSourceHidden": {
     "description": "The honest empty answer of the raw source view when the snapshot withholds the source text (SEC-01: a document with a secret subtree the principal may not read has no visible source; no new redaction mechanism is introduced)."
   },
-  "actionOperations": "More",
+  "actionOperations": "Tools…",
   "@actionOperations": {
-    "description": "The toolbar overflow command that gathers the four document operations (Import JSON5, Export JSON5, Doctor, Last known good) of SPEC.md amendment 14 / stage-4 slice UI-1. The label names the affordance (more operations); the dropdown's own rows name each operation."
+    "description": "The label of the single `toolbar-tools` overflow command that opens the document-operations menu (`proposal_ui_update1.md` §7): the raw Source view, Export JSON5, Import JSON5, Doctor and Last known good. It replaces the two former inline overflow buttons, so the label stays short and the full content is named by `hintOperations`."
   },
-  "hintOperations": "More document operations",
+  "hintOperations": "Tools: the raw source view, export, import, doctor and the last-known-good copy",
   "@hintOperations": {
-    "description": "The hint of the overflow command: tapping it reveals the additional document operations."
+    "description": "The hint the `toolbar-tools` command publishes to semantics (amendment 40): it names every entry the menu holds, because the visible label is deliberately short."
   },
   "actionImport": "Import JSON5",
   "@actionImport": {
@@ -944,11 +944,11 @@
   "@hintDocumentTools": {
     "description": "The hint of the `toolbar-document` overflow command: tapping it reveals the document-level read commands (Source, Reload) that no longer share the primary command run."
   },
-  "detailsTechnicalShow": "Show technical details",
+  "detailsTechnicalShow": "Details",
   "@detailsTechnicalShow": {
     "description": "The collapsed state of the editor's global technical-details disclosure (`proposal_1.md` VISUAL row 2: 'keep technical keys/types available in details'). The key `row-key:<pointer>` of every row and the `row-type:<pointer>` chip of every row are hidden while the disclosure is collapsed, and this wording names what the next tap does because `proposal_1.md` 119-120 forbids icon-only controls. It is a pure view toggle: it never resets the staged draft or the focus, and it never hides a security, read-only or error state (see `hintTechnicalDetails`)."
   },
-  "detailsTechnicalHide": "Hide technical details",
+  "detailsTechnicalHide": "Hide details",
   "@detailsTechnicalHide": {
     "description": "The expanded state of the editor's global technical-details disclosure: the wording flips to this while `row-key:`/`row-type:` are on screen, so the control always names the action the next tap performs (`proposal_1.md` VISUAL row 2, and 119-120's no-icon-only rule)."
   },
@@ -958,10 +958,10 @@
   },
   "glyphCopy": "\u29c9",
   "@glyphCopy": {
-    "description": "The visible token of the copy affordance added on `proposal_ui_update1.md` \u00a73. It is a Unicode TEXT glyph (the two-page copy mark), the same reading as `glyphCollapsed`/`glyphExpanded` and the `severityError`/`severityWarning` full-word icons: `SPEC.md` amendment 40 requires every interactive control to carry a VISIBLE LABEL plus a semantics value, and `proposal_1.md` forbids icon-only controls, so the affordance is a text glyph whose meaning the paired `copyAll` hint carries \u2014 never a color-only or Material widget-only icon. Rendered small and unobtrusive in a read-only text panel's header."
+    "description": "The visible token of the copy affordance added on `proposal_ui_update1.md` §3. It is a Unicode TEXT glyph (the two-page copy mark), the same reading as `glyphCollapsed`/`glyphExpanded` and the `severityError`/`severityWarning` full-word icons: `SPEC.md` amendment 40 requires every interactive control to carry a VISIBLE LABEL plus a semantics value, and `proposal_1.md` forbids icon-only controls, so the affordance is a text glyph whose meaning the paired `copyAll` hint carries \u2014 never a color-only or Material widget-only icon. Rendered small and unobtrusive in a read-only text panel's header."
   },
   "copyAll": "Copy all",
   "@copyAll": {
-    "description": "The accessible name and semantics label of the copy affordance (`glyphCopy`): it copies the WHOLE read-only text of the panel it sits in (raw source, raw descriptor, the Import review's raw candidate, the Doctor report). Because the glyph carries no meaning on its own, this string is the amendment-40 hint that names what the control does; it must never be shown as a bare text label replacing the glyph (`proposal_ui_update1.md` \u00a73)."
+    "description": "The accessible name and semantics label of the copy affordance (`glyphCopy`): it copies the WHOLE read-only text of the panel it sits in (raw source, raw descriptor, the Import review's raw candidate, the Doctor report). Because the glyph carries no meaning on its own, this string is the amendment-40 hint that names what the control does; it must never be shown as a bare text label replacing the glyph (`proposal_ui_update1.md` §3)."
   }
 }

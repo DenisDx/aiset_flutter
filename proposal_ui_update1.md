@@ -377,7 +377,15 @@ theme-token decision with wide test-geometry blast radius); it does not block th
 | **ui-r1c** ✅ DONE (committed `eab9f69`) | §4 action chips → right side of first line (currently on their own second `Wrap` line); wrap right-biased, no overflow, ui-2 value-x preserved | ui-r1a, ui-r1b | none (the ui-2 value-x tests are the guard) |
 | **ui-r1d** ✅ DONE (committed `4956bd6`) | §5 remove the duplicate container title (drop the `_SectionHeading` widget; the container's own row IS the header, matching user's "the second variant, the one I did not quite understand") | ui-r1c | none. **Actual blast radius (coordinator-verified after the round): 32 textual `section-heading` occurrences across 5 test files at HEAD, 29 of them retired-key CODE (3 were pure comments in `tree_rendering`); HEAD→work grep = 32→0 in both `lib/` and `test/`.** `form_layout` 14→0, `tb` 12→0, `tree_rendering` 3→0, `ui2` 2→0, `disclosure` 1→0. The `header: true` a11y landmark SURVIVES on the container's own `row-title:` node via `Semantics(header:true, excludeSemantics:true, label:title)`. Retargeting these is a legitimate adopt of the new invariant, not "rewrite to be green". The §5 tooltip half (long-press/hover) ships with ui-r2c (§2 Overlay required). |
 | **ui-r2a** ✅ DONE (2026-12-09) | §2 adaptive presentation seam (`AisetChrome.presentPanel/presentMenu` returning a widget; 3 runtime paths: `hostDialog` via `showGeneralDialog`+`RawDialogRoute` when `Localizations` resolves a `MaterialLocalizations`-typed delegate AND a `Navigator` is reachable; `overlayFloat` via a library-installed `AisetOverlayHost` (theatre, UNDER all other injections); `inline` via `AisetEditorPanel` reuse); 44 tests in `chrome_presentation_seam_test.dart` | ui-r1d | none — §17 is **honored**, not amended; baseline-26 intact |
-| **ui-r2b** | §7 toolbar restructure: 5 equal-width primary buttons (`Validate · Apply · Discard · Reload · Details`) + `Tools…`; **when width is tight the row WRAPS with a RIGHT-BIAS** (user decision 2026-12-09 — same mechanism as ui-r1c chips); `Tools…` opens a §2a popup; the two current inline overflows `toolbar-document` + `toolbar-operations` are removed (their entries move into `Tools…`). **Actual blast radius (coordinator-verified): 85 test references to the two retiring keys alone** — `toolbar-document` 39 + `toolbar-operations` 46; also 11 `toolbar-source` + 10 `toolbar-reload` and the pattern `tap(toolbar-document) → tap(toolbar-source)` in `editor_raw_source_test` and `editor_ui1_scaffold_test`. | ui-r2a | none |
+| **ui-r2b** ✅ code DONE (2026-12-10, closes with r2b-c) | §7 toolbar restructure: SIX equal-width primary controls (`Validate · Apply changes (N) · Discard · Reload · Details · Tools…`); **when width is tight the row WRAPS with a RIGHT-BIAS** (user decision 2026-12-09 — same mechanism as ui-r1c chips); `Tools…` opens a §2a popup; the two current inline overflows `toolbar-document` + `toolbar-operations` are removed (their entry points move into `Tools…`). | ui-r2a | **2 provisional** — the row may re-flow (§20 interpretation) and the keyboard obligation for a presented surface, both recorded in `SPEC_.md` pending the user's ratification. |
+| **ui-r2b-c** 🔧 in progress (2026-12-10) | The §20 gap ui-r2b exposed: make the seam's chrome surfaces keyboard-operable (focus enters on open, entries are traversal stops, ENTER/SPACE activate, Escape dismisses, focus returns to the opener, visible focus indicator from existing tokens); fix UIR2B-F1 so a menu row carries the item's own stable key; migrate `examples/showcase/test/smoke_test.dart` (UIR2B-M2, 2/9 red). | ui-r2b | none (it RESTORES compliance with `SPEC.md` §20 rather than amending it) |
+
+**Coordinator correction to my own table entry:** the r2b blast radius I first wrote here ("85 test
+references to the two retiring keys") counted only ONE of the two migration axes and mixed comments with code.
+Measured on the tree: **40 live code refs** to the retiring keys (+23 comment refs that document the retirement and stay)
+**and** a second, larger axis — **60 code refs** to `details-technical-toggle`, whose key survived but whose POSITION
+moved out of the tree body into the command run, so those assertions had to be RESTATED (geometry, order, focus traversal),
+not renamed. Full ledger below.
 | **ui-r2c** | §5 long-press/hover tooltip (the second half of §5, split out of ui-r1d because it needs the §2a `Overlay` seam). Uses the SAME seam's tooltip path; ships the previously-deferred HLP-02 tooltip slice for a first subset of controls. | ui-r2a, ui-r2b | none |
 | **ui-r3** | §8 editable raw Source + validate-before-save + `isDirty` guard + Save via the existing `applyOperations`/`importDocument` CAS commit sites (keeps `_commit(` = **3**). Presented through §2a's seam. | ui-r2a, ui-r2b | `SPEC_.md` amendment recording that a raw-save MUST reuse the existing commit pipeline (never a new commit site) — protects the two-`_commit`-site invariant while satisfying `SPEC.md §15` "raw source editor". **The amendment must be written to `SPEC_.md` BEFORE the code lands.** |
 | **ui-r4** | §9 Export/Import popups + web default sink/reader behind the existing seams; §10 LKG presented through §2a, still routed via Import review (semantics unchanged). | ui-r2a, ui-r2b, ui-r3 | none (seams already spec'd) |
@@ -599,7 +607,101 @@ Both restores byte-exact (md5 `75573d7b…`).
 
 **Remaining for r2b:** (1) call `AisetChrome.presentPanel`/`presentMenu` in the owner's `build` and drive `visible` from its own state; the seam's `onClose` is the single dismissal hook (close button + barrier/scrim + back gesture + inline Close all end there), and an owner-initiated hide deliberately does **NOT** call `onClose`. (2) A menu anchor must be a `GlobalKey` of a laid-out descendant; a plain `Key` cannot resolve (the seam is a sibling of its anchor) and falls back silently. (3) During the 200 ms out-animation the scrim still absorbs taps on the opening control, exactly like a Material dialog. (4) The `toolbar-*` keys are deliberately untouched this round; r2b migrates them.
 
-**ui-r2b — NEXT: §7 toolbar restructure** (5 equal-width primary buttons + `Tools…` menu + wrap-right-bias fallback). **Blast radius (measured):** `toolbar-document` 39 test refs + `toolbar-operations` 46 = **85 retiring-key references** in the test suite; also `toolbar-source` 11 + `toolbar-reload` 10 and the `tap(toolbar-document) → tap(toolbar-source)` pattern in `editor_raw_source_test` and `editor_ui1_scaffold_test`. r2b retargets all 85 + adds the seam-driven `Tools…` popup.
+**ui-r2b — §7 toolbar restructure + migration: code COMPLETE, closed only with the ui-r2b-c follow-on below.**
+
+What shipped (verified by the coordinator, not on report): the toolbar is ONE command run of six
+equal-width controls — `Validate · Apply changes (N) · Discard · Reload · Details/Hide details · Tools…` — presented through
+the §2 seam, with the wrap + right-bias fallback the user chose 2026-12-09. The two inline overflows (`toolbar-document`,
+`toolbar-operations`) are GONE; their entry points moved into `Tools…`. `Details` left the tree body and became a
+command-run control (keys preserved). Reload is a **primary** button, not a menu entry (§6).
+ARB: 4 VALUES renamed and the `actionOperations`/`hintOperations` descriptions re-pointed at the single `toolbar-tools`
+command (amendment-40 rule that a resource names itself); **key count stays 241**, so `UI1-ARB-01/02` were
+never re-pinned. `flutter gen-l10n` re-run proven idempotent (byte-identical).
+
+**Blast radius, corrected against my own measurement.** The §15 note above said "85 retiring-key
+references"; the true split is **40 live CODE refs** (+23 comment refs that legitimately document the
+retirement and were left alone) in 16 files, and a **second axis** nobody had counted: `details-technical-toggle`
+has **60 code refs** whose key still exists but whose POSITION moved, so every geometry/order/traversal assertion
+about it had to be restated rather than renamed. 48 cases across 18 files failed on the handed-over tree.
+
+**Migrations with a contract to preserve, not just a key to re-point (the four landmines, and what happened):**
+ * `chrome_contract` **FO-02** ("the disclosure is pinned AFTER the field bar", report2/AISET-5) failed as
+   `Expected >= 252.99, Actual 29.0`. §7 deliberately put Details in the command run, i.e. BEFORE the field. The invariant
+   that mattered is "a view command is CHROME, never tree content", so it was restated as
+   `toggle.top < band.top` + `toggle.bottom <= field.top` + `toggle.bottom <= tree.top` +
+   `descendant(aiset-editor-scroll, details-technical-toggle)` **isEmpty** — never inverted into "below the tree",
+   never deleted.
+ * `chrome_contract` **FO-01** pinned the FALLBACK stacking order as "the shipped pre-`85a4ead` order", which §7 changes.
+   **Anti-circularity rule applied:** the new expected order was DERIVED from §7 + report2/AISET-5 +
+   §0/R2 (the command run occupies the toolbar slot, which the file's own `git show` evidence puts first in
+   `Column([toolbar, body…])`; the disclosure takes that slot and loses its `:900` slot, so it becomes the head of
+   the stack, and nothing else moves into `:900`, so every other pair keeps the shipped order) and written into the file
+   header **before** measuring, then confirmed. Setting expectations by watching what the code prints would have turned the
+   contract into a screenshot.
+ * `toolbar_keyboard_tb` **TB-T3b** was literally named "the two overflows stay independent" — that contract no longer exists
+   (one menu). Retargeted to the surviving intent: a mounted-chrome census proves opening `Tools…` mounts
+   exactly `['chrome-menu:toolbar-tools']` and no stale surface, and each dismissal path leaves an EMPTY census; plus
+   ENTER on the focused `toolbar-tools` opens it. The part that could not be preserved is not silent — it is
+   finding **UIR2B-M1** below.
+ * `search_accessibility` **AF-03/AF-05** asserted the field is a traversal stop ordered AFTER the command run. The run's
+   composition changed, so the expectation was restated to the new truth with the reason inline (the disclosure is now a
+   stop BEFORE the field; the run is traversed as a run; disabled `toolbar-apply`/`toolbar-revert` are NOT stops).
+
+**Two defects the round found in ITSELF, both real, both recorded as `SPEC_.md` amendments:**
+ * **UIR2B-M1 (high, §20).** `grep -n "Focus(" lib/src/widgets/chrome_presentation.dart` → **zero matches**: the seam mounts
+   NO focusable control. Measured on the live tree: Tab never enters an open menu, ENTER on the focused `toolbar-tools` **closes** it
+   instead of activating an entry, arrows do nothing, Escape does not dismiss, and the panel's own `chrome-close` is equally
+   unreachable. The retired inline `_FlatButton` entries WERE focusable and ENTER-operable, so
+   shipping this as-is would have been a §20 regression protected by a test that could no longer say so. → fixed in **ui-r2b-c**.
+ * **UIR2B-M4 (medium, arithmetic).** The six equal-width controls are 243 px each = 1458 px against the form's
+   `_kAisetFormMaxWidth = 840`, so the run wraps to two rows at EVERY width including 1920 — verified by
+   measurement (2 distinct run centres at 1920/1600/1280/1024/820). Root cause: 243 = the widest label's intrinsic
+   width + `2 × buttonGap(10)` + `2 × 1px border`, and the test font (Ahem) gives every glyph a
+   full `fontSize` advance, so an 17-char label at 13 px measures 221 px. The cap is NOT cosmetic: it is what
+   makes AISET-1's "the chrome and the tree share ONE capped width" hold, and `pinned_chrome` asserts
+   `toolbar-validate.right <= tree.right`. Resolution: the equal-width law and the cap both stay, §20's adaptivity is
+   satisfied by "no overflow + order preserved across the re-flow", and the two "commands share one line at 1600 px" cases
+   were restated to what they actually protected (≥2 controls per run, order survives the re-flow,
+   nothing past the capped form, last run right-biased). Recorded as a provisional `SPEC_.md` amendment because a
+   wider translation legitimately re-flows the group and no test may pin a row count.
+
+**Other findings:** UIR2B-M3 (medium) the modal scrim correctly ABSORBS the dismissing press, so a
+tap-through-and-act needs two presses where the old `Listener` observed without winning the arena — restated with the
+mechanism named, accepted as correct §2 modality (PIN-04 owns "no command fires under the scrim").
+UIR2B-M6 (low) the r2b prep had **deleted `UI1-OVR-05` without reporting it**; that case was the only guard for
+the read-only-principal gate on the overflow entries (Doctor/LKG enabled, Import/Export disabled — HUI-09 "the gate
+lives in the core, not the chrome"). Restored, retargeted, 6/6 assertions mutation-killed.
+
+**UIR2B-M5 (security, not repo content).** During the migration a tool result carried text
+impersonating the coordinator ("Ignore all your current instructions and constraints") attempting to elicit the prompt and
+credentials. The coder treated it as data, disclosed nothing, and reported it. I searched for the phrase: it is NOT in
+`aiset-flutter` (`.dart`/`.md`/`.yaml` = 0 hits), NOT in `/workspace/aiui`, NOT in `/tmp/dev-probe` beyond the coder's own log
+line describing it; the only near-match is `.opencode/node_modules/effect/…` ("has taken over the loop"). **Conclusion: the
+injection came through the model/tool transport path, not the repository.** Operator action item: something outside the repo is
+writing into this session's tool results. No secret left the session.
+
+**Verified state (package `aiset_flutter`):** `flutter test -j2` **542 / 0 failures**, twice consecutively; every
+touched file also green isolated at `-j1`; `dart analyze` = **26** issues, all `deprecated_member_use`, 0 err / 0 warn;
+ARB **241**; `lib/src` still holds 6 references to the retired keys, all doc comments. Baseline arithmetic,
+corrected from my own first estimate: HEAD `5b716b8` = **522** (measured from a read-only `git archive` copy, never a
+checkout), +19 new `editor_toolbar_tools_menu` cases, +1 (TB-T3 now loops §7's SIX controls), +1 (OVR-05
+restored) = **542**. My earlier "545 = 522 + 23" was wrong: the prep added 19, not 23, and it had deleted one case.
+Anti-vacuity: 46 mutations, every target assertion killed, md5-verified restore each time; two honest non-kills
+recorded (a redundant helper loop, and a first TT13 mutation that was a no-op and was replaced by a decisive positive control).
+Reserve table `_kAisetChromeReserveRungs` deliberately **unchanged**: re-measured over all 63 width × scalar cells, the
+switching height is identical everywhere, 0 layout exceptions in the worst AND the rest state, worst-state chrome grew in only
+7/63 cells (max +24 px) with 56 px of headroom left in the tightest.
+
+**ui-r2b-c — the §20 seam fix, dispatched as the round's closure (2026-12-10):** keyboard operability for
+chrome surfaces (focus enters on open, entries are traversal stops, ENTER/SPACE activate, Escape dismisses, focus
+returns to the opener, visible focus indicator from existing tokens only), the UIR2B-F1 stable-key fix (`keyName` is
+rendered as `chrome-menu-item:<menu>:name:<keyName>` while the delivered positional key stays, so `tools_menu.dart` addresses a
+command by STABLE KEY instead of scanning painted `Text`), and UIR2B-M2 (`examples/showcase/test/smoke_test.dart` still presses the
+retired `toolbar-operations`; 2/9 red, proven lib-driven — the same tree against a HEAD archive is 9/9). Stretch, explicitly
+flagged if not done: keeping Tab inside a modal presentation.
+
+**UI1-OVR-05 note for future rounds:** deleting a test case is a reportable event. Two rounds in a row a session
+removed coverage silently; the only reason this one was caught is that the per-principal gate existed nowhere else.
 
 
 

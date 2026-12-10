@@ -8,12 +8,34 @@ import 'test_utils/render_fixtures.dart';
 // Review findings UI1-01 / UI1-02 and the item-3 anti-mutation
 // contract of the `ui-1-fixes` round.
 //
-// The pinned layout stacks THREE uncapped rows (the command run, the
-// search FIELD bar and the technical-details disclosure) above a
-// CAPPED chrome band and an `Expanded` tree viewport, so the surface
-// must hold `uncapped rows + band + tree strip`. Those rows are
-// WRAPPED TEXT: their height is a staircase in the text scale, not a
-// linear function of it, which is what both findings are about.
+// The pinned layout stacks the UNCAPPED rows (the command run and the
+// search FIELD bar) above a CAPPED chrome band and an `Expanded` tree
+// viewport, so the surface must hold `uncapped rows + band + tree
+// strip`. Those rows are WRAPPED TEXT: their height is a staircase in
+// the text scale, not a linear function of it, which is what both
+// findings are about.
+//
+// ui-r2b RETARGET (`proposal_ui_update1.md` §7). This file measures
+// the CHROME, and r2b changed the chrome, so two things here had to
+// move and NEITHER is a weakened assertion:
+//
+//  * the worst in-flow state no longer contains an open overflow
+//    LIST: the two inline lists (`toolbar-document`,
+//    `toolbar-operations`) are retired and the single `toolbar-tools`
+//    menu is presented through the §2 seam, so it FLOATS. The driver
+//    still opens that menu and dismisses it through its own scrim, and
+//    it ASSERTS with the surface mounted that the form's top and the
+//    tree viewport's top did not move one pixel: the §7 promise,
+//    measured inside the grid rather than only in
+//    `editor_toolbar_tools_menu_test.dart`.
+//  * the command run can now WRAP TO MORE RUNS (six equal-width
+//    controls instead of five natural-width ones), which is this
+//    round's UI1-02 risk: a taller toolbar over an unchanged reserve
+//    is exactly what RS-03 exists to catch. The envelope was
+//    re-measured over the whole rung × scalar grid; the rungs are
+//    unchanged because the switching height is identical at every one
+//    of the 63 cells (numbers in `_AisetChromeReserveTable`'s
+//    doc and in the round report).
 //
 //  * UI1-01 — a reserve that OVER-states at low scalars capped the
 //    band below the height of a status line, so the status line and
@@ -128,19 +150,70 @@ void main() {
     await settle(tester);
   }
 
-  /// The worst reachable chrome state, matching how the
-  /// reserve table was measured: `Document tools` AND `More` open at
-  /// once (UI1-DOC-02 pins that as legal), one staged operation (the
-  /// dirty chip), a Validate status line, a typed query (so the clear
-  /// command and the hit rows exist) and, for a principal without
-  /// `readSecret`, the withheld-reveal feedback line under the field bar.
+  /// The worst reachable chrome state AS OF ui-r2b: the `Tools…` menu
+  /// opened and dismissed again (it FLOATS, so this proves the open
+  /// surface costs the pinned stack nothing), one staged operation
+  /// (the dirty chip line, which IS in flow), a Validate status line,
+  /// a typed query (so the clear command and the hit rows exist) and,
+  /// for a principal without `readSecret`, the withheld-reveal feedback
+  /// line under the field bar.
+  ///
+  /// [tag] labels the grid cell for the assertions this driver makes
+  /// about the menu, so a failure names its cell.
+  ///
+  /// Pre-r2b this driver opened BOTH inline overflow lists at
+  /// once (UI1-DOC-02 pinned that as legal). Those lists are gone:
+  /// their height is no longer part of the measured envelope, and
+  /// their entry POINTS are what `toolbar-tools` now holds.
   Future<void> driveWorstState(
     WidgetTester tester,
     AisetEditorController controller, {
     required bool withRevealLine,
+    String tag = '',
   }) async {
-    await tapPresent(tester, 'toolbar-document');
-    await tapPresent(tester, 'toolbar-operations');
+    // Open the ONE overflow and dismiss it through its own scrim. The
+    // surface must actually be MOUNTED for the check below to mean
+    // anything, so that is asserted rather than assumed.
+    // The witness is the tree VIEWPORT's top, and deliberately
+    // NOT the form's top: in the FALLBACK shape the whole
+    // chrome lives inside `aiset-editor-scroll`, so the
+    // `ensureVisible` that `tapPresent` performs legitimately scrolls
+    // the form itself. The viewport box is the thing
+    // §7 must not move: an in-flow overflow used to
+    // insert a list between the command run and the content, and
+    // in the pinned shape that pushes `aiset-editor-scroll` down.
+    final scrollTopBefore = tester.getRect(key('aiset-editor-scroll')).top;
+    final scrollBottomBefore =
+        tester.getRect(key('aiset-editor-scroll')).bottom;
+    await tapPresent(tester, 'toolbar-tools');
+    expect(key('chrome-menu:toolbar-tools'), findsOneWidget,
+        reason: 'precondition: the Tools… menu is mounted, so the no-push '
+            'assertions below are not reading a no-op tap ($tag)');
+    expect(tester.getRect(key('aiset-editor-scroll')).top,
+        closeTo(scrollTopBefore, 0.01),
+        reason: '§7: a floating menu must not push the tree viewport down '
+            '($tag)');
+    expect(tester.getRect(key('aiset-editor-scroll')).bottom,
+        closeTo(scrollBottomBefore, 0.01),
+        reason: '§7: and it must not shrink it either ($tag)');
+    // Dismiss through the scrim, at a point GUARANTEED outside the
+    // anchored surface: the menu hangs below the
+    // `Tools…` button, so the top edge of the scrim is always free of
+    // it (tapping the scrim's CENTER would hit the panel
+    // itself once the text scale makes it tall).
+    final scrim = key('chrome-scrim:toolbar-tools');
+    if (scrim.evaluate().isNotEmpty) {
+      await tester.tapAt(Offset(tester.getRect(scrim).center.dx,
+          tester.getRect(scrim).top + 2));
+      await settle(tester);
+    } else {
+      // §2's inline path has no scrim: the list is in flow and the
+      // button itself is the toggle.
+      await tapPresent(tester, 'toolbar-tools');
+    }
+    expect(key('chrome-menu:toolbar-tools'), findsNothing,
+        reason: 'the scrim dismissed the menu and its entries left with it — '
+            'correct §7 behavior, asserted deliberately ($tag)');
     await tapPresent(tester, 'toolbar-validate');
     await controller.stageOperation(const AisetOperation(
         kind: AisetOperationKind.set, path: '/ui/volume', valueText: '4'));
@@ -237,9 +310,10 @@ void main() {
           expect(key('aiset-editor-scroll'), findsOneWidget,
               reason: 'a scrolling tree exists in both shapes: $tag');
           expect(key('details-technical-toggle'), findsOneWidget,
-              reason: 'the disclosure renders EXACTLY ONCE per shape — pinned it '
-                  'is chrome, in the fallback it is tree content, and '
-                  'both at once would be two $tag boxes: $tag');
+              reason: 'the disclosure renders EXACTLY ONCE per shape — since '
+                  '§7 it is a control of the command run, which is chrome in '
+                  'BOTH shapes, and a leftover copy in the tree '
+                  'body would be two boxes under one key: $tag');
         }
       }
     }
@@ -265,7 +339,7 @@ void main() {
           final controller = await pumpEditor(tester,
               width: width, height: height, scale: scale, reader: isReader);
           await driveWorstState(tester, controller,
-              withRevealLine: isReader);
+              withRevealLine: isReader, tag: tag);
           // The state is the worst one, not a silent
           // no-op: the command run shows its lists, the
           // status line exists, and a typed query answers with
@@ -330,22 +404,41 @@ void main() {
             width: width, height: boundary, scale: scale, reader: true);
         expect(pinned(tester), isTrue,
             reason: 'precondition: the boundary surface is pinned ($tag)');
-        await driveWorstState(tester, controller, withRevealLine: true);
+        await driveWorstState(tester, controller, withRevealLine: true,
+            tag: tag);
         expect(tester.takeException(), isNull,
             reason: 'the worst state at the switching height '
                 '(${boundary.toStringAsFixed(0)} px, $tag) must not overflow — '
                 'exactly UI1-02, and a reserve below the worst-state height '
                 'fails HERE');
+        // §7's command run carries the disclosure, so the
+        // on-screen obligation report2/AISET-5 puts on a view
+        // command now covers all SIX primary controls plus the
+        // field, at the smallest surface that still pins.
         for (final name in <String>[
           'toolbar-validate',
           'toolbar-apply',
-          'search-field',
+          'toolbar-revert',
+          'toolbar-reload',
           'details-technical-toggle',
+          'toolbar-tools',
+          'search-field',
         ]) {
           expect(onScreen(tester, name, boundary), isTrue,
               reason: '$name is pinned chrome, so it is on screen even at the '
                   'smallest surface that pins ($tag)');
         }
+        // §7's other obligation is that the disclosure is still
+        // a CONTROL of this row and not a caption: its
+        // visible contract line is the row's own second line, present
+        // exactly once, and it is what a reader sees before
+        // opening the details (`editor_details_disclosure_test` and
+        // `editor_toolbar_tools_menu_test` TT-07/TT-08 prove the
+        // toggle itself opens the `row-key:` lines; measuring that
+        // here would be a second copy of the same claim).
+        expect(key('details-technical-hint'), findsOneWidget,
+            reason: 'the disclosure hint line belongs to the command run now '
+                '($tag)');
       }
     }
   });
@@ -367,7 +460,8 @@ void main() {
           final controller = await pumpEditor(tester,
               width: width, height: height, scale: scale, store: store);
           if (!pinned(tester)) continue;
-          await driveWorstState(tester, controller, withRevealLine: false);
+          await driveWorstState(tester, controller, withRevealLine: false,
+              tag: tag);
           // The tall band row: the conflict banner is the
           // over-fill, and `driveWorstState` has already staged
           // `/ui/volume`, so the external write + Apply below is
