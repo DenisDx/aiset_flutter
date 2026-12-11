@@ -445,3 +445,36 @@ own dialog.
 
 Reference: `proposal_ui_update1.md` §2 (the three presentation paths) and
 §17; `packages/aiset_flutter/lib/src/widgets/chrome_presentation.dart`.
+
+## Raw-save of the editable source reuses the existing import commit pipeline
+
+Affected: SPEC.md §15 (the "raw source editor" clause of the ready UI),
+SPEC.md §12 (conditional write / revision check), SPEC.md §17 (a snapshot
+refresh MUST NOT destroy input).
+
+Approval: user-approved `proposal_ui_update1.md` §8 (2026-12-08, including the
+dirty guard recorded there as "user's addition"); the queue position is
+T-115 (user, 2026-12-08); the round was started on the user's
+"Продолжайте" of 2026-12-11.
+
+State: confirmed requirement (not yet implemented — this entry is written
+before the ui-r3 code lands, as the round rule requires).
+
+Change: the editable raw-source view saves through the existing whole-document
+import pipeline and nothing else — validation (syntactic, descriptor,
+semantic), the review/confirmation the pipeline requires, the conditional
+write (compare-and-swap against the current stored revision), and the post-write
+notification, exactly as an Import does. A raw save MUST NOT add a new engine
+commit site (the service keeps its three `_commit(` occurrences), MUST NOT
+bypass descriptor validation or the revision check, and MUST NOT silently
+overwrite a document that changed after the text was loaded: a refused save
+keeps the edited text and presents the honest failure.
+The editable raw source is reachable only while the draft is empty; with staged
+operations the attempt shows a localized message telling the user to save or discard
+first, because a raw save replaces the whole document and would otherwise silently
+discard the draft. While the raw editor is open, a refresh of the surrounding
+tree MUST NOT destroy its editing buffer (same rule §17 sets for fields).
+
+Reference: `proposal_ui_update1.md` §8 and §6 (dirty guard), §2 (the presentation
+seam); the existing commit sites are `applyOperations` and `importDocument`
+in `packages/aiset_core/lib/src/pipeline/service.dart`.

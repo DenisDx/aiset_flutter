@@ -416,6 +416,35 @@ class AppLocalizationsEn extends AppLocalizations {
       'The raw source is not available to this principal';
 
   @override
+  String get actionEdit => 'Edit';
+
+  @override
+  String get hintEdit =>
+      'Edit the raw source and save it through the normal review and commit pipeline';
+
+  @override
+  String get hintEditDisabled => 'Requires the settings_write permission';
+
+  @override
+  String get actionSave => 'Save';
+
+  @override
+  String get hintSave =>
+      'Validate the edited raw source, review it, and commit it as a whole document';
+
+  @override
+  String get hintSourceValidate =>
+      'Check the edited raw text for problems without committing anything';
+
+  @override
+  String get hintSourceCancel =>
+      'Discard the edited raw text and return to the stored document';
+
+  @override
+  String get sourceDirtyGuard =>
+      'Save or discard your staged changes before editing the raw source — a raw save replaces the whole document.';
+
+  @override
   String get actionOperations => 'Tools…';
 
   @override

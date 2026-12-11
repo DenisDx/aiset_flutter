@@ -886,6 +886,54 @@ abstract class AppLocalizations {
   /// **'The raw source is not available to this principal'**
   String get statusSourceHidden;
 
+  /// The label of the header command `source-edit` inside the read-only raw source panel (SPEC.md §15 'raw source editor'; proposal_ui_update1.md §8, round ui-r3). The SAME panel is the read view and, after this command, the editor: no separate menu entry exists, because the editable view is the read view turned editable (R3).
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get actionEdit;
+
+  /// The hint `source-edit` publishes to semantics (amendment 40).
+  ///
+  /// In en, this message translates to:
+  /// **'Edit the raw source and save it through the normal review and commit pipeline'**
+  String get hintEdit;
+
+  /// The hint `source-edit` publishes when the principal may not write: the command is present, greyed and inert, and its hint names the missing permission (the §D0 disabled-affordance rule).
+  ///
+  /// In en, this message translates to:
+  /// **'Requires the settings_write permission'**
+  String get hintEditDisabled;
+
+  /// The label of `source-save` inside the raw source editor (ui-r3): validate the edited text, then hand the whole document to the existing review and commit pipeline. Distinct from `toolbar-apply` (Apply changes), which commits the structured draft; the two never operate together, because the raw editor is reachable only while the draft is empty.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get actionSave;
+
+  /// The hint `source-save` publishes to semantics (amendment 40).
+  ///
+  /// In en, this message translates to:
+  /// **'Validate the edited raw source, review it, and commit it as a whole document'**
+  String get hintSave;
+
+  /// The hint of `source-validate`, whose visible label reuses `actionValidate`. Deliberately NOT `hintValidate` (which describes the staged-draft check): amendment 40 requires the hint to say what THIS control does, and a raw-text check commits nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the edited raw text for problems without committing anything'**
+  String get hintSourceValidate;
+
+  /// The hint of `source-cancel`, whose visible label reuses `actionCancel`.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard the edited raw text and return to the stored document'**
+  String get hintSourceCancel;
+
+  /// The message shown when `source-edit` is pressed while the draft holds staged operations (ui-r3 dirty guard, the user's addition recorded in proposal_ui_update1.md §8): a raw save commits a WHOLE document, so keeping the draft editable at the same time would silently discard it. The command refuses with its reason instead of half-opening the editor.
+  ///
+  /// In en, this message translates to:
+  /// **'Save or discard your staged changes before editing the raw source — a raw save replaces the whole document.'**
+  String get sourceDirtyGuard;
+
   /// The label of the single `toolbar-tools` overflow command that opens the document-operations menu (`proposal_ui_update1.md` §7): the raw Source view, Export JSON5, Import JSON5, Doctor and Last known good. It replaces the two former inline overflow buttons, so the label stays short and the full content is named by `hintOperations`.
   ///
   /// In en, this message translates to:

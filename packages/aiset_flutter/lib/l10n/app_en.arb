@@ -528,6 +528,38 @@
   "@statusSourceHidden": {
     "description": "The honest empty answer of the raw source view when the snapshot withholds the source text (SEC-01: a document with a secret subtree the principal may not read has no visible source; no new redaction mechanism is introduced)."
   },
+  "actionEdit": "Edit",
+  "@actionEdit": {
+    "description": "The label of the header command `source-edit` inside the read-only raw source panel (SPEC.md \u00a715 'raw source editor'; proposal_ui_update1.md \u00a78, round ui-r3). The SAME panel is the read view and, after this command, the editor: no separate menu entry exists, because the editable view is the read view turned editable (R3)."
+  },
+  "hintEdit": "Edit the raw source and save it through the normal review and commit pipeline",
+  "@hintEdit": {
+    "description": "The hint `source-edit` publishes to semantics (amendment 40)."
+  },
+  "hintEditDisabled": "Requires the settings_write permission",
+  "@hintEditDisabled": {
+    "description": "The hint `source-edit` publishes when the principal may not write: the command is present, greyed and inert, and its hint names the missing permission (the \u00a7D0 disabled-affordance rule)."
+  },
+  "actionSave": "Save",
+  "@actionSave": {
+    "description": "The label of `source-save` inside the raw source editor (ui-r3): validate the edited text, then hand the whole document to the existing review and commit pipeline. Distinct from `toolbar-apply` (Apply changes), which commits the structured draft; the two never operate together, because the raw editor is reachable only while the draft is empty."
+  },
+  "hintSave": "Validate the edited raw source, review it, and commit it as a whole document",
+  "@hintSave": {
+    "description": "The hint `source-save` publishes to semantics (amendment 40)."
+  },
+  "hintSourceValidate": "Check the edited raw text for problems without committing anything",
+  "@hintSourceValidate": {
+    "description": "The hint of `source-validate`, whose visible label reuses `actionValidate`. Deliberately NOT `hintValidate` (which describes the staged-draft check): amendment 40 requires the hint to say what THIS control does, and a raw-text check commits nothing."
+  },
+  "hintSourceCancel": "Discard the edited raw text and return to the stored document",
+  "@hintSourceCancel": {
+    "description": "The hint of `source-cancel`, whose visible label reuses `actionCancel`."
+  },
+  "sourceDirtyGuard": "Save or discard your staged changes before editing the raw source \u2014 a raw save replaces the whole document.",
+  "@sourceDirtyGuard": {
+    "description": "The message shown when `source-edit` is pressed while the draft holds staged operations (ui-r3 dirty guard, the user's addition recorded in proposal_ui_update1.md \u00a78): a raw save commits a WHOLE document, so keeping the draft editable at the same time would silently discard it. The command refuses with its reason instead of half-opening the editor."
+  },
   "actionOperations": "Tools…",
   "@actionOperations": {
     "description": "The label of the single `toolbar-tools` overflow command that opens the document-operations menu (`proposal_ui_update1.md` §7): the raw Source view, Export JSON5, Import JSON5, Doctor and Last known good. It replaces the two former inline overflow buttons, so the label stays short and the full content is named by `hintOperations`."
