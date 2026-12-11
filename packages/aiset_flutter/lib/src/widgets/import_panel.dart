@@ -17,7 +17,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../controller/controller.dart';
-import 'aiset_editor.dart' show AisetEditorPanel;
 import 'aiset_host_basics.dart' show chromeOf;
 import 'chrome_tooltip.dart' show AisetChromeTip;
 import 'theme_resolve.dart' show AisetPaint;
@@ -30,8 +29,12 @@ import 'theme_resolve.dart' show AisetPaint;
 // a `part`: it renders independently of an `AisetEditor`, and only `part`
 // files share the library's private namespace, so the editor's
 // `_FlatButton`/`_RawTextBody` are unreachable here. §D0 nonetheless MANDATES
-// the shared scaffold, and `AisetEditorPanel` IS public, so this panel stacks
-// its body in it exactly as the Export and Doctor panels do.
+// the shared scaffold, and `ui-r4b` (ruling `UIR4-F1`) puts that scaffold on
+// the PRESENTATION side: `AisetChrome.presentPanel` supplies the title, the
+// bounded scroll and the `panelClose` affordance, and this widget returns only
+// the `import-panel` body. The seam's inline path issues the very
+// `AisetEditorPanel(...)` call this `build` used to make with the same
+// arguments, so a bare host's rendering is unchanged.
 //
 // The §D1 rules this file implements:
 //
@@ -190,9 +193,12 @@ class AisetImportSourceResult {
 ///    `import-stale-review` + `import-reload-review` — §D1's stale rung;
 ///    `import-done` + `import-apply-failed` — APP-01's honest pair.
 class ImportPanel extends StatefulWidget {
-  /// Builds the Import panel over [controller]'s document and actor, reading
-  /// the source through the host's [reader] and closing through
-  /// [onClose].
+  /// Builds the Import panel BODY over [controller]'s document and actor,
+  /// reading the source through the host's [reader].
+  ///
+  /// `ui-r4b` (ruling `UIR4-F1`): the title and the close affordance belong to
+  /// the presentation (`AisetChrome.presentPanel`), not to this
+  /// widget.
   const ImportPanel({
     super.key,
     required this.controller,
@@ -209,9 +215,15 @@ class ImportPanel extends StatefulWidget {
   /// (§D0: no seam, no fake).
   final AisetImportSourceReader reader;
 
-  /// The close affordance, wired to the scaffold's `panelClose` label. `null`
-  /// renders no close button for an owner that toggles the panel from its
-  /// own toolbar (the 4d Source pattern).
+  /// The owner's DISMISSAL channel, which is NOT a button any more
+  /// (`ui-r4b`, ruling `UIR4-F1`: the close affordance belongs to the
+  /// presentation, i.e. to `AisetChrome.presentPanel`). It stays
+  /// because it is the one thing the panel has to be able to do to its
+  /// owner from the inside: report the IO-06 user CANCEL, which [_read]
+  /// fires once when the host reader answers `null`
+  /// (§D1: "the panel reports the cancel by asking its owner to close").
+  /// The editor routes it to [_closeImport], which also drops the
+  /// §D4 handed-over recovered copy.
   final VoidCallback? onClose;
 
   @override
@@ -657,43 +669,39 @@ class _ImportPanelState extends State<ImportPanel> {
     // [_read]) is what removes the widget; until the owner does, this empty
     // body is the honest rendering of "nothing happened".
     if (phase == null) {
-      return AisetEditorPanel(
-        titleText: chrome.importTitle,
-        visible: true,
-        onClose: widget.onClose,
-        body: const SizedBox.shrink(),
-      );
+      // The cancel is the EMPTY BODY: the presentation around it
+      // (the scaffold on the inline path, the surface on a floating one) is
+      // the owner's, and it goes away with the owner's `onClose`
+      // that [_read] fired for exactly this case.
+      return const SizedBox.shrink();
     }
-    return AisetEditorPanel(
-      titleText: chrome.importTitle,
-      visible: true,
-      onClose: widget.onClose,
-      body: Column(
-        key: const ValueKey<String>('import-panel'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (phase == _ImportPhase.reading)
-            _ImportLine(keyName: 'import-reading', text: chrome.importReading),
-          // §D1 state 2 with the dry run in flight (the first review OR a
-          // flag-change re-preview): the review body is not yet
-          // knowable, so the busy line is the panel's answer. The
-          // flag rows and commit offer appear ONLY with a settled preview —
-          // a flag set that was never reviewed can never be committed.
-          if (phase == _ImportPhase.reviewing && _preview == null)
-            _ImportLine(
-                keyName: 'import-previewing', text: chrome.importPreviewing),
-          if (phase == _ImportPhase.reviewing && _preview != null)
-            ..._reviewBody(chrome),
-          // COMMITTING has no chrome resource of its own in the shipped ARB
-          // set and UI-4a adds none, so the generic in-flight word
-          // `importPreviewing` is reused rather than inventing a literal.
-          if (phase == _ImportPhase.committing)
-            _ImportLine(
-                keyName: 'import-committing', text: chrome.importPreviewing),
-          if (phase == _ImportPhase.refused) ..._refusalBody(chrome),
-          if (phase == _ImportPhase.finished) ..._outcomeBody(chrome),
-        ],
-      ),
+    // ui-r4b (`UIR4-F1`): the BODY only — the scaffold belongs to whoever
+    // presents this through `AisetChrome.presentPanel`.
+    return Column(
+      key: const ValueKey<String>('import-panel'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (phase == _ImportPhase.reading)
+          _ImportLine(keyName: 'import-reading', text: chrome.importReading),
+        // §D1 state 2 with the dry run in flight (the first review OR a
+        // flag-change re-preview): the review body is not yet
+        // knowable, so the busy line is the panel's answer. The
+        // flag rows and commit offer appear ONLY with a settled preview —
+        // a flag set that was never reviewed can never be committed.
+        if (phase == _ImportPhase.reviewing && _preview == null)
+          _ImportLine(
+              keyName: 'import-previewing', text: chrome.importPreviewing),
+        if (phase == _ImportPhase.reviewing && _preview != null)
+          ..._reviewBody(chrome),
+        // COMMITTING has no chrome resource of its own in the shipped ARB
+        // set and UI-4a adds none, so the generic in-flight word
+        // `importPreviewing` is reused rather than inventing a literal.
+        if (phase == _ImportPhase.committing)
+          _ImportLine(
+              keyName: 'import-committing', text: chrome.importPreviewing),
+        if (phase == _ImportPhase.refused) ..._refusalBody(chrome),
+        if (phase == _ImportPhase.finished) ..._outcomeBody(chrome),
+      ],
     );
   }
 

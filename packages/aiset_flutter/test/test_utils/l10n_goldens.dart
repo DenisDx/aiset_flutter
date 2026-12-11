@@ -537,6 +537,33 @@ abstract final class AisetEditorStrings {
   static const String statusSourceHidden =
       'The raw source is not available to this principal';
 
+  // -- round ui-r3: the editable raw source (`proposal_ui_update1.md` \u00a78)
+
+  /// UI-r3 \u00a78 (actionEdit).
+  static const String actionEdit =
+      'Edit';
+  /// UI-r3 \u00a78 (hintEdit).
+  static const String hintEdit =
+      'Edit the raw source and save it through the normal review and commit pipeline';
+  /// UI-r3 \u00a78 (hintEditDisabled).
+  static const String hintEditDisabled =
+      'Requires the settings_write permission';
+  /// UI-r3 \u00a78 (actionSave).
+  static const String actionSave =
+      'Save';
+  /// UI-r3 \u00a78 (hintSave).
+  static const String hintSave =
+      'Validate the edited raw source, review it, and commit it as a whole document';
+  /// UI-r3 \u00a78 (hintSourceValidate).
+  static const String hintSourceValidate =
+      'Check the edited raw text for problems without committing anything';
+  /// UI-r3 \u00a78 (hintSourceCancel).
+  static const String hintSourceCancel =
+      'Discard the edited raw text and return to the stored document';
+  /// UI-r3 \u00a78 (sourceDirtyGuard).
+  static const String sourceDirtyGuard =
+      'Save or discard your staged changes before editing the raw source — a raw save replaces the whole document.';
+
   // -- slice UI-1: the operations overflow and the panel scaffold
   //    (`SPEC.md` amendment 14, stage-4 §D0) -------------------------
 

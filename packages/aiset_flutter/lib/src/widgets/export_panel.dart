@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../controller/controller.dart';
-import 'aiset_editor.dart' show AisetEditorPanel;
 import 'aiset_host_basics.dart' show chromeOf;
 import 'chrome_tooltip.dart' show AisetChromeTip;
 import 'theme_resolve.dart' show AisetPaint;
@@ -16,13 +15,15 @@ import 'theme_resolve.dart' show AisetPaint;
 // renders independently of an `AisetEditor`, and only
 // `part` files share the library's private namespace, so the editor's
 // private `_FlatButton`/`_ChipBox` are unreachable
-// here. §D0 nonetheless MANDATES the shared scaffold — UI-1 ships it
+// here. §D0 mandates the shared scaffold — UI-1 ships it
 // precisely so the four operation panels cannot drift apart the way the
-// two capability copies did (§D6 ESCALATE-1) — and `AisetEditorPanel` IS
-// public, so this panel stacks its body in it exactly as the Doctor
-// panel (`_DoctorPanel`) does. The scaffold owns the title row, the
-// `panelClose` affordance, the bounded self-scrolling viewport and the
-// theme paint; this file owns only the §D2 body rows.
+// two capability copies did (§D6 ESCALATE-1) — and `ui-r4b`
+// (`proposal_ui_update1.md` §9/§10, ruling `UIR4-F1`) puts it on the
+// PRESENTATION side: `AisetChrome.presentPanel` supplies the title, the
+// `panelClose` affordance, the bounded self-scrolling viewport and the theme
+// paint, and this widget returns only the §D2 body rows. The seam's INLINE path
+// issues the very `AisetEditorPanel(...)` call this `build` used to
+// make, with the same arguments, so a bare host's pixels do not move.
 //
 // The §D2 rules this file implements, in the order they appear:
 //
@@ -160,13 +161,22 @@ class AisetSinkOutcome {
 /// posture as every other editor widget under `AisetEditor`, which owns
 /// the controller subscription).
 class ExportPanel extends StatefulWidget {
-  /// Builds the Export panel over [controller]'s document and actor, writing
-  /// through the host's [sink] and closing through [onClose].
+  /// Builds the Export panel BODY over [controller]'s document and actor,
+  /// writing through the host's [sink].
+  ///
+  /// `ui-r4b` (proposal §9/§10, ruling `UIR4-F1` — "the seam owns the
+  /// scaffold; the panels become BODIES"): this widget no longer renders
+  /// `AisetEditorPanel`. The title, the hint, the bounded scroll and the
+  /// `panelClose` affordance are supplied by whoever PRESENTS the body —
+  /// `AisetChrome.presentPanel(...)`, whose inline path is literally
+  /// `AisetEditorPanel(titleText, hintText, body, onClose)`, i.e. the same
+  /// scaffold with the same parameters, so a bare host's pixels do
+  /// not move (§2 path 3's byte-identity, now true BY CONSTRUCTION: there is
+  /// exactly one `AisetEditorPanel` call per panel, in the seam).
   const ExportPanel({
     super.key,
     required this.controller,
     required this.sink,
-    this.onClose,
   });
 
   /// The editor whose document is exported; its service, document id and
@@ -177,11 +187,6 @@ class ExportPanel extends StatefulWidget {
   /// with no sink wired the owner keeps the toolbar command disabled (§D0:
   /// no seam, no fake).
   final AisetExportSink sink;
-
-  /// The close affordance, wired to the scaffold's `panelClose` label. `null`
-  /// renders no close button for an owner that toggles the panel from
-  /// its own toolbar (the 4d Source pattern).
-  final VoidCallback? onClose;
 
   @override
   State<ExportPanel> createState() => _ExportPanelState();
@@ -350,124 +355,119 @@ class _ExportPanelState extends State<ExportPanel> {
     // NOTHING, which is reported the same honest way (with no invented code).
     final bool refused = outcome != null &&
         (outcome.failure != null || outcome.sourceText == null);
-    return AisetEditorPanel(
-      titleText: chrome.exportTitle,
-      visible: true,
-      onClose: widget.onClose,
-      body: Column(
-        key: const ValueKey<String>('export-panel'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 1. The saved-version note, only with a pending draft (§D2: export
-          //    never writes the draft, and the user must be told so rather
-          //    than left to infer it).
-          if (widget.controller.stagedOperations.isNotEmpty)
-            _ExportNote(
-              text: chrome.exportSavedVersionNote,
-              keyName: 'export-saved-version-note',
-            ),
-          // 2. The secrets toggle, its permission hint, its ON confirm.
-          _ExportCheckRow(
-            keyName: 'export-secrets-toggle',
-            label: chrome.exportSecretsLabel,
-            labelKey: 'export-secrets-label',
-            on: _exportSecretsOn,
-            enabled: _canToggleSecrets && !_exporting,
-            onChanged: (_) => setState(() {
-              _exportSecretsOn = !_exportSecretsOn;
-              // The confirm belongs to the ON direction only: turning the
-              // direction back OFF drops the spent tick, so the
-              // next ON needs a fresh one (§D2 item 3).
-              if (!_exportSecretsOn) _secretConfirmChecked = false;
-            }),
-          ),
-          // A disabled control explains itself (amendment 40): a plain visible
-          // line naming the missing permissions — NOT a
-          // tooltip, which needs an Overlay (§D0's dialog-free rule).
-          if (!_canToggleSecrets)
-            _ExportNote(
-              text: chrome.exportSecretsDisabledHint,
-              keyName: 'export-secrets-disabled-hint',
-            ),
-          if (_exportSecretsOn)
-            _ExportCheckRow(
-              keyName: 'export-secret-confirm',
-              label: chrome.exportSecretConfirmCheck,
-              labelKey: 'export-secret-confirm-label',
-              on: _secretConfirmChecked,
-              enabled: !_exporting,
-              onChanged: (_) =>
-                  setState(() => _secretConfirmChecked = !_secretConfirmChecked),
-            ),
-          // 3. The array caveat, always shown (§D2 item 5, amendment 45's
-          //    "surfaced in the export UI warning text" obligation).
-          //    Informational, not a banner: the alarming confirm is the
-          //    ON-direction row above.
+    return Column(
+      key: const ValueKey<String>('export-panel'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. The saved-version note, only with a pending draft (§D2: export
+        //    never writes the draft, and the user must be told so rather
+        //    than left to infer it).
+        if (widget.controller.stagedOperations.isNotEmpty)
           _ExportNote(
-            text: chrome.exportArraySecretNote,
-            keyName: 'export-array-note',
+            text: chrome.exportSavedVersionNote,
+            keyName: 'export-saved-version-note',
           ),
-          // 4. The Export command.
-          Padding(
-            padding: EdgeInsets.only(top: paint.spacing.rowGap),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: _ExportButton(
-                label: chrome.exportConfirmButton,
-                keyName: 'export-confirm-button',
-                hint: chrome.hintExport,
-                onTap: _exportEnabled ? _onExport : null,
-              ),
+        // 2. The secrets toggle, its permission hint, its ON confirm.
+        _ExportCheckRow(
+          keyName: 'export-secrets-toggle',
+          label: chrome.exportSecretsLabel,
+          labelKey: 'export-secrets-label',
+          on: _exportSecretsOn,
+          enabled: _canToggleSecrets && !_exporting,
+          onChanged: (_) => setState(() {
+            _exportSecretsOn = !_exportSecretsOn;
+            // The confirm belongs to the ON direction only: turning the
+            // direction back OFF drops the spent tick, so the
+            // next ON needs a fresh one (§D2 item 3).
+            if (!_exportSecretsOn) _secretConfirmChecked = false;
+          }),
+        ),
+        // A disabled control explains itself (amendment 40): a plain visible
+        // line naming the missing permissions — NOT a
+        // tooltip, which needs an Overlay (§D0's dialog-free rule).
+        if (!_canToggleSecrets)
+          _ExportNote(
+            text: chrome.exportSecretsDisabledHint,
+            keyName: 'export-secrets-disabled-hint',
+          ),
+        if (_exportSecretsOn)
+          _ExportCheckRow(
+            keyName: 'export-secret-confirm',
+            label: chrome.exportSecretConfirmCheck,
+            labelKey: 'export-secret-confirm-label',
+            on: _secretConfirmChecked,
+            enabled: !_exporting,
+            onChanged: (_) =>
+                setState(() => _secretConfirmChecked = !_secretConfirmChecked),
+          ),
+        // 3. The array caveat, always shown (§D2 item 5, amendment 45's
+        //    "surfaced in the export UI warning text" obligation).
+        //    Informational, not a banner: the alarming confirm is the
+        //    ON-direction row above.
+        _ExportNote(
+          text: chrome.exportArraySecretNote,
+          keyName: 'export-array-note',
+        ),
+        // 4. The Export command.
+        Padding(
+          padding: EdgeInsets.only(top: paint.spacing.rowGap),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _ExportButton(
+              label: chrome.exportConfirmButton,
+              keyName: 'export-confirm-button',
+              hint: chrome.hintExport,
+              onTap: _exportEnabled ? _onExport : null,
             ),
           ),
-          // 5. The outcome. The ladder is exhaustive over the four
-          //    terminal answers: core refusal, host-sink refusal, written
-          //    copy, and the IO-06 cancel (which paints nothing). Once the
-          //    busy flag is down, a core answer that carried text means the
-          //    sink has already replied, so the three flags above pick
-          //    the branch.
-          if (_exporting)
-            _ExportNote(text: chrome.exportBusy, keyName: 'export-busy'),
-          if (settled && outcome != null) ...[
-            if (refused)
-              _ExportOutcome(
-                headline: chrome.exportRefused,
-                // The stable code is the pipeline's own value (amendment 26's
-                // code-keyed channel), so it needs no chrome resource
-                // of its own. The no-failure-no-text guard shape has no code to
-                // name, and none is invented.
-                detail: outcome.failure?.code,
-                isError: true,
-              )
-            else if (_sinkCancelled)
-              // IO-06: the user cancelled the host's save dialog. The core
-              // produced a copy that was never written, so there is NO status
-              // line at all — not even `exportDone`, which would claim a
-              // write — and no state change.
-              const SizedBox.shrink()
-            else if (_sinkFailed case final AisetSinkOutcome failed)
-              // The host's sink failed after the core was OK: an honest
-              // code-keyed failure naming the host's own code. No label,
-              // because no copy exists.
-              _ExportOutcome(
-                headline: chrome.exportRefused,
-                detail: failed.failureCode,
-                isError: true,
-              )
-            else ...[
-              _ExportOutcome(
-                headline: chrome.exportDone,
-                detail: null,
-                isError: false,
-              ),
-              // The amendment-45 label of the copy that was written.
-              if (_labelFor(chrome, outcome) case final String label)
-                _ExportNote(text: label, keyName: 'export-label'),
-            ],
+        ),
+        // 5. The outcome. The ladder is exhaustive over the four
+        //    terminal answers: core refusal, host-sink refusal, written
+        //    copy, and the IO-06 cancel (which paints nothing). Once the
+        //    busy flag is down, a core answer that carried text means the
+        //    sink has already replied, so the three flags above pick
+        //    the branch.
+        if (_exporting)
+          _ExportNote(text: chrome.exportBusy, keyName: 'export-busy'),
+        if (settled && outcome != null) ...[
+          if (refused)
+            _ExportOutcome(
+              headline: chrome.exportRefused,
+              // The stable code is the pipeline's own value (amendment 26's
+              // code-keyed channel), so it needs no chrome resource
+              // of its own. The no-failure-no-text guard shape has no code to
+              // name, and none is invented.
+              detail: outcome.failure?.code,
+              isError: true,
+            )
+          else if (_sinkCancelled)
+            // IO-06: the user cancelled the host's save dialog. The core
+            // produced a copy that was never written, so there is NO status
+            // line at all — not even `exportDone`, which would claim a
+            // write — and no state change.
+            const SizedBox.shrink()
+          else if (_sinkFailed case final AisetSinkOutcome failed)
+            // The host's sink failed after the core was OK: an honest
+            // code-keyed failure naming the host's own code. No label,
+            // because no copy exists.
+            _ExportOutcome(
+              headline: chrome.exportRefused,
+              detail: failed.failureCode,
+              isError: true,
+            )
+          else ...[
+            _ExportOutcome(
+              headline: chrome.exportDone,
+              detail: null,
+              isError: false,
+            ),
+            // The amendment-45 label of the copy that was written.
+            if (_labelFor(chrome, outcome) case final String label)
+              _ExportNote(text: label, keyName: 'export-label'),
           ],
-
         ],
-      ),
+
+      ],
     );
   }
 }

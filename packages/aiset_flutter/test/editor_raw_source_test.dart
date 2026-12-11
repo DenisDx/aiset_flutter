@@ -1,5 +1,6 @@
 import 'package:aiset_core/aiset_core.dart';
 import 'package:aiset_flutter/aiset_flutter.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show MethodCall, SystemChannels;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,7 +48,41 @@ import 'test_utils/tools_menu.dart';
 //    view always follows the CURRENT snapshot — an external
 //    rewrite adopted by Reload re-renders the body with
 //    the new bytes while the panel is open.
+/// A counting adapter over [AisetMemoryStorage]: the one way to prove
+/// a raw save is a CONDITIONAL write (exactly one `compareAndSwap`,
+/// carrying an expected revision) without reaching into the service's
+/// private state. Mirrors the shipped `_RecordingStore` idiom
+/// (`controller_apply_retire_multiplicity_test.dart`).
+final class _CountingStorage implements AisetStorage {
+  _CountingStorage(this.inner);
+
+  final AisetMemoryStorage inner;
+
+  /// The `expectedRevision` of each `compareAndSwap`, in order.
+  final List<String?> casCalls = <String?>[];
+
+  @override
+  AisetStorageCapabilities get capabilities => inner.capabilities;
+
+  @override
+  Future<AisetStoredDocument> read() => inner.read();
+
+  @override
+  Future<AisetCommitResult> compareAndSwap(
+      {required String expectedRevision, required String sourceText}) async {
+    final result = await inner.compareAndSwap(
+        expectedRevision: expectedRevision, sourceText: sourceText);
+    casCalls.add(expectedRevision);
+    return result;
+  }
+
+  @override
+  Future<AisetCommitResult> createIfAbsent(String sourceText) =>
+      inner.createIfAbsent(sourceText);
+}
+
 void main() {
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final secretReader = Principal.demo();
@@ -513,6 +548,414 @@ void main() {
       expect(key('copy-source-body'), findsNothing,
           reason: 'there is no source text, so there is nothing to copy — '
               'a copy affordance here would invite a failed action');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // ui-r3 (`proposal_ui_update1.md` §8, `SPEC_.md` "Raw-save of
+  // the editable source reuses the existing import commit pipeline"): the SAME
+  // panel that slice 4d ships as a read view becomes an editor behind the
+  // `source-edit` header command, and its `Save` is the whole-document
+  // IMPORT pipeline and nothing else.
+  //
+  // WHAT EACH CASE PINS, and the authority it comes from:
+  //  * R3-01 DEFAULT READ-ONLY. The three 4d pins above
+  //    (`body.readOnly isTrue`, the descriptor body, and
+  //    `enterText` changing nothing) are the shipped contract and they are
+  //    untouched here; this case adds only that `source-edit`
+  //    EXISTS in the panel header and that it is the one and only route to
+  //    an editable body. §8 R3: "the current panel being read-only is
+  //    a gap … It becomes editable" — an affordance, not a new default.
+  //  * R3-04/05 SAVE = THE PIPELINE. `SPEC_.md` #12: the save goes
+  //    through "validation, the review/confirmation the pipeline requires,
+  //    the conditional write (compare-and-swap against the current
+  //    stored revision)", and "MUST NOT add a new engine commit site".
+  //    The proof is a counting storage adapter: a raw save must land
+  //    EXACTLY ONE `compareAndSwap` and it must carry an
+  //    `expectedRevision` — i.e. the normal conditional write, never a
+  //    blind store.
+  //  * R3-05 THE CAS ACTUALLY BITES. A document that moved between the
+  //    review and the commit is REFUSED and the edited buffer SURVIVES
+  //    (`SPEC.md` §17 "a snapshot refresh MUST NOT destroy input"). The
+  //    base is adopted before the commit on purpose: with the cache still
+  //    stale, `AisetService._commit`'s own stale-read check refuses first
+  //    and the case would pass even with no review token at all. Adopting
+  //    first is the only shape where the REVIEW TOKEN is
+  //    the discriminator, so it is the shape this case uses
+  //    (and the shape mutation (i) kills).
+  //  * R3-07 THE DIRTY GUARD. §8: a raw save replaces the whole document, so
+  //    staged operations would be silently discarded by the
+  //    command that saved the text; the editor therefore refuses to
+  //    OPEN. The assertion is the pair: the message is
+  //    presented AND the body is still read-only — no half-open editor.
+  //  * R3-09 §40 HELP on the three new commands, measured the round's own
+  //    way: bubble text == the control's published `Semantics` label == the
+  //    ARB golden. NO tip is attached to the editable field itself —
+  //    that is `TODO.md` T-118, an open user decision (finding UIR2C-F1).
+  //
+  // DELIBERATELY NOT ASSERTED: no pixel width and no "N controls on one
+  // line". Ahem advances every glyph, spaces included, at
+  // exactly `fontSize`, so such a number would be a test-font artifact; the
+  // §8 row is a right-biased `Wrap` and only order/containment are properties.
+  group('the editable raw source (ui-r3, §8)', () {
+    /// The editor over a counting store, so a case can count the
+    /// writes AND rewrite the bytes from outside.
+    Future<(_CountingStorage, AisetEditorController)> pumpCounting(
+      WidgetTester tester, {
+      Principal? principal,
+    }) async {
+      final counting = _CountingStorage(
+          AisetMemoryStorage(initialText: kSixLeafDocument));
+      final service = AisetService()
+        ..register(AisetDocumentRegistration(
+          documentId: 'cfg',
+          storage: counting,
+          descriptorSource: kRenderDescriptor,
+        ));
+      final controller = AisetEditorController(
+        service: service,
+        documentId: 'cfg',
+        principal: principal ?? Principal.demo(),
+        snapshot: await service.load('cfg',
+            principal: principal ?? Principal.demo()),
+      );
+      tester.view.physicalSize = const Size(1200, 8000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(AisetEditor(controller: controller));
+      await tester.pump();
+      await settle(tester);
+      return (counting, controller);
+    }
+
+    /// Opens the panel, then the editor, and returns the body.
+    Future<void> openEditor(WidgetTester tester) async {
+      await openPanel(tester);
+      await tester.tap(key('source-edit'), warnIfMissed: false);
+      await settle(tester);
+    }
+
+    /// The text currently in the `source-body` buffer.
+    String buffer(WidgetTester tester) =>
+        tester.widget<EditableText>(key('source-body')).controller.text;
+
+    testWidgets('R3-01 the body is READ-ONLY by default and `source-edit` is '
+        'the only route to the editor; after it the SAME body '
+        'accepts input', (tester) async {
+      await pumpEditor(tester);
+      await openPanel(tester);
+
+      // The default state at the moment the panel opens. This is the
+      // load-bearing pin for mutation (iii).
+      expect(tester.widget<EditableText>(key('source-body')).readOnly, isTrue,
+          reason: 'the panel OPENS as the 4d read view (§8: the '
+              'editor is reached through a command, never by default)');
+      expect(key('source-edit'), findsOneWidget,
+          reason: 'the header command exists (§8 R3 closes the read-only gap)');
+      expect(key('source-validate'), findsNothing,
+          reason: 'the editor actions belong to the EDITOR, not the read view');
+
+      await tester.tap(key('source-edit'), warnIfMissed: false);
+      await settle(tester);
+
+      expect(tester.widget<EditableText>(key('source-body')).readOnly, isFalse,
+          reason: 'the SAME panel is now the editor');
+      expect(key('source-validate'), findsOneWidget);
+      expect(key('source-save'), findsOneWidget);
+      expect(key('source-cancel'), findsOneWidget);
+
+      // Input now reaches the buffer (the exact inverse of the 4d
+      // `enterText` changes nothing` pin).
+      await tester.enterText(key('source-body'), 'typed-in');
+      await settle(tester);
+      expect(buffer(tester), 'typed-in',
+          reason: 'the body is writable, so §8\'s editor is real and not '
+              'a readOnly body wearing new chrome');
+    });
+
+    testWidgets('R3-02 `Validate` on a CLEAN edited draft paints the '
+        'existing `doctorValid` status and writes nothing', (tester) async {
+      final (counting, _) = await pumpCounting(tester);
+      await openEditor(tester);
+      await tester.enterText(
+          key('source-body'), kSixLeafDocument.replaceFirst('must: 1', 'must: 4'));
+      await settle(tester);
+
+      await tester.ensureVisible(key('source-validate'));
+      await tester.tap(key('source-validate'), warnIfMissed: false);
+      await settle(tester);
+
+      expect(buffer(tester), contains('must: 4'),
+          reason: 'validating never touches the user\'s buffer');
+      expect(counting.casCalls, isEmpty,
+          reason: 'a dry run writes nothing (§D1/IO-01)');
+      final status = tester.widget<Text>(key('source-status'));
+      expect(status.data, AisetEditorStrings.doctorValid,
+          reason: 'a clean answer reuses the shipped all-clear line (§1d): '
+              'no new ARB key, and a silent pass is impossible');
+      expect(key('source-problems'), findsNothing);
+    });
+
+    testWidgets('R3-03 `Validate` on a BROKEN edited draft lists the problems '
+        'instead of saying nothing (no silent success)', (tester) async {
+      final (counting, _) = await pumpCounting(tester);
+      await openEditor(tester);
+      // `volume` is declared `int` with maximum 10.
+      await tester.enterText(
+          key('source-body'), kSixLeafDocument.replaceFirst('volume: 0', 'volume: "not-an-int"'));
+      await settle(tester);
+
+      await tester.ensureVisible(key('source-validate'));
+      await tester.tap(key('source-validate'), warnIfMissed: false);
+      await settle(tester);
+
+      expect(key('source-problems'), findsOneWidget,
+          reason: 'a dirty answer MUST render its list — the failure mode '
+              'this case exists to catch is a Validate that paints nothing');
+      final painted = tester
+          .widgetList<Text>(find.descendant(
+              of: key('source-problems'), matching: find.byType(Text)))
+          .map((t) => t.data ?? '')
+          .join('\n');
+      expect(painted, isNotEmpty);
+      expect(painted, isNot(contains('VkkTopSecret9')),
+          reason: 'the problem lines are rule + POINTER + the core\'s own '
+              'message: amendment 26 forbids a configured value on this '
+              'surface, and the fixture\'s secret is right there in '
+              'the text being validated');
+      expect(tester.widget<Text>(key('source-status')).data,
+          AisetEditorStrings.doctorInvalid);
+      expect(counting.casCalls, isEmpty, reason: 'a refused validation writes nothing');
+    });
+
+    testWidgets('R3-04 `Save` of a CLEAN edit commits through the '
+        'normal conditional write — exactly ONE compare-and-swap, with an '
+        'expected revision — and the stored bytes change', (tester) async {
+      final (counting, controller) = await pumpCounting(tester);
+      final before = controller.snapshot!.sourceRevision;
+      await openEditor(tester);
+      await tester.enterText(
+          key('source-body'), kSixLeafDocument.replaceFirst('must: 1', 'must: 4'));
+      await settle(tester);
+
+      await tester.ensureVisible(key('source-save'));
+      await tester.tap(key('source-save'), warnIfMissed: false);
+      await settle(tester);
+
+      expect(counting.casCalls, hasLength(1),
+          reason: 'a raw save is ONE commit through the existing '
+              'pipeline (`SPEC_.md` #12), not a direct write and not two');
+      expect(counting.casCalls.single, isNotNull,
+          reason: 'and it is a CONDITIONAL write: a null expected '
+              'revision would mean the CAS was bypassed');
+      expect(counting.inner.text, contains('must: 4'),
+          reason: 'the edited bytes are what the store holds');
+      expect(counting.inner.text, contains('// the loudness knob'),
+          reason: 'the source is replaced verbatim — the comment survives, so '
+              'this is the raw document and not a re-encode');
+      expect(controller.snapshot!.sourceRevision, isNot(before),
+          reason: 'the editor adopted the committed revision');
+      expect(key('source-edit'), findsOneWidget,
+          reason: 'a stored save drops back to the read view (§8)');
+      expect(tester.widget<EditableText>(key('source-body')).readOnly, isTrue);
+    });
+
+    testWidgets('R3-05 `Save` whose reviewed base MOVED is REFUSED, the other '
+        'write stands, and the edited text SURVIVES on screen (§17)',
+        (tester) async {
+      final store = AisetMemoryStorage(initialText: kSixLeafDocument);
+      final controller =
+          await openRenderController(principal: Principal.demo(), store: store);
+      await tester.pumpWidget(AisetEditor(controller: controller));
+      await tester.pump();
+      await settle(tester);
+      await openPanel(tester);
+      await tester.tap(key('source-edit'), warnIfMissed: false);
+      await settle(tester);
+      await tester.enterText(
+          key('source-body'), kSixLeafDocument.replaceFirst('must: 1', 'must: 4'));
+      await settle(tester);
+
+      // Review THIS text at the CURRENT base — this is what
+      // holds the token the commit must replay.
+      await tester.ensureVisible(key('source-validate'));
+      await tester.tap(key('source-validate'), warnIfMissed: false);
+      await settle(tester);
+      expect(tester.widget<Text>(key('source-status')).data,
+          AisetEditorStrings.doctorValid,
+          reason: 'precondition: the draft is reviewed and clean');
+
+      // The document moves UNDER the review, and the editor
+      // ADOPTS the new base. Adopting is what makes this the shape
+      // where the review token is the ONLY thing that can refuse:
+      // with a stale cache the service\'s own stale-read check would
+      // answer first and a tokenless commit would pass this case too.
+      store.writeExternally(kSixLeafDocument.replaceFirst('"alpha"', '"rivals"'));
+      await controller.reload();
+      await settle(tester);
+      final adopted = store.revision;
+      expect(store.text, contains('"rivals"'), reason: 'fixture: the external write is head');
+
+      await tester.ensureVisible(key('source-save'));
+      await tester.tap(key('source-save'), warnIfMissed: false);
+      await settle(tester);
+
+      expect(store.text, contains('"rivals"'),
+          reason: 'the write that landed during the review window stands '
+              'byte-for-byte (`proposal_1.md` item 1 via the replayed review)');
+      expect(store.text, isNot(contains('must: 4')),
+          reason: 'the refused raw save stored NOTHING');
+      expect(tester.widget<Text>(key('source-status')).data,
+          allOf(contains(AisetEditorStrings.importRefused),
+              contains(AisetErrorCode.revisionConflict)),
+          reason: 'the refusal names the core\'s stable code (amendment 26)');
+      expect(buffer(tester), contains('must: 4'),
+          reason: 'SPEC.md §17: a refused save and an adopted refresh MUST NOT '
+              'destroy the input the user typed');
+      expect(tester.widget<EditableText>(key('source-body')).readOnly,
+          isFalse, reason: 'the editor stays open so the user can re-review');
+      expect(adopted, isNotNull);
+    });
+
+    testWidgets('R3-06 `Cancel` discards the edited text and returns the SAME '
+        'panel to the stored read view', (tester) async {
+      final (counting, _) = await pumpCounting(tester);
+      await openEditor(tester);
+      await tester.enterText(key('source-body'), 'throwaway garbage {{{');
+      await settle(tester);
+      expect(buffer(tester), 'throwaway garbage {{{');
+
+      await tester.ensureVisible(key('source-cancel'));
+      await tester.tap(key('source-cancel'), warnIfMissed: false);
+      await settle(tester);
+
+      expect(tester.widget<EditableText>(key('source-body')).readOnly, isTrue,
+          reason: 'Cancel returns the panel to the READ view (pinned choice: '
+              'it does not close the panel — the `Tools…` Source entry owns that)');
+      expect(buffer(tester), kSixLeafDocument,
+          reason: 'the stored bytes come back; the discarded draft is gone');
+      expect(key('source-save'), findsNothing);
+      expect(counting.casCalls, isEmpty, reason: 'a cancel never writes');
+    });
+
+    testWidgets('R3-07 the §8 dirty guard: with a staged draft `source-edit` '
+        'shows the guard message through the seam AND the body stays read-only',
+        (tester) async {
+      final controller =
+          await openRenderController(principal: Principal.demo());
+      await tester.pumpWidget(AisetEditor(controller: controller));
+      await tester.pump();
+      await settle(tester);
+      await openPanel(tester);
+
+      // Stage one operation: the draft is no longer empty.
+      await controller.stageOperation(const AisetOperation(
+        kind: AisetOperationKind.set,
+        path: '/ui/volume',
+        valueText: '3',
+      ));
+      await settle(tester);
+      expect(controller.isDirty, isTrue, reason: 'precondition: a staged draft exists');
+      expect(tester.widget<EditableText>(key('source-body')).readOnly, isTrue);
+
+      await tester.tap(key('source-edit'), warnIfMissed: false);
+      await settle(tester);
+
+      // The message is presented, and it is the ARB string.
+      expect(find.text(AisetEditorStrings.sourceDirtyGuard), findsOneWidget,
+          reason: '§8: the attempt shows the localized reason');
+      expect(key('source-dirty-guard-message'), findsOneWidget,
+          reason: 'through the §2 seam body slot, so a host with '
+              'Material gets the host dialog and a bare host the inline fallback');
+      // THE PAIR: no half-open editor.
+      expect(tester.widget<EditableText>(key('source-body')).readOnly, isTrue,
+          reason: 'the editor never opened, so there is nothing to recover from');
+      expect(key('source-save'), findsNothing);
+      expect(controller.isDirty, isTrue,
+          reason: 'the guard refuses to OPEN, it never discards the draft');
+    });
+
+    testWidgets('R3-08 a principal WITHOUT `settings_write`: `source-edit` '
+        'is present, inert, and says why', (tester) async {
+      await pumpEditor(
+          tester,
+          principal:
+              Principal.demo().withoutPermissions([AisetPermission.write]));
+      await openPanel(tester);
+
+      final semantic = tester.widget<Semantics>(key('source-edit'));
+      expect(semantic.properties.enabled, isFalse,
+          reason: '§D0: a command the actor cannot perform is DISABLED and '
+              'present, never hidden and never a fake');
+      expect(semantic.properties.label, AisetEditorStrings.hintEditDisabled,
+          reason: 'the published reason names the missing permission');
+      expect(key('source-validate'), findsNothing,
+          reason: 'precondition: the editor is not open');
+
+      await tester.tap(key('source-edit'), warnIfMissed: false);
+      await settle(tester);
+      expect(key('source-validate'), findsNothing,
+          reason: 'the inert control opens nothing');
+      expect(tester.widget<EditableText>(key('source-body')).readOnly, isTrue);
+    });
+
+    testWidgets('R3-09 §40: each editor command shows the bubble that IS its '
+        'published semantics label IS the ARB golden', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpEditor(tester);
+      await openEditor(tester);
+
+      // ONE pointer for the whole test (harness fact: MouseTracker
+      // annotations are per-device and TestPointer shares one id).
+      final pointer =
+          await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(pointer.removePointer);
+      await pointer.addPointer(location: const Offset(2, 2));
+      await tester.pump();
+
+      final bubble = find.byKey(const ValueKey<String>('chrome-tip'));
+      Future<void> hover(String keyName, String golden) async {
+        await pointer.moveTo(tester.getCenter(key(keyName)));
+        await tester.pump();
+        // Past the reveal dwell (100 ms at the shipped token value).
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(bubble, findsOneWidget,
+            reason: '$keyName must present help at all (§40)');
+        final shown = tester
+            .widget<Text>(
+                find.descendant(of: bubble, matching: find.byType(Text)).first)
+            .data;
+        expect(shown, tester.widget<Semantics>(key(keyName)).properties.label,
+            reason: '$keyName: the bubble reads the SAME live value '
+                'the control publishes to semantics');
+        expect(shown, golden,
+            reason: '$keyName: and that value is the ARB resource, not a copy');
+        // Take the bubble down before the next control (one bubble
+        // per pointer).
+        await pointer.moveTo(const Offset(2, 2));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      await hover('source-validate', AisetEditorStrings.hintSourceValidate);
+      await hover('source-save', AisetEditorStrings.hintSave);
+      await hover('source-cancel', AisetEditorStrings.hintSourceCancel);
+
+      // The editable field itself carries NO tip: that
+      // is `TODO.md` T-118, a user decision this round must
+      // not take silently. The tip trigger is the library's
+      // only `onLongPress` widget, so counting that shape
+      // over the body's ancestors against zero is non-vacuous.
+      expect(
+          find.ancestor(
+              of: key('source-body'),
+              matching: find.byWidgetPredicate((w) =>
+                  w is GestureDetector && w.onLongPress != null)),
+          findsNothing,
+          reason: 'T-118 stays open: no tip was added to the editable input');
+      expect(tester.takeException(), isNull);
+      handle.dispose();
     });
   });
 }

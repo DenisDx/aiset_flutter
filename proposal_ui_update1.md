@@ -350,6 +350,18 @@ Header stays pinned (§0/R2) and gains a divider/elevation from the tree.
 - **C1 (§9) — RESOLVED:** user chose "built-in picker where the platform allows it, but keep the host
   hook". Implemented as: web gets a library default sink/reader (browser download/upload,
   dart:html behind the existing conditional-import split — no plugin); desktop/Android keep the
+  **[Coordinator correction 2026-12-11, before r4a:]** the binding layer is `package:web` +
+  `dart:js_interop`, NOT legacy `dart:html` as first written here. This repo's own precedent for
+  exactly this pattern (`aiset_storage_web/lib/src/bindings/bindings_html.dart` + its `web: ^1.1.0`
+  dependency + `dart compile js` smoke proof) uses it; `package:web` is first-party, has no
+  platform/plugin code, so §9's "no host-IO dependency" posture is unchanged. ACCURACY NOTE:
+  `dart:html` is still shipped and analyzer-CLEAN in Flutter 3.50.1 (I probed a scratch package:
+  "No issues found!"), so the reason for `package:web` is NOT a present deprecation —
+  it is the repo's own precedent + being the supported direction (dart:html is legacy,
+  superseded by package:web, though not yet deprecated here). Adds one dependency line to
+  `aiset_flutter/pubspec.yaml`
+  (already in the pub cache, offline-safe). This is an implementation choice within the approved C1,
+  not a requirement change — no `SPEC_.md` entry is implied; the user may veto.
   `AisetExportSink`/`AisetImportSourceReader` **seams** host-supplied, because a native dialog there
   needs a plugin and a publishable library must not own host IO.
 - **C2 — RESOLVED:** Reload stays visible in the main row (§6). Design consequence to handle during
@@ -387,8 +399,16 @@ Measured on the tree: **40 live code refs** to the retiring keys (+23 comment re
 moved out of the tree body into the command run, so those assertions had to be RESTATED (geometry, order, focus traversal),
 not renamed. Full ledger below.
 | **ui-r2c** ✅ DONE (2026-12-11, awaiting the user commit) | §5 long-press/hover help (the second half of §5) + the HLP-02 slice: new `chrome_tooltip.dart` (`AisetChromeTip.attach`, widgets-only — `Tooltip` is Material-exclusive), wired into ALL shared affordance classes + panels + search + seam rows + §5 descriptor help on the row title. Full ledger below. | ui-r2a, ui-r2b | none — this round FULFILLS §40; the one open interpretation (editable text inputs, UIR2C-F1) is a user decision, tracked as T-118, NOT resolved silently. |
-| **ui-r3** | §8 editable raw Source + validate-before-save + `isDirty` guard + Save via the existing `applyOperations`/`importDocument` CAS commit sites (keeps `_commit(` = **3**). Presented through §2a's seam. | ui-r2a, ui-r2b | `SPEC_.md` amendment recording that a raw-save MUST reuse the existing commit pipeline (never a new commit site) — protects the two-`_commit`-site invariant while satisfying `SPEC.md §15` "raw source editor". **The amendment must be written to `SPEC_.md` BEFORE the code lands.** |
-| **ui-r4** | §9 Export/Import popups + web default sink/reader behind the existing seams; §10 LKG presented through §2a, still routed via Import review (semantics unchanged). | ui-r2a, ui-r2b, ui-r3 | none (seams already spec'd) |
+| **ui-r3** ✅ DONE (2026-12-11, coordinator-verified, awaiting the user commit) | §8 editable raw Source + validate-before-save + `isDirty` guard + Save through the EXISTING `importDocument` replace-mode CAS pipeline (keeps `_commit(` = **3**). Full ledger below. | ui-r2a, ui-r2b | **satisfied as required**: the `SPEC_.md` raw-save amendment (entry #12) was written BEFORE the code; its State flips to implemented with the round. |
+| **ui-r4** 🔧 split, in progress | §9 Export/Import popups + web default sink/reader behind the existing seams; §10 LKG presented through §2a, still routed via Import review (semantics unchanged). **Split: r4b (seam presentation of the 3 panels) ✅ DONE 2026-12-11, coordinator-verified — full ledger below; r4a (web default sink/reader behind a conditional-import facade) dispatched next.** | ui-r2a, ui-r2b, ui-r3 | none (seams already spec'd) — see the UIR4-F1 ruling below |
+
+**UIR4-F1 — coordinator ruling (user delegated "as you see fit", 2026-12-11):**
+§9/§10 say the three operation panels are "presented through the §2 seam", but each of `export_panel`/`import_panel`/`lkg_panel` currently `build()`s its OWN `AisetEditorPanel(...)`, while the seam's inline path (`chrome_presentation.dart:903`) ALSO returns an `AisetEditorPanel(...)`. Wrapping at the editor level nests two scaffolds → duplicate `panel-title`/`panel-close`, breaking §9's own "inline is byte-identical to a bare host" guarantee and the seam's "ZERO inline layout of the seam's own" contract, plus ~35 scaffold-key assertions. The coder correctly STOPPED rather than pick silently.
+**Ruling = the coder's Option (A): the seam owns the scaffold; the panels become BODIES.** Rationale, in order:
+ 1. It is the ONLY option that stays inside the r4 write scope. Option (B) needs a new "already-scaffolded" seam mode, which edits `chrome_presentation.dart` — a delivered file whose 56 tests this round must not re-open. Option (C) ships §9/§10 as a known-broken partial.
+ 2. It preserves inline byte-identity **by construction, not by argument**: the seam's inline path is literally `AisetEditorPanel(titleText, hintText, body, onClose)`. Move the panels' `titleText`/`hintText`/`onClose` UP to the `presentPanel(...)` call and leave the panels returning only the body `Column` (key `export-panel`/`import-panel`/`lkg-panel`). The inline path then rebuilds the SAME scaffold from the SAME params, and `AisetEditorPanel` regenerates `panel-title`/`panel-close` from `titleText` → those keys are unchanged.
+ 3. This is not a new contract, it is the completion of the r2a seam that stage-4 panels predate. §9/§10 already approved "presented through the seam", so no `SPEC_.md` amendment is implied by the refactor itself.
+**Residual risk to watch (must be tested, not assumed):** on the FLOATING paths (hostDialog/overlayFloat) the body's `StatefulWidget` (`ExportPanel` phase state, `ImportPanel` `initState` reader-invocation, `LkgPanel` §D4 hand-off buffer) is now mounted inside an `OverlayEntry`/route page. Two specific hazards: (a) a route page caches its content (R2A-L3), so the body must be bound to live state, not copied; (b) `ImportPanel.initState` invokes the reader during build, so the panel must NOT be torn down + rebuilt on the frames where the async read resolves. Add explicit cases that a phase change while presented survives the presentation frame.
 | **ui-r5** ✅ DONE | §11 `AisetTheme.fromColorScheme(ColorScheme, {Color? revealHighlight})` + `AisetTheme.fromThemeData(ThemeData, {Color? revealHighlight})` — the exact inverse of the existing `toColorScheme()` for the 7 mapped roles, with `revealHighlight` as the honest brightness-selected shipped default (the one-way gap that `toColorScheme`'s own doc already names). **Executed out of table order** (dispatched 2026-12-09 immediately after ui-r1c) because it is independent of the layout chain and touches `aiset_theme.dart` only — no file conflict with ui-r1d's upcoming test edits. User's decision 2026-12-09 that overrode my earlier "no code needed" recommendation is recorded in §11. | none | none (see §11 — an additive public factory, consistent with `SPEC.md` §17/§48.1) |
 | after | return to the bug-report queue: **ui-3** (report1/AISET-3 `showAbsent` UI + report2/AISET-6 expand/collapse → these will now live inside `Tools…` from ui-r2) → **ui-4** → **ui-5**, minus whatever ui-r1a/r1c/r1d already absorbed | — | — |
 
@@ -840,6 +860,102 @@ fabricated golden `hintApplyDisabled` was theirs and was replaced by the correct
 `properties.*` and the `isSemantics(…)` matcher (`getSemanticsData()` itself is fine; `hasFlag` is not) — the coder caught this in MY instructions and documented it at their :230. Plus: `ensureSemantics()` handles must be disposed INLINE (verification runs before `addTearDown`); ONE mouse gesture per test (MouseTracker annotations are per-device and `TestPointer` defaults share one id); `startGesture` sends pointer-down, `createGesture` does not (a long-press recognizer can never fire from the latter); a bare tree needs a `HardwareKeyboard` handler because `FocusManager.handleKeyMessage` returns early when `primaryFocus == null`.
 
 **Three session deaths mid-round** (two died mid-EDIT, leaving a 59-error broken test file that I caught with `dart analyze` BEFORE any test run — the repair-first order for all future handovers). The round survived because every claim was re-measurable from files: SAFEPOINTs, frozen manifests, and mutation batteries that a successor can simply re-run. That is the design standard for this project now: **a session death must cost a report, never a result.**
+
+**ui-r3 — §8 editable raw Source: COMPLETE, coordinator-verified 2026-12-11 (awaiting the user commit).**
+
+The `SPEC_.md` amendment (entry #12) was written BEFORE the code, as the round rule required.
+Design decision I made to resolve the proposal's own ambiguity: **the same panel is the read view and
+the editor** (R3: "the current panel … becomes editable") — `source-body` stays `readOnly: true` by
+DEFAULT (the three delivered 4d pins `editor_raw_source_test.dart:175/:189/:199-206` stay green untouched),
+and a new header command `source-edit` flips it to editable. My FIRST ARB draft added a sixth
+`toolbar-edit` menu entry — **I reverted it**: it contradicted the approved §7 five-entry list.
+ARB 241→**249** (+8: `actionEdit`/`hintEdit`/`hintEditDisabled`/`actionSave`/`hintSave`/`hintSourceValidate`/
+`hintSourceCancel`/`sourceDirtyGuard`), goldens synced, `UI1-ARB-01` count+breakdown+8 identity rows, comment at
+:737 corrected — all by me. No ICU "valid" key: reuses the existing `doctorValid`.
+
+Save path (the load-bearing part): `Validate` = `importDocument(mode: replaceDocument, dryRun: true)`
+→ stores the `AisetImportReview` **token** in `_sourceReview`; **`Save` replays the HELD token** (dropped on every
+keystroke), never a fresh preview. `SPEC_.md` #12 is satisfied literally: the raw-save goes through the
+same `importDocument` commit site, `_commit(` stays **3**, `packages/aiset_core` untouched.
+**Core fact established (and independently re-verified by me):** `_commit`'s stale-read check compares the
+freshly-read revision against the SAME cache — so it can only refuse if
+the client's cache is stale. **A moved base that the client has already adopted is caught ONLY by the
+review-token pair check** — which is why R3-05 deliberately adopts the base (`reload()`) before the commit, making
+the token the true discriminator. A naive moved-base test passes even with no token — a textbook
+false-green trap.
+Guard: `source-edit` with a staged draft shows `sourceDirtyGuard` through the §2 presentation (honest refusal —
+a raw save replaces the WHOLE document and would silently drop the draft), body stays read-only, no half-open editor.
+A principal without write: `source-edit` present, inert, `enabled:false`, hint `hintEditDisabled` (§D0 rule).
+§17: a refused save KEEPS the edited buffer (asserted).
+Tests: **R3-01..R3-09** inside the owning `editor_raw_source_test.dart` (11→20 cases). No tip on the editable
+`EditableText` — that stays the open user decision (T-118), pinned as a comment.
+
+Three REAL bugs the coder found in its own code by re-reading it honestly (each
+now covered by a mutation kill): (1) `Save` read `_sourceReview` but only `Validate` wrote it → a lone Save hit
+the null-refuse branch and NEVER committed; (2) Save re-previewed immediately before committing → a base moved
+*while editing* produced a fresh token → **silent clobber** (violates SPEC_.md #12) — fixed to the held-token
+replay above; (3) `didUpdateWidget` never reset the buffer on the editor→read transition → **Cancel left the discarded
+draft painted**.
+
+**Coordinator verification (mine, not theirs):** `flutter test -j2` **614/0** (605+9) run by me; analyze **26** with
+composition 26×`deprecated_member_use`+0 other (their 27th-issue lint — `unnecessary_string_interpolations`
+from `contains('${AisetErrorCode.revisionConflict}')` — fixed by dropping the interpolation, meaning preserved);
+`md5sum -c` on their manifest = 2/2 OK; `_commit(`=3; core porcelain empty; ARB 249; l10n never ` D`;
+diff of `editor_raw_source_test.dart` = **+443/−0** (zero deleted assertions).
+**I re-ran their mutation (i) MYSELF on my own copy:** delete `review:` from the commit call → md5-proven → **R3-05 `[E]`
+KILLED** → restore byte-exact. Their first battery had been invalid (restores never ran:
+`md5sum -c` checks, it does not restore) — they retracted it themselves, with fabricated-progress claims
+and one false injection report retracted too. The retraction was the round's best process moment; the
+manifest-must-be-hex + `cp`-restore-per-mutation rules are now durable facts.
+
+**ui-r4b — §9/§10 Export/Import/LKG presented through the §2 seam: COMPLETE, coordinator-verified 2026-12-11.**
+
+The blocker the previous session stopped on was real: the seam's inline path renders
+`AisetEditorPanel(titleText, hintText, body, onClose)` and each of the three panels ALSO built its own
+`AisetEditorPanel` → an editor-level wrap nests two scaffolds, duplicating `panel-title`/`panel-close`, breaking §9's
+own byte-identity guarantee and the seam's "ZERO inline layout" contract + ~35 scaffold-key assertions.
+**My ruling (recorded above, UIR4-F1): Option A — the seam owns the scaffold, panels become bodies.** Byte-identity holds
+BY CONSTRUCTION: the inline branch rebuilds the same `AisetEditorPanel` from the same args; the body columns keep
+their keys (`export-panel`/`import-panel`/`lkg-panel`) untouched. `ImportPanel.onClose` STAYED on the body (it is the
+IO-06 cancel channel fired programmatically, not a scaffold button) — the distinction is documented.
+Pipeline semantics unchanged: LKG still routes through the Import review; `_commit(` stays 3; core porcelain empty.
+
+**UIR4B-F1 (high, FOUND and FIXED this round — a genuine pre-existing user-visible defect):** `panelRows` is a positional
+conditional list and every presentation is the same runtime type (`_AisetChromeMount`). The §D4 LKG→Import hand-off closes one
+panel and opens the other in ONE `setState` → same slot, same type → Flutter reuses the element and its mount state
+→ the OLD route's `navigator.push(...).then` completion fires AFTER the new mount re-armed `_notified` → it calls
+`widget.request.onClose`, which by then is the NEW request's `_closeImport` → **on a Material host the LKG→Import hand-off
+opened the review and dismissed it one frame later.** Frame-by-frame probe documented in the log. Owner-side fix
+delivered: every presented body wrapped in `KeyedSubtree(ValueKey('presentation:<command>'))` — a ProxyWidget, zero layout effect,
+inline byte-identity intact. **Deeper fix belongs to the seam** (`_AisetChromeMount` should derive a slot identity from the
+request's `keyName`, and `_mountRoute()` must not re-arm `_notified` after a slot change) → filed as **T-121**
+with the reproduction. Do not let "the test is green" hide that the seam still has the hazard for any future
+same-frame swap.
+
+**UIR4B-F2 (medium, seam-owned, OPEN → T-121):** on the host-dialog path, when the body settles asynchronously,
+`_scheduleRefresh` rebinds the route page and **the surface loses the keyboard**: measured `primaryFocus` moves to
+the route scope and `nextFocus()` reaches the toolbar/search field behind the LIVE barrier. The wall's traversal logic
+itself is intact (focus explicitly placed inside stays inside across 6 walks; delivered KB-08 pins the menu case) — this is
+autofocus dropped by a content refresh, not a broken `FocusScope`. The round's tests document the boundary honestly (focus-scope
+IDENTITY assertion, explicit initial request) instead of asserting a §20 modality the seam does not currently deliver on
+that path. Right call by the coder; my brief's residual-risk (a) was the right place to look.
+
+**UIR4B-PATH-SELECTION (info):** `AisetChrome.modeOf` resolves from the OWNER's context, which sits ABOVE the editor's own
+`ensureHostBasics` theatre → a bare `AisetEditor` answers `inline` for panels presented from its `build`, and `hostDialog` under
+Navigator+Material chrome. Consequence: these three panels never take `overlayFloat` inside a bare editor (only surfaces presented
+from BELOW the theatre, like the `Tools…` menu, can). §2 path-2 wording updated to match the measured reality.
+UI4a-V3's redundant outer `ensureHostBasics` was dropped for exactly this reason — with the panel now seam-presented, that
+second theatre promoted it to a modal surface whose wall legitimately took focus from the search field (V3's own subject is the INLINE coexistence). Assertions byte-identical; the floating
+counterpart added positively as R4B-FLOAT-04, so coverage is strictly ≥ before.
+
+Coordinator verification (mine): **632/0 twice** (614+18, zero removed — `git diff | grep -E '^\s*-\s*(expect|testWidgets)'`
+empty except MY OWN three 241→249 pins from the prep commit); analyze **26**, non-deprecated issues **0**;
+`chrome_presentation.dart` **untouched, md5 = delivered 341602a2**; seam **56/56**; tooltip **51/51**; r4b **18/18**; raw_source **20**;
+ui1_scaffold **18** (md5 identical to my prep); examples **47/9** run by me; ARB **249**; `_commit(`=3; reserve-ladder diff **0
+lines**; core/fixtures/tool/docs/examples/l10n/chrome_presentation porcelain **empty**; clone 0; probes 0; new file 957 lines,
+0 material imports, 0 skip/findsWidgets/stub markers. **My own mutation reproductions:** MUT-B (drop the presentation, mount
+`ExportPanel` bare) → R4B-INLINE-01 `[E]` + 2 more cases die → restore `md5sum -c` OK; **MUT-C (drop BOTH hand-off KeyedSubtrees)
+→ R4B-HANDOFF-01 `[E]` KILLED → restored byte-exact.** The UIR4B-F1 fix is therefore proven load-bearing by my own hand, not only theirs.
 
 **UI1-OVR-05 note for future rounds:** deleting a test case is a reportable event. Two rounds in a row a session
 removed coverage silently; the only reason this one was caught is that the per-principal gate existed nowhere else.

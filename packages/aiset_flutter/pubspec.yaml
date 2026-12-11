@@ -30,6 +30,15 @@ dependencies:
     sdk: flutter
   intl: any
   aiset_core: ^0.1.0
+  # The browser API bindings of the ui-r4a web default export/import
+  # (`proposal_ui_update1.md` §9, round ui-r4a): used only by the
+  # conditional-import html branch (`dart.library.js_interop`), so the VM
+  # and every non-web target never load it. BSD-3, which the
+  # license policy of `SPEC_.md` amendment 34 accepts without further
+  # review — the same justification and version constraint as
+  # `packages/aiset_storage_web/pubspec.yaml`. Not a plugin: no platform code,
+  # so §9's "the library owns no host IO" posture and the renders-bare rule hold.
+  web: ^1.1.0
 
 # Inside this repository `aiset_core` resolves from the
 # sibling directory; the hosted constraint above stays the release contract.

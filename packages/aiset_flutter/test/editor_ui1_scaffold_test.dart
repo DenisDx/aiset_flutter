@@ -734,7 +734,7 @@ void main() {
       // with it the `sectionDocumentTools`/`hintDocumentTools`
       // pair it painted. The keys are reported as
       // dead ARB candidates rather than deleted here
-      // (deleting them would move the 241 parity gate and must
+      // (deleting them would move the 249 parity gate and must
       // stay one atomic ARB chore).
       expect(key('document-menu'), findsNothing,
           reason: 'the inline document-tools list is retired (§7)');
@@ -1117,14 +1117,17 @@ void main() {
 
   group('the ARB skeleton is the real resource table (UI-1 §C)', () {
     test('UI1-ARB-01: the .arb table, the generated getters and the goldens '
-        'agree on every key, and the count is 241 (132 baseline + 11 UI-1 + 10 UI-2a + 21 UI-2b + 13 UI-3 '
+        'agree on every key, and the count is 249 (132 baseline + 11 UI-1 + 10 UI-2a + 21 UI-2b + 13 UI-3 '
         '+ 27 UI-4a + 14 UI-5 + 4 import-review row-3 keys '
         '(importActionMerge, importSecretsOutcome, importShowDetails, importHideDetails) '
         '+ 4 toolbar-emphasis keys '
         '(actionApplyChanges, actionDiscard, sectionDocumentTools, hintDocumentTools) '
         '+ 3 technical-details keys (detailsTechnicalShow, detailsTechnicalHide, '
         'hintTechnicalDetails) '
-        '+ 2 copy-affordance keys (glyphCopy, copyAll, `proposal_ui_update1.md` \u00a73))', () {
+        '+ 2 copy-affordance keys (glyphCopy, copyAll, `proposal_ui_update1.md` \u00a73) '
+        '+ 8 editable-raw-source keys (actionEdit, hintEdit, hintEditDisabled, '
+        'actionSave, hintSave, hintSourceValidate, hintSourceCancel, '
+        'sourceDirtyGuard, `proposal_ui_update1.md` \u00a78))', () {
       final chrome = lookupAppLocalizations(const Locale('en'));
       // Text-identity for the 11 UI-1 keys + the 4 toolbar-emphasis
       // keys + the 3 technical-details keys (the same shape the
@@ -1168,6 +1171,22 @@ void main() {
         if (chrome.hintTechnicalDetails !=
             AisetEditorStrings.hintTechnicalDetails)
           'hintTechnicalDetails',
+        // ui-r3: the editable raw source commands (§8). The values are
+        // pinned as well as the names, so a golden that renames
+        // itself without renaming the resource cannot pass.
+        if (chrome.actionEdit != AisetEditorStrings.actionEdit) 'actionEdit',
+        if (chrome.hintEdit != AisetEditorStrings.hintEdit) 'hintEdit',
+        if (chrome.hintEditDisabled != AisetEditorStrings.hintEditDisabled)
+          'hintEditDisabled',
+        if (chrome.actionSave != AisetEditorStrings.actionSave) 'actionSave',
+        if (chrome.hintSave != AisetEditorStrings.hintSave) 'hintSave',
+        if (chrome.hintSourceValidate !=
+            AisetEditorStrings.hintSourceValidate)
+          'hintSourceValidate',
+        if (chrome.hintSourceCancel != AisetEditorStrings.hintSourceCancel)
+          'hintSourceCancel',
+        if (chrome.sourceDirtyGuard != AisetEditorStrings.sourceDirtyGuard)
+          'sourceDirtyGuard',
       ];
       expect(mismatches, isEmpty,
           reason: 'the new goldens equal the generated AppLocalizations');
@@ -1194,15 +1213,15 @@ void main() {
           .map((m) => m.group(1)!)
           .toSet();
 
-      expect(arbKeys.length, 241,
-          reason: 'the ARB carries 132+11+10+21+13+27+14+4+4+3+2 keys');
-      expect(getters.length, 241,
-          reason: 'the generated class carries 241 getters');
+      expect(arbKeys.length, 249,
+          reason: 'the ARB carries 132+11+10+21+13+27+14+4+4+3+2+8 keys');
+      expect(getters.length, 249,
+          reason: 'the generated class carries 249 getters');
       expect(getters, equals(arbKeys),
           reason: 'every ARB key has a getter and no getter '
               'exists without an ARB entry');
-      expect(goldenNames.length, 241,
-          reason: 'the goldens table carries 241 keys');
+      expect(goldenNames.length, 249,
+          reason: 'the goldens table carries 249 keys');
       expect(goldenNames, equals(arbKeys),
           reason: 'the parity table names exactly the ARB keys');
     });

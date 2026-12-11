@@ -457,8 +457,9 @@ dirty guard recorded there as "user's addition"); the queue position is
 T-115 (user, 2026-12-08); the round was started on the user's
 "Продолжайте" of 2026-12-11.
 
-State: confirmed requirement (not yet implemented — this entry is written
-before the ui-r3 code lands, as the round rule requires).
+State: implemented (round ui-r3, 2026-12-11, coordinator-verified): the raw
+editor's Save replays the held `importDocument(mode: replaceDocument)` review token through
+the existing commit site; `_commit(` remains 3; core untouched.
 
 Change: the editable raw-source view saves through the existing whole-document
 import pipeline and nothing else — validation (syntactic, descriptor,

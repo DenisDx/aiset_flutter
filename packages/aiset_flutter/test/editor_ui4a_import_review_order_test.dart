@@ -315,16 +315,40 @@ void main() {
       // through the real overflow so the search field and the panel
       // coexist and the draft/focus claim is tested where a reset
       // could actually hurt.
+      //
+      // `ui-r4b` (ruling `UIR4-F1`) DERIVATION of the host shape, and
+      // NO assertion is changed: the review "coexists" with the
+      // search field IS §2 path 3, the inline one, and the panel
+      // is inline only when the presentation resolves to
+      // `AisetChromeMode.inline`. `AisetEditor` installs its own host
+      // basics (`ensureHostBasics` in its own `build`), and
+      // the seam reads its mode from the OWNER's context, which sits
+      // ABOVE that theatre. A SECOND, outer `ensureHostBasics` — the one this
+      // case had, redundant against the editor's own — puts a theatre
+      // ABOVE the owner, so the mode becomes `overlayFloat` and the panel is a
+      // MODAL surface: the r2b-c keyboard wall then legitimately takes the
+      // focus away from the field behind the barrier, which is §20
+      // modality, not a reset. Measured, both shapes, in a probe:
+      // outer wrap → `chrome-panel:operations-import`=1, focus=false;
+      // no wrap → `panel-title`=1, focus=true.
+      // Dropping the redundant outer wrapper therefore restores THIS
+      // case's own subject (the inline panel) with its
+      // assertions byte-identical. The floating counterpart of the
+      // same claim — a Show-details toggle inside a floating surface resets
+      // neither the review nor the draft, and holds the keyboard
+      // behind its own wall — is pinned positively in
+      // `editor_r4b_seam_panels_test.dart` (R4B-FLOAT-04), so nothing
+      // about this round is asserted less than before.
       tester.view.physicalSize = const Size(1200, 8000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final controller = await controllerFor(docWith('old'));
-      await tester.pumpWidget(ensureHostBasics(AisetEditor(
+      await tester.pumpWidget(AisetEditor(
         controller: controller,
         importReader: () async => AisetImportSourceResult(
             text: docWith('new'), displayName: 'incoming.json5'),
-      )));
+      ));
       await settle(tester);
 
       // The user is mid-edit ELSEWHERE: a staged draft on the

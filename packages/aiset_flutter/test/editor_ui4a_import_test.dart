@@ -138,6 +138,27 @@ void main() {
     return write.revision;
   }
 
+  /// The presentation `ui-r4b` gives the body.
+  ///
+  /// DERIVATION (`proposal_ui_update1.md` §9/§10, ruling `UIR4-F1`): §9 says
+  /// the Import panel is PRESENTED through the §2 seam, so `ImportPanel` is now
+  /// the BODY and the scaffold (title, bounded scroll, `panelClose`
+  /// affordance) belongs to the presenter. The seam's INLINE path
+  /// (`chrome_presentation.dart:903`) is literally
+  /// `AisetEditorPanel(titleText, hintText, body, onClose)` with the SAME
+  /// arguments the panel used to pass itself, so a direct-pump suite is the
+  /// presenter and this is that same call: the `panel-title` and
+  /// `panel-close` assertions below are unchanged in what they prove. The
+  /// panel's own `onClose` stays: it is the IO-06 cancel CHANNEL
+  /// (`_read` fires it), not a button.
+  Widget present(Widget body, {required VoidCallback onClose}) =>
+      AisetEditorPanel(
+        titleText: AisetEditorStrings.importTitle,
+        visible: true,
+        body: body,
+        onClose: onClose,
+      );
+
   Future<void> pumpPanel(WidgetTester tester, Widget panel) async {
     tester.view.physicalSize = const Size(1200, 8000);
     tester.view.devicePixelRatio = 1.0;
@@ -164,10 +185,13 @@ void main() {
   }) async {
     await pumpPanel(
       tester,
-      ensureHostBasics(ImportPanel(
-        controller: h.controller,
-        reader: () async =>
-            AisetImportSourceResult(text: text, displayName: displayName),
+      ensureHostBasics(present(
+        ImportPanel(
+          controller: h.controller,
+          reader: () async =>
+              AisetImportSourceResult(text: text, displayName: displayName),
+          onClose: () {},
+        ),
         onClose: () {},
       )),
     );
@@ -194,9 +218,12 @@ void main() {
       var closes = 0;
       await pumpPanel(
         tester,
-        ensureHostBasics(ImportPanel(
-          controller: h.controller,
-          reader: () async => null,
+        ensureHostBasics(present(
+          ImportPanel(
+            controller: h.controller,
+            reader: () async => null,
+            onClose: () => closes++,
+          ),
           onClose: () => closes++,
         )),
       );
@@ -220,10 +247,13 @@ void main() {
       // row must be on screen.
       await pumpPanel(
         tester,
-        ensureHostBasics(ImportPanel(
-          controller: h.controller,
-          reader: () async => AisetImportSourceResult(
-              text: kSixLeafDocument, displayName: 'picked.json5'),
+        ensureHostBasics(present(
+          ImportPanel(
+            controller: h.controller,
+            reader: () async => AisetImportSourceResult(
+                text: kSixLeafDocument, displayName: 'picked.json5'),
+            onClose: () {},
+          ),
           onClose: () {},
         )),
       );

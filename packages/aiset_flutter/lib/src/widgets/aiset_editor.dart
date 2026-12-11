@@ -691,6 +691,48 @@ class _AisetEditorState extends State<AisetEditor> {
   /// its buffers into a newer view.
   int _sourceRequestId = 0;
 
+  // -- the editable raw source (round ui-r3, `proposal_ui_update1.md` §8) ----
+
+  /// Whether the source panel is the EDITOR rather than the read
+  /// view. Per-document presentation state, so every
+  /// lifecycle reset that closes the panel drops it with it.
+  bool _sourceEditing = false;
+
+  /// The text the last validate/save round trip acted on. It is
+  /// reported by the body's `onChanged` and is what
+  /// the dry run and the commit are measured over — the panel is
+  /// deliberately NOT re-read through a controller
+  /// `TextEditingController` because that would thread a mutable
+  /// buffer through `_SourcePanel`'s stateless shape.
+  String? _sourceDraft;
+
+  /// Whether a §8 validate/save round trip is in flight (the
+  /// one-command-at-a-time posture `_validate`/`_apply` already use).
+  bool _sourceBusy = false;
+
+  /// The problems the last §8 dry run answered with (pointer + rule +
+  /// core message only — amendment 26 forbids a configured value).
+  List<String> _sourceProblems = const <String>[];
+
+  /// The one-line §8 outcome, and whether it is a refusal.
+  String? _sourceStatus;
+  bool _sourceStatusIsError = false;
+
+  /// The §8 dirty-guard presentation is owned by the seam: this
+  /// is the owner's "I am asking" flag, dropped as soon as
+  /// the surface dismisses (see [_dismissSourceGuard]).
+  bool _sourceGuardShowing = false;
+
+  /// The §8 review the last settled dry run answered with. It is the
+  /// ONLY thing `Save` may hand to the commit: the core
+  /// drives its conditional write from [AisetImportReview.base], so a
+  /// store that moved after the review is refused
+  /// `REVISION_CONFLICT` (`proposal_1.md` item 1). Dropped by every
+  /// keystroke, every re-validate, every Cancel/close and every
+  /// refused commit — a commit that could run without it is the defect
+  /// this field exists to prevent.
+  AisetImportReview? _sourceReview;
+
   /// Whether the `toolbar-tools` menu (`proposal_ui_update1.md` §7) is
   /// open. The state lives HERE — not in the toolbar widget — exactly
   /// as the retired `toolbar-operations` bit did, so the lifecycle hooks
@@ -1256,7 +1298,35 @@ class _AisetEditorState extends State<AisetEditor> {
           descriptorExpanded: _descriptorExpanded,
           onToggleDescriptor: () =>
               setState(() => _descriptorExpanded = !_descriptorExpanded),
+          // ui-r3 §8: the editable raw source.
+          editing: _sourceEditing,
+          canEdit: controller.canWrite,
+          busy: _sourceBusy,
+          onEdit: _requestSourceEdit,
+          onSourceChanged: _onSourceDraftChanged,
+          onValidateText: _sourceValidate,
+          onSaveText: _sourceSave,
+          onCancelEdit: _sourceCancelEdit,
+          problems: _sourceProblems,
+          statusText: _sourceStatus,
+          statusIsError: _sourceStatusIsError,
         ),
+      // The §8 dirty guard, presented through the §2 seam. It is a
+      // SIBLING of the panel rather than part of it: the panel is the
+      // read view while the guard is up, and the seam chooses host
+      // dialog / floating surface / inline by itself.
+      AisetChrome.presentPanel(
+        context,
+        keyName: 'source-dirty-guard',
+        titleText: chromeOf(context).titleSourceSection,
+        body: _DoctorLine(
+          text: chromeOf(context).sourceDirtyGuard,
+          keyName: 'source-dirty-guard-message',
+          color: AisetPaint.of(context).error,
+        ),
+        visible: _sourceGuardShowing,
+        onClose: _dismissSourceGuard,
+      ),
       // Slice UI-2a: the Doctor report is a body-slot panel
       // stacked between the toolbar and the tree, exactly the
       // §D0 placement, and it is the one panel the shared
@@ -1287,11 +1357,41 @@ class _AisetEditorState extends State<AisetEditor> {
       // `AisetEditor.exportSink` seam; it is non-null whenever
       // this panel can be open (`_openExport` is reachable only
       // through the enabled entry).
+      // ui-r4b (`proposal_ui_update1.md` §9, ruling `UIR4-F1`): the Export
+      // panel is PRESENTED through the §2 seam instead of rendering its
+      // own scaffold. `ExportPanel` is now the BODY; the title and the
+      // close affordance are THIS call's arguments, so the seam's inline path
+      // (path 3) issues the very `AisetEditorPanel(titleText, hintText, body,
+      // onClose)` call the panel used to make itself — a bare host's
+      // pixels therefore cannot move, and a host with Material chrome gets
+      // the host route instead of a strip in the body slot.
+      //
+      // THE `KeyedSubtree` IS LOAD-BEARING, not decoration. `panelRows` is
+      // a positional, conditional list, and every presentation here is
+      // the SAME runtime type (`_AisetChromeMount`). Without a key of its
+      // own, a mount that moves to another panel's index — which is
+      // exactly what §D4's LKG → Import hand-off does, in ONE
+      // `setState` — has its `State` REUSED by the new presentation, and the
+      // old route's completion then reports a close against the
+      // NEW request: the freshly opened Import surface is dismissed one
+      // frame later (finding `UIR4B-F1`). A distinct key makes the old
+      // presentation deactivate and the new one inflate, which is the
+      // semantics §15's residual risk (b) needs. `KeyedSubtree` is a
+      // `ProxyWidget`: no render object, so the inline path's layout and paint
+      // are unchanged. The `presentation:` prefix keeps this owner-side key
+      // distinct from the §7 command key it names and from every
+      // `chrome-*` key the seam itself owns.
       if (_exportExpanded && widget.exportSink != null)
-        ExportPanel(
-          controller: controller,
-          sink: widget.exportSink!,
-          onClose: _closeExport,
+        KeyedSubtree(
+          key: const ValueKey<String>('presentation:operations-export'),
+          child: AisetChrome.presentPanel(
+            context,
+            keyName: 'operations-export',
+            titleText: chromeOf(context).exportTitle,
+            body:
+                ExportPanel(controller: controller, sink: widget.exportSink!),
+            onClose: _closeExport,
+          ),
         ),
       // Slice UI-4a: the Import panel is a body-slot panel on the shared
       // scaffold (§D0), stacked between the toolbar and the tree exactly
@@ -1299,24 +1399,46 @@ class _AisetEditorState extends State<AisetEditor> {
       // [_lkgImportSource] is held (the §D4 hand-off, which WINS over the
       // host seam), and the `AisetEditor.importReader` seam otherwise;
       // the mount condition is what keeps the seam read below
-      // non-null.
+      // non-null. ui-r4b (`UIR4-F1`) moves the scaffold to the
+      // presentation, exactly as for Export; `onClose` stays on the
+      // BODY because it is the panel's IO-06 cancel channel, not a button.
       if (_importExpanded && (widget.importReader != null || _lkgImportSource != null))
-        ImportPanel(
-          controller: controller,
-          reader: _lkgImportSource == null
-              ? widget.importReader!
-              : _lkgImportReader(_lkgImportSource!),
-          onClose: _closeImport,
+        KeyedSubtree(
+          key: const ValueKey<String>('presentation:operations-import'),
+          child: AisetChrome.presentPanel(
+            context,
+            keyName: 'operations-import',
+            titleText: chromeOf(context).importTitle,
+            body: ImportPanel(
+              controller: controller,
+              reader: _lkgImportSource == null
+                  ? widget.importReader!
+                  : _lkgImportReader(_lkgImportSource!),
+              onClose: _closeImport,
+            ),
+            onClose: _closeImport,
+          ),
         ),
       // Slice UI-5: the Last-known-good panel is a body-slot panel on the
       // shared scaffold (§D0), stacked exactly like Import. It needs NO host
       // seam (§D4: a live read-only query, always available), so nothing
-      // conditions its mount beyond the expansion flag.
+      // conditions its mount beyond the expansion flag. ui-r4b
+      // (`UIR4-F1`) presents it through the §2 seam, and §10's
+      // "still routed via Import review" semantics are untouched: the hand-off
+      // is the body's own `onUseAsImport`.
       if (_lkgExpanded)
-        LkgPanel(
-          controller: controller,
-          onClose: _closeLkg,
-          onUseAsImport: _lkgUseAsImportSource,
+        KeyedSubtree(
+          key: const ValueKey<String>('presentation:operations-lkg'),
+          child: AisetChrome.presentPanel(
+            context,
+            keyName: 'operations-lkg',
+            titleText: chromeOf(context).lkgTitle,
+            body: LkgPanel(
+              controller: controller,
+              onUseAsImport: _lkgUseAsImportSource,
+            ),
+            onClose: _closeLkg,
+          ),
         ),
     ];
     // The status row: the loaded-from / last-command line and the
@@ -2273,6 +2395,313 @@ class _AisetEditorState extends State<AisetEditor> {
     });
   }
 
+  // -- the editable raw source commands (round ui-r3, §8) --------------------
+
+  /// `source-edit`: open the SAME panel as an editor (§8 R3), but only
+  /// over an EMPTY draft.
+  ///
+  /// **The §8 dirty guard.** A raw save REPLACES the whole document
+  /// through the import pipeline, so staged operations would be
+  /// silently discarded by the very command that saved the text.
+  /// The editor therefore refuses to open while
+  /// [AisetEditorController.isDirty] and presents
+  /// [AppLocalizations.sourceDirtyGuard] through the §2 seam
+  /// (`AisetChrome.presentPanel`: a host with Material gets the host
+  /// dialog, a bare host keeps the shipped inline rendering).
+  /// Nothing else happens on this path: the body STAYS read-only,
+  /// so there is no half-open editor to recover from.
+  void _requestSourceEdit() {
+    if (widget.controller.isDirty) {
+      setState(() => _sourceGuardShowing = true);
+      return;
+    }
+    final draft = _sourceText;
+    if (draft == null) return; // No view, nothing to edit.
+    setState(() {
+      _sourceEditing = true;
+      _sourceDraft = draft;
+      _sourceProblems = const <String>[];
+      _sourceStatus = null;
+      _sourceStatusIsError = false;
+    });
+  }
+
+  /// Drops the §8 guard presentation. The seam calls
+  /// this from its close affordance, its barrier and the
+  /// system back gesture alike; the owner's only job is to stop asking.
+  void _dismissSourceGuard() {
+    if (mounted) setState(() => _sourceGuardShowing = false);
+  }
+
+  /// The draft buffer changed. It invalidates any settled
+  /// §8 review: a preview made over one text must never be the
+  /// identity a commit replays for another (§D1's flag-change
+  /// rule, applied to keystrokes).
+  void _onSourceDraftChanged(String text) {
+    if (_sourceDraft == text) return;
+    setState(() {
+      _sourceDraft = text;
+      _sourceReview = null;
+      _sourceProblems = const <String>[];
+      _sourceStatus = null;
+      _sourceStatusIsError = false;
+    });
+  }
+
+  /// The `Validate` command (§8): the DRY RUN of the edited text.
+  ///
+  /// It is the SAME call shape the commit will use —
+  /// `importDocument(..., mode: ImportMode.replaceDocument, dryRun:
+  /// true)` — and deliberately NOT `validateDocumentSource`: that
+  /// primitive is a pure read with no revision pair and no review
+  /// token, so its answer is not the answer the commit acts
+  /// on. A dry run IS: the token it answers with is what
+  /// [_sourceSave] replays, so what the user sees checked and what the
+  /// save commits are one and the same measurement (SPEC_.md #12).
+  Future<void> _sourceValidate() async {
+    final draft = _sourceDraft;
+    if (draft == null || _sourceBusy) return;
+    final generation = ++_sourceRequestId;
+    setState(() {
+      _sourceBusy = true;
+      _sourceReview = null;
+      _sourceProblems = const <String>[];
+      _sourceStatus = null;
+      _sourceStatusIsError = false;
+    });
+    final outcome = await _sourcePreview(generation, draft);
+    if (!mounted || generation != _sourceRequestId) return;
+    // A clean answer paints `doctorValid`; a dirty one lists
+    // the problems. BOTH branches say something: a
+    // Validate that rendered nothing on a bad draft would be the
+    // silent-success failure mode this round forbids.
+    setState(() {
+      _sourceBusy = false;
+      if (outcome == null) return;
+      _sourceReview = outcome.review;
+      _sourceProblems = outcome.valid ? const <String>[] : outcome.problems;
+      _sourceStatus = outcome.valid
+          ? chromeOf(context).doctorValid
+          : chromeOf(context).doctorInvalid;
+      _sourceStatusIsError = !outcome.valid;
+    });
+  }
+
+  /// The one dry run, shared by `Validate` and by the
+  /// first half of `Save`. Returns null when the reply was
+  /// superseded or the call was refused outright.
+  Future<({bool valid, List<String> problems, AisetImportReview? review})?>
+      _sourcePreview(int generation, String draft) async {
+    final controller = widget.controller;
+    final AisetImportResult result;
+    try {
+      result = await controller.service.importDocument(
+        controller.documentId,
+        draft,
+        principal: controller.principal,
+        mode: ImportMode.replaceDocument,
+        dryRun: true,
+      );
+    } on AisetFailure catch (failure) {
+      if (!mounted || generation != _sourceRequestId) return null;
+      setState(() {
+        _sourceBusy = false;
+        _setStatus('${chromeOf(context).statusRefused} (${failure.code})',
+            isError: true);
+      });
+      return null;
+    }
+    if (!mounted || generation != _sourceRequestId) return null;
+    final failure = result.failure;
+    if (failure != null) {
+      // A refused preview issues NO committable token: the field
+      // stays whatever the caller cleared it to.
+      return (
+        valid: false,
+        problems: <String>[
+          '${chromeOf(context).importRefused}: ${failure.code}',
+          for (final issue in failure.issues) _sourceIssueLine(issue),
+        ],
+        review: null,
+      );
+    }
+    final validation = result.validation;
+    final problems = <String>[
+      if (validation != null)
+        for (final issue in validation.issues)
+          if (issue.severity == AisetSeverity.error) _sourceIssueLine(issue),
+    ];
+    final valid = (validation?.valid ?? true) && problems.isEmpty;
+    // The token is stored HERE, at its one production site and
+    // only for a CLEAN preview: `Save` commits the field
+    // and nothing else, so a draft the pipeline did not accept can
+    // never reach `_commit` even by a future caller that forgets to
+    // check `valid`.
+    if (valid) _sourceReview = result.review;
+    return (
+      valid: valid,
+      problems: problems,
+      review: valid ? result.review : null,
+    );
+  }
+
+  /// One problem line: the stable rule, the POINTER and the core's own
+  /// message. Never a configured value
+  /// (amendment 26), and the three parts are the core's strings,
+  /// not copies of them.
+  String _sourceIssueLine(AisetIssue issue) =>
+      '${issue.rule} ${issue.path}: ${issue.message}';
+
+  /// The `Save` command (SPEC_.md #12, SPEC.md §15 + §12).
+  ///
+  /// Three steps and no new commit site:
+  ///
+  ///  1. the DRY RUN over the edited text — a save with an
+  ///     invalid draft is refused before anything is asked for;
+  ///  2. the review token that dry run answered with is HELD, exactly
+  ///     as `ImportPanel` holds its `_preview`;
+  ///  3. the real `importDocument(…, mode: replaceDocument,
+  ///     review: that token)` with `dryRun` left at its `false`
+  ///     default. The core drives its conditional write from
+  ///     the token's base, so a store that moved since the review
+  ///     answers `REVISION_CONFLICT` and writes nothing
+  ///     (`proposal_1.md` item 1) — the raw save inherits the CAS
+  ///     instead of re-implementing one.
+  ///
+  /// A stored save refreshes the editor through the
+  /// controller's own reload affordance, the same way §D1 state 4
+  /// does, and the editor drops back to the read view.
+  /// A REFUSED save keeps the edited text on screen
+  /// (SPEC.md §17) and names the code.
+  Future<void> _sourceSave() async {
+    final draft = _sourceDraft;
+    if (draft == null || _sourceBusy) return;
+    // A token held from `Validate` IS this draft's validation
+    // (`_onSourceDraftChanged` drops it on every keystroke), so replaying
+    // it is what makes the sequence "edit, Validate, the document moves
+    // elsewhere, Save" answer `REVISION_CONFLICT` instead of silently
+    // overwriting the other write. A Save with no held
+    // token reviews first (the brief's validate-then-commit),
+    // binding to the base that preview reads.
+    final held = _sourceReview;
+    final generation = ++_sourceRequestId;
+    setState(() {
+      _sourceBusy = true;
+      _sourceProblems = const <String>[];
+      _sourceStatus = null;
+      _sourceStatusIsError = false;
+    });
+    if (held == null) {
+      // Steps 1+2: the dry run that fills `_sourceReview`.
+      final outcome = await _sourcePreview(generation, draft);
+      if (!mounted || generation != _sourceRequestId) return;
+      if (outcome == null) {
+        setState(() => _sourceBusy = false);
+        return;
+      }
+      if (!outcome.valid) {
+        setState(() {
+          _sourceBusy = false;
+          _sourceProblems = outcome.problems;
+          _sourceStatus = chromeOf(context).doctorInvalid;
+          _sourceStatusIsError = true;
+        });
+        return;
+      }
+    }
+    // THE token, read back from the FIELD: a commit may only replay
+    // what this state actually holds, never a locally recomputed
+    // one. With no token there is no commit at all —
+    // a tokenless replace would bind to the base the commit itself
+    // reads and clobber a concurrent write (SPEC_.md #12).
+    final review = _sourceReview;
+    if (review == null) {
+      setState(() {
+        _sourceBusy = false;
+        _sourceStatus = chromeOf(context).doctorInvalid;
+        _sourceStatusIsError = true;
+      });
+      return;
+    }
+    // Step 3: the commit, replaying the review it holds. NOTHING here
+    // bypasses the pipeline: no `applyOperations`, no `setValue`, no
+    // direct write, and the service keeps its three `_commit(`
+    // occurrences.
+    final controller = widget.controller;
+    final AisetImportResult committed;
+    try {
+      committed = await controller.service.importDocument(
+        controller.documentId,
+        draft,
+        principal: controller.principal,
+        mode: ImportMode.replaceDocument,
+        review: review,
+      );
+    } on AisetFailure catch (failure) {
+      if (!mounted || generation != _sourceRequestId) return;
+      setState(() {
+        _sourceBusy = false;
+        _setStatus('${chromeOf(context).statusRefused} (${failure.code})',
+            isError: true);
+      });
+      return;
+    }
+    if (!mounted || generation != _sourceRequestId) return;
+    final write = committed.write;
+    if (committed.stored) {
+      setState(() {
+        _sourceBusy = false;
+        _sourceEditing = false;
+        _sourceReview = null;
+        _sourceProblems = const <String>[];
+        _sourceStatus = null;
+        _sourceStatusIsError = false;
+      });
+      _setStatus(
+          '${chromeOf(context).actionSave}: ok'
+          '${write?.revision != null ? ' (${write!.revision})' : ''}',
+          isError: false);
+      // The saved document is the new stored source: re-read through
+      // the controller so the tree, the snapshot and the read view all
+      // adopt the committed bytes (the same amendment-8 refresh
+      // `ImportPanel` fires after a stored import).
+      unawaited(controller.reload());
+      return;
+    }
+    // Refused: the edited text SURVIVES, untouched, and the
+    // reason is the core's stable code.
+    final failure = committed.failure;
+    setState(() {
+      _sourceBusy = false;
+      _sourceReview = null;
+      _sourceStatus =
+          '${chromeOf(context).importRefused}: ${failure?.code ?? ''}';
+      _sourceStatusIsError = true;
+      _sourceProblems = [
+        for (final issue in failure?.issues ?? const <AisetIssue>[])
+          _sourceIssueLine(issue),
+      ];
+    });
+  }
+
+  /// The `Cancel` command: discard the edited text and
+  /// return the panel to the READ view. The panel itself stays
+  /// open — the way it was opened is the `Tools…` Source entry,
+  /// and closing the panel is that entry's business, not
+  /// Cancel's. The stored bytes come back from `_sourceText`,
+  /// which the edit never mutated.
+  void _sourceCancelEdit() {
+    setState(() {
+      _sourceEditing = false;
+      _sourceDraft = null;
+      _sourceReview = null;
+      _sourceBusy = false;
+      _sourceProblems = const <String>[];
+      _sourceStatus = null;
+      _sourceStatusIsError = false;
+    });
+  }
+
   /// Opens/closes the inline Export panel (slice UI-3, §D2). The
   /// panel owns its own async state (`ExportPanel`'s
   /// `State`); removing it from the tree on close disposes it, so
@@ -2566,6 +2995,17 @@ class _AisetEditorState extends State<AisetEditor> {
         _sourceLoading = false;
         _sourceText = null;
         _descriptorText = null;
+        // ui-r3 §8: the editor is per-view state exactly
+        // like the buffers, so closing drops the draft AND
+        // the review token with them (§D0: nothing document-derived
+        // outlives the panel). A re-open is the read view.
+        _sourceEditing = false;
+        _sourceDraft = null;
+        _sourceReview = null;
+        _sourceBusy = false;
+        _sourceProblems = const <String>[];
+        _sourceStatus = null;
+        _sourceStatusIsError = false;
       });
       return;
     }
@@ -3049,6 +3489,17 @@ class _SourcePanel extends StatelessWidget {
     required this.descriptorText,
     required this.descriptorExpanded,
     required this.onToggleDescriptor,
+    required this.editing,
+    required this.canEdit,
+    required this.busy,
+    required this.onEdit,
+    required this.onSourceChanged,
+    required this.onValidateText,
+    required this.onSaveText,
+    required this.onCancelEdit,
+    this.problems = const <String>[],
+    this.statusText,
+    this.statusIsError = false,
   });
 
   /// Whether a fetch is in flight for the CURRENT expansion.
@@ -3064,6 +3515,54 @@ class _SourcePanel extends StatelessWidget {
 
   final bool descriptorExpanded;
   final VoidCallback onToggleDescriptor;
+
+  // -- the editable raw source (round ui-r3, `proposal_ui_update1.md` §8) ----
+
+  /// Whether the body is the EDITOR rather than the read view. The same
+  /// panel is both (§8 R3: "the current panel being read-only is a gap"):
+  /// this flag is the ONLY thing that flips `source-body`'s
+  /// `readOnly`, and it starts false so every read-view contract of
+  /// slice 4d keeps holding unchanged.
+  final bool editing;
+
+  /// Whether the actor may reach the editor at all: the same
+  /// [AisetEditorController.canWrite] the commit itself is gated by.
+  /// `false` keeps `source-edit` PRESENT and INERT with the
+  /// `hintEditDisabled` reason (§D0: a disabled command, never a
+  /// hidden one and never a fake).
+  final bool canEdit;
+
+  /// Whether a validate/save round trip is in flight: it disarms the
+  /// three editor commands so a double tap cannot queue two commits.
+  final bool busy;
+
+  /// Asks the owner to open the editor (after the §8 dirty guard).
+  final VoidCallback onEdit;
+
+  /// Reports every edit of the buffer so the owner can hold the
+  /// draft text across a tree rebuild (`SPEC.md` §17).
+  final void Function(String text) onSourceChanged;
+
+  /// The `Validate` command: the dry run of §8.
+  final VoidCallback onValidateText;
+
+  /// The `Save` command: §8's validate-then-review-then-commit.
+  final VoidCallback onSaveText;
+
+  /// The `Cancel` command: discard the edited text.
+  final VoidCallback onCancelEdit;
+
+  /// The problems the last dry run answered with, formatted by the
+  /// OWNER (pointer and rule only, never a configured value —
+  /// amendment 26). Empty renders nothing.
+  final List<String> problems;
+
+  /// The one-line outcome of the last
+  /// validate/save: `chrome.doctorValid` when the draft is clean.
+  final String? statusText;
+
+  /// Whether [statusText] is a refusal rather than an all-clear.
+  final bool statusIsError;
 
   @override
   Widget build(BuildContext context) {
@@ -3086,6 +3585,87 @@ class _SourcePanel extends StatelessWidget {
                 .merge(TextStyle(color: paint.primaryText)),
           ),
         ),
+        // The §8 command row, INSIDE the panel and never
+        // in the `Tools…` menu: §7 pins that menu to exactly five entries,
+        // so a sixth "Edit" entry would contradict the approved design.
+        // These are the panel's OWN header controls, the same slot the
+        // 4d panel always had for a command row (it simply had none).
+        //
+        // A `Wrap` with a right bias is the shape this round already
+        // ships for a command run that may not clip (§7, ui-r1c):
+        // Ahem advances every glyph at `fontSize`, so no case here
+        // may claim "N controls on one line" — order, containment and
+        // absence of overflow are what is pinned.
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: paint.spacing.edge),
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Wrap(
+              spacing: paint.spacing.buttonGap,
+              runSpacing: paint.spacing.rowGap,
+              alignment: WrapAlignment.end,
+              children: [
+                if (!editing)
+                  // The disabled case keeps the command PRESENT and INERT
+                  // with the reason as its hint (§D0): hiding it would leave a
+                  // reader with no idea why the source cannot be edited, and
+                  // enabling it would offer a commit the core refuses.
+                  _FlatButton(
+                    label: chrome.actionEdit,
+                    keyName: 'source-edit',
+                    hint: canEdit ? chrome.hintEdit : chrome.hintEditDisabled,
+                    // NOT gated on [busy]: `busy` only exists WHILE the
+                    // editor is open, so this branch can never race it,
+                    // and opening a view is not a write.
+                    onTap: canEdit ? onEdit : null,
+                  )
+                else ...[
+                  _FlatButton(
+                    label: chrome.actionValidate,
+                    keyName: 'source-validate',
+                    hint: chrome.hintSourceValidate,
+                    onTap: busy ? null : onValidateText,
+                  ),
+                  _FlatButton(
+                    label: chrome.actionSave,
+                    keyName: 'source-save',
+                    hint: chrome.hintSave,
+                    onTap: busy ? null : onSaveText,
+                  ),
+                  _FlatButton(
+                    label: chrome.actionCancel,
+                    keyName: 'source-cancel',
+                    hint: chrome.hintSourceCancel,
+                    onTap: onCancelEdit,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (statusText case final String status)
+          _DoctorLine(
+            text: status,
+            keyName: 'source-status',
+            color: statusIsError ? paint.error : null,
+          ),
+        if (problems.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: paint.spacing.edge),
+            child: Column(
+              key: const ValueKey<String>('source-problems'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _DoctorSectionHeader(headerText: chrome.doctorIssuesHeader),
+                for (final problem in problems.indexed)
+                  _DoctorLine(
+                    text: problem.$2,
+                    keyName: 'source-problem-${problem.$1}',
+                    color: paint.error,
+                  ),
+              ],
+            ),
+          ),
         if (loading)
           Padding(
             padding: EdgeInsets.symmetric(
@@ -3099,7 +3679,12 @@ class _SourcePanel extends StatelessWidget {
             ),
           )
         else if (sourceText case final String text)
-          _RawTextBody(keyName: 'source-body', text: text)
+          _RawTextBody(
+            keyName: 'source-body',
+            text: text,
+            readOnly: !editing,
+            onChanged: onSourceChanged,
+          )
         else
           Padding(
             padding: EdgeInsets.symmetric(
@@ -3157,7 +3742,12 @@ class _SourcePanel extends StatelessWidget {
 /// adopts replaces the view — it always shows what was just loaded,
 /// never a stale splice.
 class _RawTextBody extends StatefulWidget {
-  const _RawTextBody({required this.keyName, this.text = ''});
+  const _RawTextBody({
+    required this.keyName,
+    this.text = '',
+    this.readOnly = true,
+    this.onChanged,
+  });
 
   /// The widget-key token of the body (`source-body`,
   /// `descriptor-body`).
@@ -3165,6 +3755,26 @@ class _RawTextBody extends StatefulWidget {
 
   /// The exact bytes to present.
   final String text;
+
+  /// Whether typing can change nothing. `true` (the default,
+  /// and every shipped caller but the raw editor) is the slice-4d
+  /// read view; round ui-r3's `source-edit` is the one caller that
+  /// passes `false` (§8: the SAME panel is the read view and the
+  /// editor).
+  final bool readOnly;
+
+  /// Reports each edit while [readOnly] is `false`; ignored by the
+  /// read view. It lets the owner hold the draft text for the commit
+  /// without feeding it back as a fresh [text] on every
+  /// keystroke (see [_RawTextBodyState.didUpdateWidget]).
+  ///
+  /// `EditableText.onChanged` is `ValueChanged<String>` and is NOT
+  /// `@Deprecated` in the pinned SDK (verified against
+  /// `editable_text.dart:1488` and by the analyzer budget staying
+  /// at 26), so the buffer's text is handed to the owner
+  /// directly and no `TextEditingController` has to be threaded
+  /// through the panel.
+  final void Function(String text)? onChanged;
 
   /// The maximum painted height of one body; the content scrolls
   /// inside it.
@@ -3188,7 +3798,21 @@ class _RawTextBodyState extends State<_RawTextBody> {
   @override
   void didUpdateWidget(_RawTextBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) {
+    // The read view mirrors [text] verbatim, so a revision
+    // change the editor adopts replaces what is shown. The
+    // EDITOR must not: while it is writable the buffer is the
+    // USER's draft, and `SPEC.md` §17's rule ("a snapshot refresh
+    // MUST NOT destroy input") applies to it exactly as it
+    // applies to a field.
+    //
+    // The flip BACK to the read view (Cancel, or a stored save) does
+    // reset, and the transition has to be its own condition: Cancel
+    // leaves [text] equal to the same stored bytes the editor was
+    // opened from, so a `text != oldText` test alone would never fire
+    // and the discarded draft would keep painting as if it were
+    // the document.
+    if (oldWidget.readOnly != widget.readOnly ||
+        (widget.readOnly && oldWidget.text != widget.text)) {
       _buffer.value = TextEditingValue(text: widget.text);
     }
   }
@@ -3244,8 +3868,16 @@ class _RawTextBodyState extends State<_RawTextBody> {
                   key: ValueKey<String>(widget.keyName),
                   controller: _buffer,
                   focusNode: _focus,
-                  readOnly: true,
+                  readOnly: widget.readOnly,
                   maxLines: null,
+                  // §40's help duty is deliberately NOT
+                  // attached here: an editable text INPUT is the
+                  // one open interpretation of this round
+                  // (finding UIR2C-F1, TODO.md T-118, a USER decision).
+                  // Adding or omitting a tip silently would decide
+                  // it, so the field stays unwrapped and T-118
+                  // remains the user's call.
+                  onChanged: widget.readOnly ? null : widget.onChanged,
                   style: paint.typography.caption
                       .merge(TextStyle(color: paint.primaryText)),
                   cursorColor: paint.primaryText,

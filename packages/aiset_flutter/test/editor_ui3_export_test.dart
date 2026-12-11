@@ -105,6 +105,25 @@ void main() {
     await tester.pump();
   }
 
+  /// The presentation `ui-r4b` gives the body.
+  ///
+  /// DERIVATION (`proposal_ui_update1.md` §9/§10, ruling `UIR4-F1`): §9 says
+  /// the Export panel is PRESENTED through the §2 seam, so `ExportPanel` is
+  /// now the BODY and the scaffold (title, bounded scroll, `panelClose`
+  /// affordance) belongs to the presenter. The seam's INLINE path
+  /// (`chrome_presentation.dart:903`) is literally
+  /// `AisetEditorPanel(titleText, hintText, body, onClose)` with the SAME
+  /// arguments the panel used to pass itself, so a direct-pump suite is the
+  /// presenter and this is that same call: every `panel-title`
+  /// and `panel-close` assertion below is unchanged in what it proves.
+  Widget present(Widget body, {required VoidCallback onClose}) =>
+      AisetEditorPanel(
+        titleText: AisetEditorStrings.exportTitle,
+        visible: true,
+        body: body,
+        onClose: onClose,
+      );
+
   /// The §D2 panel, pumped open.
   Future<void> openExport(
     WidgetTester tester,
@@ -114,7 +133,10 @@ void main() {
     await pumpPanel(
       tester,
       ensureHostBasics(
-        ExportPanel(controller: ctrl, sink: sink, onClose: () {}),
+        present(
+          ExportPanel(controller: ctrl, sink: sink),
+          onClose: () {},
+        ),
       ),
     );
     await settle(tester);
@@ -135,9 +157,10 @@ void main() {
       var closed = 0;
       await pumpPanel(
         tester,
-        ensureHostBasics(ExportPanel(
-          controller: ctrl,
-          sink: (_) async => const AisetSinkOutcome(success: true),
+        ensureHostBasics(present(
+          ExportPanel(
+              controller: ctrl,
+              sink: (_) async => const AisetSinkOutcome(success: true)),
           onClose: () => closed++,
         )),
       );
@@ -263,9 +286,10 @@ void main() {
 
       await pumpPanel(
         tester,
-        ensureHostBasics(ExportPanel(
-          controller: ctrl,
-          sink: (_) async => const AisetSinkOutcome(success: true),
+        ensureHostBasics(present(
+          ExportPanel(
+              controller: ctrl,
+              sink: (_) async => const AisetSinkOutcome(success: true)),
           onClose: () {},
         )),
       );
@@ -301,9 +325,10 @@ void main() {
       final ctrl = await controller(tester, actor: noSecretExport);
       await pumpPanel(
         tester,
-        ensureHostBasics(ExportPanel(
-          controller: ctrl,
-          sink: (_) async => const AisetSinkOutcome(success: true),
+        ensureHostBasics(present(
+          ExportPanel(
+              controller: ctrl,
+              sink: (_) async => const AisetSinkOutcome(success: true)),
           onClose: () {},
         )),
       );

@@ -57,6 +57,25 @@ void main() {
     }
   }
 
+  /// The presentation `ui-r4b` gives the body.
+  ///
+  /// DERIVATION (`proposal_ui_update1.md` §9/§10, ruling `UIR4-F1`): §10 says
+  /// the LKG panel is PRESENTED through the §2 seam, so `LkgPanel` is now the
+  /// BODY and the scaffold (title, bounded scroll, `panelClose` affordance)
+  /// belongs to the presenter. The seam's INLINE path
+  /// (`chrome_presentation.dart:903`) is literally
+  /// `AisetEditorPanel(titleText, hintText, body, onClose)` with the SAME
+  /// arguments the panel used to pass itself, so a direct-pump suite is the
+  /// presenter and this is that same call: every `panel-title` and
+  /// `panel-close` assertion below is unchanged in what it proves.
+  Widget present(Widget body, {required VoidCallback onClose}) =>
+      AisetEditorPanel(
+        titleText: AisetEditorStrings.lkgTitle,
+        visible: true,
+        body: body,
+        onClose: onClose,
+      );
+
   /// Disposes any panel pumped earlier in the SAME test first (idiom
   /// UI4A-F3), then mounts [panel]. Without the `SizedBox` the second pump
   /// would silently re-render the PREVIOUS scenario's settled state and
@@ -138,10 +157,9 @@ void main() {
     bool plainStore = false,
   }) async {
     await harness.reset(seam: seam, plainStore: plainStore);
-    await pumpPanel(tester, ensureHostBasics(LkgPanel(
-      controller: harness.controller,
+    await pumpPanel(tester, ensureHostBasics(present(
+      LkgPanel(controller: harness.controller, onUseAsImport: (_) {}),
       onClose: () {},
-      onUseAsImport: (_) {},
     )));
     await settle(tester);
     expect(key('lkg-panel'), findsOneWidget,
@@ -361,10 +379,9 @@ void main() {
       // anti-vacuity witness for `_retry()`).
       await harness.reset(seam: recoveredSeam);
       harness.failFirst = true;
-      await pumpPanel(tester, ensureHostBasics(LkgPanel(
-        controller: harness.controller,
+      await pumpPanel(tester, ensureHostBasics(present(
+        LkgPanel(controller: harness.controller, onUseAsImport: (_) {}),
         onClose: () {},
-        onUseAsImport: (_) {},
       )));
       await settle(tester);
 

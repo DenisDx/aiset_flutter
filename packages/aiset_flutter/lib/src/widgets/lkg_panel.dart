@@ -11,7 +11,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../controller/controller.dart';
-import 'aiset_editor.dart' show AisetEditorPanel;
 import 'aiset_host_basics.dart' show chromeOf;
 import 'chrome_tooltip.dart' show AisetChromeTip;
 import 'import_panel.dart' show AisetImportSourceResult;
@@ -24,10 +23,14 @@ import 'theme_resolve.dart' show AisetPaint;
 // Like `import_panel.dart` and `export_panel.dart` this is a SIBLING file of
 // `aiset_editor.dart`, not a `part`: it renders independently of an
 // `AisetEditor`, and only `part` files share the library's private namespace,
-// so the editor's `_FlatButton` is unreachable here. §D0 nonetheless MANDATES
-// the shared scaffold, and `AisetEditorPanel` IS public, so this panel
-// stacks its body in it exactly as the Doctor, Export and Import
-// panels do.
+// so the editor's `_FlatButton` is unreachable here. §D0 mandates the shared
+// scaffold, and `ui-r4b` (proposal §9/§10, ruling `UIR4-F1`) puts it on the
+// PRESENTATION side rather than in this file: `AisetChrome.presentPanel` supplies
+// the title, the bounded scroll and the `panelClose` affordance, and
+// this widget returns only the `lkg-panel` body. Because the seam's
+// inline path issues the very `AisetEditorPanel(...)` call this `build` used to
+// make, a bare host's rendering is unchanged (§2 path 3's
+// byte-identity, now true by construction).
 //
 // The §D4 rules this file implements:
 //
@@ -152,25 +155,27 @@ String lkgShortRevision(String revision, {int maxLength = 8}) {
 ///    settled outcome, recovered included.
 ///  * `lkg-refused` — the §D0 rendering of a THROWN caller error
 ///    (`NOT_FOUND` / `FORBIDDEN`) as `statusRefused (CODE)`.
-///  * `panel-close` — the shared scaffold's close affordance.
+///  * `panel-close` — the close affordance of the shared scaffold
+///    (`AisetChrome.presentPanel` supplies it: on the inline path
+///    it is `AisetEditorPanel`'s, on a floating path the surface's
+///    `chrome-close:<keyName>`).
 class LkgPanel extends StatefulWidget {
-  /// Builds the Last-known-good panel over [controller]'s document and actor,
-  /// closing through [onClose] and handing a recovered copy to [onUseAsImport].
+  /// Builds the Last-known-good panel BODY over [controller]'s document and
+  /// actor, handing a recovered copy to [onUseAsImport].
+  ///
+  /// `ui-r4b` (ruling `UIR4-F1`): the scaffold is NOT this widget's
+  /// job any more — `AisetChrome.presentPanel` supplies the title and the
+  /// `panelClose` affordance, and its inline path is the same
+  /// `AisetEditorPanel(...)` call this `build` used to make.
   const LkgPanel({
     super.key,
     required this.controller,
-    this.onClose,
     this.onUseAsImport,
   });
 
   /// The editor whose document is consulted; its service, document id and
   /// actor are used as-is.
   final AisetEditorController controller;
-
-  /// The close affordance, wired to the scaffold's `panelClose` label. `null`
-  /// renders no close button for an owner that toggles the panel from its own
-  /// toolbar (the 4d Source pattern).
-  final VoidCallback? onClose;
 
   /// The §D4 import hand-off. `null` — or a recovered copy this principal may
   /// not read — renders no `lkgUseAsImport` button at all: §D0's
@@ -334,15 +339,12 @@ class _LkgPanelState extends State<LkgPanel> {
   @override
   Widget build(BuildContext context) {
     final chrome = chromeOf(context);
-    return AisetEditorPanel(
-      titleText: chrome.lkgTitle,
-      visible: true,
-      onClose: widget.onClose,
-      body: Column(
-        key: const ValueKey<String>('lkg-panel'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _bodyRows(chrome),
-      ),
+    // ui-r4b (`UIR4-F1`): the BODY only — the scaffold belongs to
+    // whoever presents this through `AisetChrome.presentPanel`.
+    return Column(
+      key: const ValueKey<String>('lkg-panel'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: _bodyRows(chrome),
     );
   }
 
