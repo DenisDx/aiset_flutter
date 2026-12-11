@@ -795,18 +795,21 @@ class _NodeRow extends StatelessWidget {
   /// the shared name column and the ALIGN pins are untouched.
   /// The key stays `row-title:<pointer>` on the [Text].
   Widget _titleText(String title, AisetPaint paint) {
-    final text = Text(
-      title,
-      key: ValueKey<String>('row-title:${binding.path}'),
-      style: paint.typography.title
-          .merge(TextStyle(color: paint.primaryText)),
-    );
-    if (!isSectionHeader) return text;
-    return Semantics(
-      header: true,
-      label: title,
-      excludeSemantics: true,
-      child: text,
+    return _RowTitle(
+      title: title,
+      paint: paint,
+      path: binding.path,
+      asSectionHeader: isSectionHeader,
+      // `proposal_ui_update1.md` §5's deferred half, shipped by
+      // ui-r2c: the descriptor `description` IS the row's help
+      // reference, presented through the §40 overlay path on
+      // pointer-enter and long press. It is the descriptor's
+      // OWN already-localized text (amendments 41/46 resolve it, and
+      // amendment 41 says descriptor text is CONTENT, never
+      // chrome), so this adds NO ARB string and reuses
+      // the exact expression the visible `row-description:` line
+      // paints — identity between the two is pinned by this round's suite.
+      help: _resolvedDescription(controller, binding),
     );
   }
 
@@ -1233,6 +1236,86 @@ String _typeLabel(_NodeBinding row, AppLocalizations chrome) {
 
 // -- small leaf widgets ---------------------------------------------------------
 
+/// The row's title line, and `proposal_ui_update1.md` §5's
+/// help presentation of the descriptor `description`.
+///
+/// It is a widget rather than a parameter of
+/// [_NodeRow._titleText] because [AisetChromeTip.attach] needs a
+/// `BuildContext`, and threading one through
+/// `_firstLine`/`_titleAndValue`/`_nameColumn`/`_flow` would have
+/// re-touched five signatures this round has no reason to
+/// change. A `StatelessWidget` reads its own context, costs nothing
+/// unattached, and keeps the change local to the title.
+///
+/// Exactly three shapes are possible, and each is deliberate:
+///
+///  * no `help` (a node that declares no `description`, or an
+///    empty one) → the shipped subtree, byte for byte. This is the
+///    overwhelming majority of rows and the reason the delivered
+///    title/ALIGN/header pins were not re-measured for a new
+///    element;
+///  * `help` on an ORDINARY row → the same `Text`, wrapped in the
+///    tip trigger. `Text` is not an interactive control, so §40's
+///    "every interactive control" clause does not reach
+///    it; what §5 asks for is the descriptor reference on
+///    long-press/hover, and this is that. The `Semantics` tree does
+///    not gain a labelled node from the wrapper (the trigger is
+///    `excludeFromSemantics` and the bubble is `ExcludeSemantics`), and
+///    the visible `row-title:<pointer>` line stays the only
+///    place the title is painted;
+///  * `help` on a SECTION HEADER row → the tip goes on the
+///    `Semantics(header: …)` wrapper rather than inside it. The
+///    landmark and its accessible name must stay the node a
+///    reader reaches, so the ordering of the two wrappers is load-bearing
+///    and `editor_form_layout_tb_test`'s `isHeader` assertion
+///    keeps passing unchanged.
+class _RowTitle extends StatelessWidget {
+  const _RowTitle({
+    required this.title,
+    required this.paint,
+    required this.path,
+    required this.asSectionHeader,
+    required this.help,
+  });
+
+  final String title;
+  final AisetPaint paint;
+
+  /// The row's pointer, for the shipped `row-title:` key.
+  final String path;
+
+  /// Whether this row is the top-level container header (§5).
+  final bool asSectionHeader;
+
+  /// The descriptor `description` resolved for the controller's
+  /// locale/translator, or `null` when the node declares none.
+  final String? help;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(
+      title,
+      key: ValueKey<String>('row-title:$path'),
+      style: paint.typography.title
+          .merge(TextStyle(color: paint.primaryText)),
+    );
+    final Widget titled = asSectionHeader
+        ? Semantics(
+            header: true,
+            label: title,
+            excludeSemantics: true,
+            child: text,
+          )
+        : text;
+    return AisetChromeTip.attach(
+      context,
+      tip: help,
+      debugName: 'row-title:$path',
+      child: titled,
+    );
+  }
+}
+
 /// A bordered chip label. Colors are decorative; the text
 /// carries the meaning (amendment 40's rule). [disabled] marks
 /// a placeholder affordance in the semantics tree. [hint] is the
@@ -1275,12 +1358,36 @@ class _ChipBox extends StatelessWidget {
         ),
       ),
     );
-    return Semantics(
-      key: ValueKey<String>(keyName),
-      label: hint ?? label,
-      button: true,
-      enabled: !disabled,
-      child: chip,
+    // §40's help presentation for a chip that carries a
+    // hint of its own. Two branches, and neither is an
+    // accident:
+    //
+    //  * a chip INSIDE a [_TapArea] (every row action chip, the
+    //    reveal chip) shows nothing HERE, because the
+    //    outer control already owns this pointer's help and publishes
+    //    the descriptive hint as its label — `AisetChromeTip`
+    //    declines the inner wrapper, so one hover never stacks two
+    //    bubbles;
+    //  * a chip with NO hint is a STATE READOUT, not an
+    //    interactive control (the severity, type, fix-class and
+    //    pending indicators). §40 asks a tooltip of
+    //    every INTERACTIVE control, and these carry no
+    //    callback at all; their text is already the visible
+    //    label. Painting the label back at the user as a tooltip would
+    //    add no information, so it is not done.
+    //    `hint == null` therefore means "no bubble", which is
+    //    also `AisetChromeTip`'s contract.
+    return AisetChromeTip.attach(
+      context,
+      tip: hint,
+      debugName: keyName,
+      child: Semantics(
+        key: ValueKey<String>(keyName),
+        label: hint ?? label,
+        button: true,
+        enabled: !disabled,
+        child: chip,
+      ),
     );
   }
 }
@@ -1415,13 +1522,15 @@ class _FocusRing extends StatelessWidget {
 /// raw text field is hidden for a closed set), so the
 /// chips are the setting's editor and they must be editable from a keyboard:
 /// tap-only was the gap this closes.
-// TODO(l10n-hints): stage-5 acceptance for amendments 40/44 —
-// a hover/long-press `Tooltip` (Overlay-based, arriving with the
-// 3e-ii shells) carrying the SAME localized hint text this control
-// already publishes to semantics, on EVERY interactive control this
-// file owns (_TapArea/_ChipBox/_FlatButton rows, inline
-// editors and mini-forms). Deliberately NOT half-built in the
-// l10n-machinery slice.
+///
+/// `SPEC.md` §40's presentation half (the `TODO(l10n-hints)` this
+/// paragraph replaces) landed in `ui-r2c`: [widget.hint] is the ONE
+/// hint expression this control publishes to semantics AND the
+/// text `AisetChromeTip` presents on pointer-enter and on long
+/// press. Because it is the same expression, not a second copy,
+/// "the tooltip says what the screen reader hears" cannot
+/// drift. A control whose hint is empty gets no
+/// bubble at all (`AisetChromeTip`'s contract).
 class _TapArea extends StatefulWidget {
   const _TapArea({
     required this.keyName,
@@ -1480,48 +1589,58 @@ class _TapAreaState extends State<_TapArea> {
   @override
   Widget build(BuildContext context) {
     final paint = AisetPaint.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: Focus(
-        focusNode: _focusNode,
-        // `canRequestFocus` and `skipTraversal` keep their defaults:
-        // the control IS in the traversal order. (Passing
-        // `canRequestFocus: true` explicitly would be the
-        // analyzer's `avoid_redundant_argument_values` info.)
-        onFocusChange: (hasFocus) {
-          if (!mounted) return;
-          // The focus change is only a paint change: a rebuild
-          // must not fire a callback the user did not ask for.
-          setState(() => _focused = hasFocus);
-        },
-        onKeyEvent: (node, event) =>
-            _activateOnKey(node, event, widget.onTap),
-        child: GestureDetector(
-          // `opaque` is what makes an ENLARGED hit box real rather
-          // than cosmetic: the transparent margin around a small
-          // painted control has no child to take the tap, so without
-          // this the box would grow and the taps would not.
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: Semantics(
-            button: true,
-            label: widget.hint,
-            child: KeyedSubtree(
-              key: ValueKey<String>(widget.keyName),
-              // The KEYED box is the control's HIT box: it is
-              // the node the tests tap and the geometry
-              // readers measure, so the AISET-8 minimum is applied
-              // HERE, above the ring and the paint, and the opaque
-              // `GestureDetector` above makes the whole grown
-              // box answer taps. `_FocusRing` keeps its `Positioned`
-              // inset on the child, so the RING still follows the
-              // painted chip, not the transparent margin.
-              child: _MinHitTarget(
-                minSize: widget.minHitTarget,
-                child: _FocusRing(
-                  focused: _focused,
-                  radius: paint.radii.chip,
-                  child: widget.child,
+    // §40's help presentation, OUTSIDE everything the shipped
+    // control already owns: the wrapper adds no box, no
+    // semantics node and no arena claim, so the cursor, the focus ring,
+    // the traversal stop and the tap all stay exactly as
+    // the ui-1/row-2b/alignment grids measure them.
+    return AisetChromeTip.attach(
+      context,
+      tip: widget.hint,
+      debugName: widget.keyName,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Focus(
+          focusNode: _focusNode,
+          // `canRequestFocus` and `skipTraversal` keep their defaults:
+          // the control IS in the traversal order. (Passing
+          // `canRequestFocus: true` explicitly would be the
+          // analyzer's `avoid_redundant_argument_values` info.)
+          onFocusChange: (hasFocus) {
+            if (!mounted) return;
+            // The focus change is only a paint change: a rebuild
+            // must not fire a callback the user did not ask for.
+            setState(() => _focused = hasFocus);
+          },
+          onKeyEvent: (node, event) =>
+              _activateOnKey(node, event, widget.onTap),
+          child: GestureDetector(
+            // `opaque` is what makes an ENLARGED hit box real rather
+            // than cosmetic: the transparent margin around a small
+            // painted control has no child to take the tap, so without
+            // this the box would grow and the taps would not.
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: Semantics(
+              button: true,
+              label: widget.hint,
+              child: KeyedSubtree(
+                key: ValueKey<String>(widget.keyName),
+                // The KEYED box is the control's HIT box: it is
+                // the node the tests tap and the geometry
+                // readers measure, so the AISET-8 minimum is applied
+                // HERE, above the ring and the paint, and the opaque
+                // `GestureDetector` above makes the whole grown
+                // box answer taps. `_FocusRing` keeps its `Positioned`
+                // inset on the child, so the RING still follows the
+                // painted chip, not the transparent margin.
+                child: _MinHitTarget(
+                  minSize: widget.minHitTarget,
+                  child: _FocusRing(
+                    focused: _focused,
+                    radius: paint.radii.chip,
+                    child: widget.child,
+                  ),
                 ),
               ),
             ),
@@ -2005,28 +2124,38 @@ class _FlatButtonState extends State<_FlatButton> {
         ),
       ),
     );
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      child: Focus(
-        focusNode: _focusNode,
-        canRequestFocus: enabled,
-        onFocusChange: (hasFocus) {
-          if (!mounted) return;
-          setState(() => _focused = hasFocus);
-        },
-        onKeyEvent: (node, event) => _activateOnKey(node, event, onTap),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Semantics(
-            key: ValueKey<String>(widget.keyName),
-            button: true,
-            enabled: enabled,
-            label: widget.hint ?? widget.label,
-            child: _FocusRing(
-              focused: _focused,
-              radius: paint.radii.button,
-              child: button,
+    return AisetChromeTip.attach(
+      context,
+      // The SAME expression the `Semantics` node publishes a few
+      // lines below: a button with no dedicated hint
+      // resource falls back to its visible label, exactly as its
+      // accessible name does, so §40's tooltip duty is met by
+      // every one of them and the text cannot drift.
+      tip: widget.hint ?? widget.label,
+      debugName: widget.keyName,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: Focus(
+          focusNode: _focusNode,
+          canRequestFocus: enabled,
+          onFocusChange: (hasFocus) {
+            if (!mounted) return;
+            setState(() => _focused = hasFocus);
+          },
+          onKeyEvent: (node, event) => _activateOnKey(node, event, onTap),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: Semantics(
+              key: ValueKey<String>(widget.keyName),
+              button: true,
+              enabled: enabled,
+              label: widget.hint ?? widget.label,
+              child: _FocusRing(
+                focused: _focused,
+                radius: paint.radii.button,
+                child: button,
+              ),
             ),
           ),
         ),

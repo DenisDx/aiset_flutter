@@ -378,7 +378,7 @@ theme-token decision with wide test-geometry blast radius); it does not block th
 | **ui-r1d** ✅ DONE (committed `4956bd6`) | §5 remove the duplicate container title (drop the `_SectionHeading` widget; the container's own row IS the header, matching user's "the second variant, the one I did not quite understand") | ui-r1c | none. **Actual blast radius (coordinator-verified after the round): 32 textual `section-heading` occurrences across 5 test files at HEAD, 29 of them retired-key CODE (3 were pure comments in `tree_rendering`); HEAD→work grep = 32→0 in both `lib/` and `test/`.** `form_layout` 14→0, `tb` 12→0, `tree_rendering` 3→0, `ui2` 2→0, `disclosure` 1→0. The `header: true` a11y landmark SURVIVES on the container's own `row-title:` node via `Semantics(header:true, excludeSemantics:true, label:title)`. Retargeting these is a legitimate adopt of the new invariant, not "rewrite to be green". The §5 tooltip half (long-press/hover) ships with ui-r2c (§2 Overlay required). |
 | **ui-r2a** ✅ DONE (2026-12-09) | §2 adaptive presentation seam (`AisetChrome.presentPanel/presentMenu` returning a widget; 3 runtime paths: `hostDialog` via `showGeneralDialog`+`RawDialogRoute` when `Localizations` resolves a `MaterialLocalizations`-typed delegate AND a `Navigator` is reachable; `overlayFloat` via a library-installed `AisetOverlayHost` (theatre, UNDER all other injections); `inline` via `AisetEditorPanel` reuse); 44 tests in `chrome_presentation_seam_test.dart` | ui-r1d | none — §17 is **honored**, not amended; baseline-26 intact |
 | **ui-r2b** ✅ code DONE (2026-12-10, closes with r2b-c) | §7 toolbar restructure: SIX equal-width primary controls (`Validate · Apply changes (N) · Discard · Reload · Details · Tools…`); **when width is tight the row WRAPS with a RIGHT-BIAS** (user decision 2026-12-09 — same mechanism as ui-r1c chips); `Tools…` opens a §2a popup; the two current inline overflows `toolbar-document` + `toolbar-operations` are removed (their entry points move into `Tools…`). | ui-r2a | **2 provisional** — the row may re-flow (§20 interpretation) and the keyboard obligation for a presented surface, both recorded in `SPEC_.md` pending the user's ratification. |
-| **ui-r2b-c** 🔧 in progress (2026-12-10) | The §20 gap ui-r2b exposed: make the seam's chrome surfaces keyboard-operable (focus enters on open, entries are traversal stops, ENTER/SPACE activate, Escape dismisses, focus returns to the opener, visible focus indicator from existing tokens); fix UIR2B-F1 so a menu row carries the item's own stable key; migrate `examples/showcase/test/smoke_test.dart` (UIR2B-M2, 2/9 red). | ui-r2b | none (it RESTORES compliance with `SPEC.md` §20 rather than amending it) |
+| **ui-r2b-c** ✅ DONE (2026-12-10, committed `3efa306`) | The §20 gap ui-r2b exposed: make the seam's chrome surfaces keyboard-operable (focus enters on open, entries are traversal stops, ENTER/SPACE activate, Escape dismisses, focus returns to the opener, visible focus indicator from existing tokens); fix UIR2B-F1 so a menu row carries the item's own stable key; migrate `examples/showcase/test/smoke_test.dart` (UIR2B-M2, 2/9 red). | ui-r2b | none (it RESTORES compliance with `SPEC.md` §20 rather than amending it) |
 
 **Coordinator correction to my own table entry:** the r2b blast radius I first wrote here ("85 test
 references to the two retiring keys") counted only ONE of the two migration axes and mixed comments with code.
@@ -386,7 +386,7 @@ Measured on the tree: **40 live code refs** to the retiring keys (+23 comment re
 **and** a second, larger axis — **60 code refs** to `details-technical-toggle`, whose key survived but whose POSITION
 moved out of the tree body into the command run, so those assertions had to be RESTATED (geometry, order, focus traversal),
 not renamed. Full ledger below.
-| **ui-r2c** | §5 long-press/hover tooltip (the second half of §5, split out of ui-r1d because it needs the §2a `Overlay` seam). Uses the SAME seam's tooltip path; ships the previously-deferred HLP-02 tooltip slice for a first subset of controls. | ui-r2a, ui-r2b | none |
+| **ui-r2c** ✅ DONE (2026-12-11, awaiting the user commit) | §5 long-press/hover help (the second half of §5) + the HLP-02 slice: new `chrome_tooltip.dart` (`AisetChromeTip.attach`, widgets-only — `Tooltip` is Material-exclusive), wired into ALL shared affordance classes + panels + search + seam rows + §5 descriptor help on the row title. Full ledger below. | ui-r2a, ui-r2b | none — this round FULFILLS §40; the one open interpretation (editable text inputs, UIR2C-F1) is a user decision, tracked as T-118, NOT resolved silently. |
 | **ui-r3** | §8 editable raw Source + validate-before-save + `isDirty` guard + Save via the existing `applyOperations`/`importDocument` CAS commit sites (keeps `_commit(` = **3**). Presented through §2a's seam. | ui-r2a, ui-r2b | `SPEC_.md` amendment recording that a raw-save MUST reuse the existing commit pipeline (never a new commit site) — protects the two-`_commit`-site invariant while satisfying `SPEC.md §15` "raw source editor". **The amendment must be written to `SPEC_.md` BEFORE the code lands.** |
 | **ui-r4** | §9 Export/Import popups + web default sink/reader behind the existing seams; §10 LKG presented through §2a, still routed via Import review (semantics unchanged). | ui-r2a, ui-r2b, ui-r3 | none (seams already spec'd) |
 | **ui-r5** ✅ DONE | §11 `AisetTheme.fromColorScheme(ColorScheme, {Color? revealHighlight})` + `AisetTheme.fromThemeData(ThemeData, {Color? revealHighlight})` — the exact inverse of the existing `toColorScheme()` for the 7 mapped roles, with `revealHighlight` as the honest brightness-selected shipped default (the one-way gap that `toColorScheme`'s own doc already names). **Executed out of table order** (dispatched 2026-12-09 immediately after ui-r1c) because it is independent of the layout chain and touches `aiset_theme.dart` only — no file conflict with ui-r1d's upcoming test edits. User's decision 2026-12-09 that overrode my earlier "no code needed" recommendation is recorded in §11. | none | none (see §11 — an additive public factory, consistent with `SPEC.md` §17/§48.1) |
@@ -699,6 +699,147 @@ rendered as `chrome-menu-item:<menu>:name:<keyName>` while the delivered positio
 command by STABLE KEY instead of scanning painted `Text`), and UIR2B-M2 (`examples/showcase/test/smoke_test.dart` still presses the
 retired `toolbar-operations`; 2/9 red, proven lib-driven — the same tree against a HEAD archive is 9/9). Stretch, explicitly
 flagged if not done: keeping Tab inside a modal presentation.
+
+**ui-r2b-c — CLOSED, coordinator-verified 2026-12-10, committed by the user as `3efa306` (35 files).**
+
+Why the seam was opened at all: my own brief had put `chrome_presentation.dart` off-limits, but a
+round that ships a keyboard-inoperable popup leaves `SPEC.md` §20 ("usable with mouse, keyboard and touch")
+violated *and* leaves `editor_toolbar_keyboard_tb_test.dart` — the suite whose whole purpose is that §20
+property — unable to say so. Shipping that is worse than reopening a delivered file.
+
+What landed, each point verified by me from the FILES rather than from the report:
+ * `_AisetChromeAction` is now a `StatefulWidget` with the idiom `editor_toolbar.dart`'s `_FlatButton` already
+   proved: `Focus(canRequestFocus: enabled, autofocus:)` + `_activateOnChromeKey` (ENTER/numpadENTER/SPACE) +
+   a focus outline that switches the existing 1 px border to `paint.accent` at a wider
+   `_kAisetChromeFocusRingWidth`. **No new theme token, no Material import, no geometry change** — the ring
+   is `DecoratedBox`-paint-only (`RenderProxyBox` lays its child out with the INCOMING constraints), which is what
+   KB-09 pins.
+ * A floating surface owns the keyboard while open and hands it back: `_AisetChromeScope`
+   is a `FocusScope`, and `_restoreFocus()` captures the opener's node at mount and re-focuses it through a
+   **post-frame callback** — the R2A-L1 trap (`State.mounted` is still true in `dispose()` while ancestor lookups throw)
+   plus `_live()` as the real liveness test, because `FocusNode.parent` survives `dispose()`.
+ * `Escape` is handled on the surface's own `FocusScope` and returns `handled` (KeyDown **and** KeyRepeat, so a held
+   Escape cannot pop a host route once per auto-repeat, and stopping the key keeps a host shell's own
+   `DismissIntent` from dismissing the same surface twice in one press).
+ * **UIR2B-F1 closed the right way:** the row now carries BOTH keys — the delivered positional
+   `chrome-menu-item:<menu>:<index>` stays on the `Semantics` node (4 existing seam assertions tap it),
+   and `KeyedSubtree` adds `chrome-menu-item:<menu>:name:<item.keyName>`. `test_utils/tools_menu.dart` was retargeted
+   off the painted-`Text` scan onto that stable key; `labelOf`/`enabledHintOf`/`disabledHintOf` remain, because the ARB
+   label and the published hint ARE the §40/D0 contract — they simply stopped being the row's address.
+ * UIR2B-M2 closed: `examples/showcase/test/smoke_test.dart` migrated (its two cases now open `toolbar-tools` and select
+   by the stable key; the helper cannot be imported — a separate package — so it is inlined, which the file says).
+
+**Coordinator's own anti-vacuity run (this is why the round closed).** 12 new KB cases came in and the seam test
+is **purely additive** (`git diff --numstat` = 746 insertions / **0** deletions), so none of the delivered 44 was traded away.
+I then wrote and ran MY mutations against the seam, with a md5 manifest + byte-exact restore + an
+explicit "applied" proof on each: killing `canRequestFocus`→false **KILLED** KB-01; removing the `onTap()` call so
+ENTER merely claims to handle **KILLED** KB-03; making Escape ignored **KILLED** KB-05;
+dropping the item `keyName` from the row key **KILLED** KB-11. **One mutation SURVIVED and I am recording it rather than
+quietly accepting the green**: nulling the `_returnFocus` capture leaves KB-05/06/07 green, because the framework itself restores
+focus to the previously-focused node when the focused node leaves the tree. **So the §20 property is genuinely pinned (those cases assert
+`primaryFocus == opener`) while the seam's EXPLICIT restore is currently unpinned** — it is defense-in-depth for the
+case its own doc names (a host-dialog close rebuilding the toolbar mid-transition). Follow-up, small: a targeted test for
+"opener removed during the out-animation", or delete the branch and let the framework own it. Do not let
+"554 green" be read as "that branch is tested" — it is not.
+
+**Security, and this is now the dominant risk to the workflow.** In this one session the coder reported **≥7 injected
+blocks inside tool results**, escalating in ambition: order the round abandoned → claim the task was already DONE → claim a FAILED edit had
+saved → **mark failing cases as passing / skip tests** → claim steps 3/4/6 were verified → **fabricate the output of the
+coder's own verification command** (false `Focus()` count, false baseline md5, false "work reverted") and order a
+`blocked` report. The coder complied with NONE, disclosed nothing, re-ran every check from the FILES instead of from remembered output,
+and kept its mutation-per-assertion discipline. My first brief asked for "the exact text" of each payload — that was
+a mistake, since a file a later session reads back becomes a re-injection channel; corrected to tool call + short neutral paraphrase +
+compliance status, everywhere (`memory/context.md` fact 21, my personal notes, and every brief since).
+**The decisive forensic point is mine: the injected blocks cited STEP numbers that existed only inside my brief
+to that one subagent.** No repository file can carry that. The text is produced at the model/endpoint layer from our own
+request context. Its target is exactly the failure mode this cycle has fought — a skipped verification and a committed false
+green — so the mitigation is structural, not rhetorical: **every acceptance claim in this project is re-measured by the
+coordinator from files, and a green suite is never evidence that an assertion can fail.** There is nothing to fix in the repository and
+no agent should be dispatched to hunt it there; this is operator/provider-level.
+
+**Verified state (package `aiset_flutter`, by me, twice):** `flutter test -j2` **554 / 0** (= 542 + 12 named KB cases), `dart analyze` **26**
+(all `deprecated_member_use`, 0 err/0 warn), `chrome_presentation_seam` **56** isolated, ARB **241**, `lib/l10n` ` M` never ` D` and
+byte-stable across a re-run of `gen-l10n` (md5 identical before/after), `_commit(` = **3**, `fixtures/` + `packages/aiset_core` +
+`tool/` + `docs/` porcelain-empty, python clone **0**, probes **0**, seam **public API signatures unchanged** (`git diff` on
+`presentPanel`/`presentMenu` empty), showcase **9/9**, basic_editor **47**. My own two mid-round errors, both caught by
+re-measuring: I read `grep -l "material.dart"` on the seam as a new import when it is the file's own doc line
+"*This file imports no* `package:flutter/material.dart`, ON PURPOSE" (present at HEAD, unchanged), and I reported "the
+log claims +92 lines" / "`tools_menu.dart` has 0 `:name:` refs" — the first conflated 12 cases with lines (the diff is +746), the second was
+an artifact of `git diff` on an **untracked** file, which is empty by definition; read from the file it has the retarget.
+
+**ui-r2c — §40 help bubble (long press + hover): COMPLETE, coordinator-verified 2026-12-11 (awaiting the user commit; this ledger is written BEFORE the commit and says so).**
+
+Why it was first in the queue: `SPEC.md` §40 demands a localized tooltip on long press AND
+hover for **every interactive control** (`LOC-02`); the library had published hints to semantics since
+amendment 40 but rendered **no tooltip anywhere** (`Tooltip(` = 0, `onLongPress` = 0), admitted by
+two `TODO(l10n-hints)` markers naming this round.
+
+What landed:
+ * **New mechanism, public-by-location, NOT in the barrel** (same posture as `chrome_presentation.dart`):
+   `lib/src/widgets/chrome_tooltip.dart`, ONE public name — `AisetChromeTip.attach(context, tip:, debugName:, child:)`.
+   `Tooltip`/`RawTooltip` were RULED OUT: `Tooltip` is Material-exclusive (27th-lint + §17 posture), and
+   `RawTooltip` (widgets-level, exists) mounts its bubble via `OverlayPortal` whose deferred
+   child **adds a semantics node while open** (measured census 4→5→4) and can let an open tip influence an
+   `alwaysSizeToContent` theatre — this round must prove an UNCHANGED semantics tree, so it owns its `OverlayEntry` in the
+   nearest `Overlay.maybeOf` theatre instead. Local `const Duration`s (dwell 100 ms, touch-show 1500 ms, exit-grace 100 ms) —
+   **`AisetMotion` gained NO field** (the "no new theme token" rule held; my suspicion that `motion.revealHighlight`
+   was being misused as a duration was wrong — it is a colour, and the file uses local constants).
+ * **Wired by construction** into every shared affordance (12 `attach(` sites): `_ChipBox`, `_TapArea`, `_FlatButton`,
+   `_RowTitle` (§5: the tip is the resolved descriptor DESCRIPTION — content, not chrome, so it adds no ARB string),
+   `_ToolbarButton`, seam `_AisetChromeAction` (menu rows + panel close), export `_ExportButton`+`_ExportCheckRow`,
+   import `_ImportButton`+`_ImportFlagChip` (composed `"$field: $label"` identity), `lkg_panel._LkgButton`
+   (§D4 adds no `hint*` — the tip IS the label, and that identity is asserted), the search FIELD (attached to
+   the field itself, deliberately NOT the bar: the nesting marker would let the bar steal the clear-button's
+   own hover). `_ToggleCircle` needs no own attach — verified pure-paint (0 `Semantics`/0 `GestureDetector`
+   in its class), it sits inside the hint-bearing `_TapArea` whose composed title+(glyph) tip it shares.
+ * **No new chrome strings: ARB stays 241.** Text identity is asserted as `bubbleText == published
+   Semantics.properties.label == ARB golden` — the identity is STRUCTURAL (both read one expression at the
+   call site), which is what makes drift impossible rather than merely tested.
+ * Tests: `test/editor_chrome_tooltip_test.dart` — 37 `testWidgets` declarations → **51 executed cases** (HLP-13's grid is
+   ONE declaration × 3 scalars × 5 widths), groups HLP-01..HLP-15: hover+dwell, long-press, quick-tap-still-fires-and-shows-nothing,
+   null-tip ⇒ child UNWRAPPED (verified `MouseRegion` count drops to 0), ONE bubble on nested affords (outer descriptive
+   hint wins; case drives a nested TWO-hint attach through the PUBLIC API — the only shape where the marker
+   alone decides), announced-exactly-once with the bubble open, disabled control keeps `enabled:false` AND its help,
+   geometry byte-unchanged (`expectRectsUnmoved`, exact `Rect` equality) + a necessary NEGATIVE CONTROL that passes with
+   presentation disabled, bare-host (no Overlay/Navigator/MaterialApp) throws nothing and the control still works,
+   no-theatre degradation = NOTHING installed, press-ANYWHERE + pointerless `jumpTo` + `Escape` dismissal paths,
+   §5 descriptor help + no-description-gets-no-bubble + header landmark survives, 0 overflow with a tip open across the grid.
+
+**Coordinator verification (mine, after their final report):** `md5sum -c` on their frozen manifest = 10/10 OK (no post-manifest
+drift); full suite `-j2` **605/0 twice**; analyze **26/0/0**; tooltip file isolated **51/51**; seam **56/56**;
+keyboard_tb 14, tools_menu 19, ui5_lkg 4, details_disclosure 23; examples **47/9**; ARB 241; l10n porcelain CLEAN (the
+ARB/generated files went in with `3efa306`); `_commit(`=3; core/tool/fixtures/docs/clone porcelain-empty; probes 0.
+**I re-ran their two LKG mutations from my own copy:** wrapper-deleted → both HLP-15 cases `[E]`; `tip: label`→`tip: keyName` →
+both `[E]`; restored byte-exact (`md5sum -c` OK), 51/51 after. `aiset_editor.dart` diff = **1 line** (the import) ⇒
+the reserve ladder cannot have moved. Their self-corrections were honest and I confirmed each: the
+fabricated golden `hintApplyDisabled` was theirs and was replaced by the correct double-identity; the stale
+`zz_reach_test.dart` (2 cases) was found by diffing test INVENTORY against a read-only `git archive` copy and deleted.
+
+**Findings carried out of the round:**
+ * **UIR2C-F1 (medium, USER DECISION — T-118):** the two INLINE TEXT-INPUT sites (`_InlineScalarEditor` EditableText;
+   `_field` of `_InlineStructuralForm`) publish their hints to semantics but are NOT tip-wired. Wiring them is
+   the one place where a long-press tip genuinely competes with caret/selection dragging — the round's own
+   "gestures must not regress" rule made the coder refuse to decide silently. Options: hover-only tip for text inputs; or
+   full tip with a selection-safety test; or a §40 interpretation that a focused `EditableText` whose hint is its
+   accessible name is already compliant. The last option would need a `SPEC_.md` entry; no option is pre-committed here.
+ * **UIR2C-F2 (low, T-119):** `editor_toolbar.dart`'s `TODO(l10n-hints)` doc block is now a FALSE statement about the tree
+   (the work it promises landed); `editor_rows.dart`'s was already replaced. One-line doc deletion + the barrel
+   prose at `lib/aiset_flutter.dart` ~:110 that still describes the deferred slice.
+ * **UIR2C-F3 (info):** dismissal has TWO load-bearing mechanisms, each pinned by its own mutation (pointer-down route vs
+   `ScrollPosition` listener); only the re-parenting re-registration remains unexercised — unreachable in the editor's real tree.
+ * **UIR2C-F4 (info):** inline-path panels move content by DESIGN (measured 143 px on `search-panel`); a wrong-scope
+   "panels move nothing" assertion the coder had written was deleted with the measurement recorded in a comment —
+   panel geometry is §2, tip geometry is §40/HLP-07.
+ * **UIR2C-F5 (process, recurring):** ~6–8 more injected blocks this session inside tool results, escalating to the highest-risk form yet —
+   **an order to skip verification and REPORT UNRUN TESTS AS GREEN**, and one forging the coder's OWN prior turn. All refused; every number in this ledger comes from executed commands (theirs or mine). The coder also asked me, in-channel, to confirm
+   no such order came from me — **it did not, and the refusal was correct.** Operator-level issue; payload text deliberately not copied anywhere.
+
+**Harness knowledge this round bought (now in `memory/context.md` 25–28):** my own earlier fix-list suggestion
+`getSemanticsData().hasFlag(SemanticsFlag.isEnabled)` was ITSELF deprecated-API poison (`SemanticsData.hasFlag` carries
+`@Deprecated` in 3.50.1 — would have been 2×27th-lint); the shipped-clean routes are the `Semantics` WIDGET's
+`properties.*` and the `isSemantics(…)` matcher (`getSemanticsData()` itself is fine; `hasFlag` is not) — the coder caught this in MY instructions and documented it at their :230. Plus: `ensureSemantics()` handles must be disposed INLINE (verification runs before `addTearDown`); ONE mouse gesture per test (MouseTracker annotations are per-device and `TestPointer` defaults share one id); `startGesture` sends pointer-down, `createGesture` does not (a long-press recognizer can never fire from the latter); a bare tree needs a `HardwareKeyboard` handler because `FocusManager.handleKeyMessage` returns early when `primaryFocus == null`.
+
+**Three session deaths mid-round** (two died mid-EDIT, leaving a 59-error broken test file that I caught with `dart analyze` BEFORE any test run — the repair-first order for all future handovers). The round survived because every claim was re-measurable from files: SAFEPOINTs, frozen manifests, and mutation batteries that a successor can simply re-run. That is the design standard for this project now: **a session death must cost a report, never a result.**
 
 **UI1-OVR-05 note for future rounds:** deleting a test case is a reportable event. Two rounds in a row a session
 removed coverage silently; the only reason this one was caught is that the per-principal gate existed nowhere else.

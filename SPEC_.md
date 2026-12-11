@@ -370,8 +370,11 @@ Approval: PROVISIONAL — coordinator decision 2026-12-10 under the same
 delegation as the entry above. Until the user ratifies it, this entry takes NO
 precedence over the baseline.
 
-State: confirmed requirement; implementation in progress (round
-ui-r2b-c), so this provision is NOT yet satisfied by the code.
+State: implemented (round ui-r2b-c, committed `3efa306`): the
+seam's chrome controls are focusable, an open surface takes the keyboard,
+ENTER/SPACE activate the focused row, a disabled row is not a traversal stop,
+`Escape` dismisses on the floating paths and focus returns to the opener
+— pinned by `chrome_presentation_seam_test.dart` cases KB-01..KB-12.
 
 Change: when the library presents a transient chrome surface — a menu
 opened from the toolbar, or a panel with a close affordance — that

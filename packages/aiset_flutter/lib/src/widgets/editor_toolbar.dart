@@ -849,7 +849,15 @@ class _ToolbarButtonState extends State<_ToolbarButton> {
         ? button
         : ConstrainedBox(
             constraints: BoxConstraints(minWidth: shared), child: button);
-    return MouseRegion(
+    return AisetChromeTip.attach(
+      context,
+      // `hint ?? label`, i.e. the very expression the `Semantics` node
+      // inside this subtree publishes (see the note on [_FlatButton]
+      // in `editor_rows.dart` for why the fallback is the
+      // rule rather than an omission).
+      tip: widget.hint ?? widget.label,
+      debugName: widget.keyName,
+      child: MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: Focus(
         focusNode: _focusNode,
@@ -884,6 +892,7 @@ class _ToolbarButtonState extends State<_ToolbarButton> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

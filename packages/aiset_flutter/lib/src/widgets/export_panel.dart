@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../controller/controller.dart';
 import 'aiset_editor.dart' show AisetEditorPanel;
 import 'aiset_host_basics.dart' show chromeOf;
+import 'chrome_tooltip.dart' show AisetChromeTip;
 import 'theme_resolve.dart' show AisetPaint;
 
 // The Export panel of the stage-4 document operations
@@ -578,44 +579,58 @@ class _ExportCheckRow extends StatelessWidget {
       padding: EdgeInsets.only(top: paint.spacing.rowGap),
       child: Row(
         children: [
-          MouseRegion(
-            cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: enabled ? () => onChanged(!on) : null,
-              child: Semantics(
-                key: ValueKey<String>(keyName),
-                button: true,
-                enabled: enabled,
-                checked: on,
-                label: label,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                        color: enabled ? paint.border : paint.disabledText),
-                    borderRadius: BorderRadius.circular(paint.radii.chip),
-                  ),
-                  child: SizedBox(
-                    // The editor's own toggle-slot width, so the box
-                    // aligns with the rest of the row grid.
-                    width: paint.spacing.toggleSlot,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                          vertical: paint.spacing.micro),
-                      child: Text(
-                        // The checked/unchecked glyph. Not chrome: the
-                        // two states are a fixed typographic pair, like
-                        // the row expander's +/- glyphs are for their
-                        // own control.
-                        on ? '[x]' : '[ ]',
-                        textAlign: TextAlign.center,
-                        style: paint.typography.label
-                            .merge(TextStyle(color: color)),
+          // §40/LOC-02, ui-r2c: this row is the interactive half of
+          // the export ladder (a tap toggles the option), and the tip is the
+          // ONE expression its `Semantics` node publishes below. A
+          // DISABLED row keeps its help on
+          // purpose: the label of a disabled rung says
+          // WHY it is unavailable, which is the most useful thing
+          // a tooltip can say here, and §40's "disabled
+          // state remains perceivable without the hint" is about the
+          // greying, not about withholding the reason.
+          AisetChromeTip.attach(
+            context,
+            tip: label,
+            debugName: keyName,
+            child: MouseRegion(
+                cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: enabled ? () => onChanged(!on) : null,
+                  child: Semantics(
+                    key: ValueKey<String>(keyName),
+                    button: true,
+                    enabled: enabled,
+                    checked: on,
+                    label: label,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                          color: enabled ? paint.border : paint.disabledText),
+                      borderRadius: BorderRadius.circular(paint.radii.chip),
+                    ),
+                    child: SizedBox(
+                      // The editor's own toggle-slot width, so the box
+                      // aligns with the rest of the row grid.
+                      width: paint.spacing.toggleSlot,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                            vertical: paint.spacing.micro),
+                        child: Text(
+                          // The checked/unchecked glyph. Not chrome: the
+                          // two states are a fixed typographic pair, like
+                          // the row expander's +/- glyphs are for their
+                          // own control.
+                          on ? '[x]' : '[ ]',
+                          textAlign: TextAlign.center,
+                          style: paint.typography.label
+                              .merge(TextStyle(color: color)),
+                        ),
+                      ),
                       ),
                     ),
                   ),
                 ),
-              ),
             ),
           ),
           SizedBox(width: paint.spacing.chipGap),
@@ -658,7 +673,7 @@ class _ExportButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final paint = AisetPaint.of(context);
     final bool enabled = onTap != null;
-    return MouseRegion(
+    final Widget tipControl = MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -687,6 +702,18 @@ class _ExportButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+    // `SPEC.md` §40/LOC-02, ui-r2c: the help bubble for this
+    // control. `AisetChromeTip.attach` is the ONLY thing added and
+    // its `tip` is the very expression the `Semantics` node below
+    // publishes, so the tooltip text and the accessible name are one
+    // resource by construction and cannot drift. The wrapper owns
+    // no box and no arena claim, so nothing here moves.
+    return AisetChromeTip.attach(
+      context,
+      tip: hint ?? label,
+      debugName: keyName,
+      child: tipControl,
     );
   }
 }

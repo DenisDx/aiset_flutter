@@ -82,6 +82,7 @@ import '../theme/aiset_theme.dart';
 import 'aiset_host_basics.dart';
 import 'chrome_presentation.dart'
     show AisetChrome, AisetChromeMenuItem;
+import 'chrome_tooltip.dart' show AisetChromeTip;
 import 'export_panel.dart';
 import 'import_panel.dart';
 import 'lkg_panel.dart';

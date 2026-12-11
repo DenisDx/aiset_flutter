@@ -188,26 +188,41 @@ class _SearchFieldBarState extends State<_SearchFieldBar> {
                   // `editor_search_accessibility_ui1_test.dart` asserts
                   // exactly this flag pair.
                   enabled: true,
-                  child: SizedBox(
-                    width: paint.spacing.fieldWidth,
-                    height: paint.spacing.fieldHeight,
-                    child: DecoratedBox(
-                      decoration:
-                          BoxDecoration(border: Border.all(color: paint.border)),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                            horizontal: paint.spacing.fieldPadding,
-                            vertical: paint.spacing.fieldVertical),
-                        child: EditableText(
-                          key: const ValueKey<String>('search-field'),
-                          controller: widget.text,
-                          focusNode: _focus,
-                          style: paint.typography.field
-                              .merge(TextStyle(color: paint.primaryText)),
-                          cursorColor: paint.primaryText,
-                          backgroundCursorColor: paint.border,
-                          onChanged: widget.onQueryChanged,
-                          onSubmitted: widget.onQueryChanged,
+                  // §40/LOC-02 (ui-r2c): the search FIELD is an
+                  // interactive control and its accessible name is the
+                  // `searchHint` resource the node above publishes, so
+                  // the tip is that SAME expression. Attached to the
+                  // field's own subtree and NOT to the surrounding bar,
+                  // on purpose: a bar-level trigger would own the
+                  // pointer through the nesting marker and make
+                  // the `search-clear` button further down decline its
+                  // own `hintSearchClear` — i.e. a container-level tip
+                  // would COST the help of a distinct command.
+                  child: AisetChromeTip.attach(
+                    context,
+                    tip: chrome.searchHint,
+                    debugName: 'search-field',
+                    child: SizedBox(
+                      width: paint.spacing.fieldWidth,
+                      height: paint.spacing.fieldHeight,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                            border: Border.all(color: paint.border)),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: paint.spacing.fieldPadding,
+                              vertical: paint.spacing.fieldVertical),
+                          child: EditableText(
+                            key: const ValueKey<String>('search-field'),
+                            controller: widget.text,
+                            focusNode: _focus,
+                            style: paint.typography.field
+                                .merge(TextStyle(color: paint.primaryText)),
+                            cursorColor: paint.primaryText,
+                            backgroundCursorColor: paint.border,
+                            onChanged: widget.onQueryChanged,
+                            onSubmitted: widget.onQueryChanged,
+                          ),
                         ),
                       ),
                     ),

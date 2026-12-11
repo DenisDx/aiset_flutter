@@ -499,6 +499,23 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       band deliberately caps and self-scrolls, so a band-internal horizontal
       overflow is outside what the reserve model claims. Not covered by the ui-1 grid:
       that grid never opens Doctor.
+- [ ] **T-117 (small, any future seam touch)** The focus hand-back the library relies on for §20 is
+      **verified but only partly pinned**. The keyboard cases
+      `chrome_presentation_seam_test.dart` KB-05/06/07 assert
+      `FocusManager.instance.primaryFocus == opener` after dismissal, and my own mutation
+      of the dismiss path turned them RED — the property is real.
+      What is NOT pinned is the seam's **explicit** restore: `_AisetChromeScope._restoreFocus`
+      (`chrome_presentation.dart`, capture at `:991`, restore at `:1020-1030`) is dead weight in every
+      tested scenario — nulling the capture left all three cases GREEN, because the framework
+      restores focus to the previously-focused node by itself when the focused node leaves the tree.
+      Its doc claims it is load-bearing for one case: a host-dialog close that rebuilds the toolbar while the
+      surface's out-transition runs, where the opener's node is disposed and `_live()` must decline to focus it.
+      Decide in that round: **(a)** add a targeted test that disposes the opener during the transition and
+      asserts no throw and a sane focus state (this also covers the `addPostFrameCallback`
+      re-check, currently unpinned too), or **(b)** drop the explicit restore and let the framework own it,
+      keeping only the `_live()` guard. Either is fine; leaving it as apparently-tested-but-not is not.
+      Evidence: coordinator mutation run 2026-12-10 (M4/M4b survived;
+      M1-no-focus, M2-enter-dead, M3-escape-dead, M5-name-key-dropped all KILLED).
 - [ ] **T-116 (documenter, ONE batch, only after ui-r2c closes on a green tree)**
       The ui-r2 series changed documented architecture, and `ARCHITECTURE.md`/`docs/integration.md`
       still describe the pre-r2 shape. Do this as a single pass, never mid-series — the target moves
@@ -560,3 +577,22 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       docs pass). Commit cadence: one commit per round (user, 2026-12-08).
       Heavy core suites and the flutter suite must never run concurrently on this box (CPU
       contention produces phantom failures) — the order above is also a serialization constraint.
+
+## ui-r2c residuals (2026-12-11)
+- [ ] **T-118 (USER DECISION, §40 interpretation)** The two inline text-INPUT sites
+      (`_InlineScalarEditor`'s `EditableText`, `editor_rows.dart:~1786`; the `_field` helper of
+      `_InlineStructuralForm`, `~:2296`, hints `hintFormKey`/`hintFormValue`) publish their hints to
+      semantics but are NOT hover/long-press tip-wired (finding UIR2C-F1; `grep
+      "AisetChromeTip.attach("` = 12 sites, neither field among them). Options, none pre-committed:
+      **(a)** hover-only tip for text inputs (no long-press, so caret/selection drag is untouched);
+      **(b)** full tip + a selection-safety test (long-press during drag must not fire the tip nor eat the drag);
+      **(c)** rule that a FOCUSABLE `EditableText` whose hint is its accessible name already satisfies §40
+      for inputs — this reading needs a `SPEC_.md` entry BEFORE code, like ui-r3's.
+      The coder refused to choose silently because a long-press tip competes with
+      text selection on the very field — the "gestures must not regress" hazard. Reproduce the current state:
+      `flutter test -j1 test/editor_chrome_tooltip_test.dart` (51) + the 12 attach sites in `lib/src/widgets/`.
+- [ ] **T-119 (doc nit, any future lib touch)** Delete the now-FALSE `TODO(l10n-hints)` doc block at
+      `lib/src/widgets/editor_toolbar.dart:51-60` (ui-r2c shipped exactly what it promises) and update the
+      barrel prose at `lib/aiset_flutter.dart` ~:105-115 that still describes the tooltip as a deferred
+      stage-5 slice. The counterpart marker in `editor_rows.dart` was already replaced during ui-r2c
+      (see its :1526 line). Finding UIR2C-F2.

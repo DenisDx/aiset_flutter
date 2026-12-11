@@ -19,6 +19,7 @@ import '../../l10n/app_localizations.dart';
 import '../controller/controller.dart';
 import 'aiset_editor.dart' show AisetEditorPanel;
 import 'aiset_host_basics.dart' show chromeOf;
+import 'chrome_tooltip.dart' show AisetChromeTip;
 import 'theme_resolve.dart' show AisetPaint;
 
 // The Import panel of the stage-4 merged-import flow
@@ -1112,7 +1113,7 @@ class _FlagChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final paint = AisetPaint.of(context);
-    return MouseRegion(
+    final Widget tipControl = MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -1139,6 +1140,16 @@ class _FlagChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+    // §40/LOC-02: this chip is an interactive selector (it
+    // stages a merge flag), and its accessible name is the
+    // composed '$fieldLabel: $label' below, so the tip uses that same
+    // composition rather than a new string.
+    return AisetChromeTip.attach(
+      context,
+      tip: '$fieldLabel: $label',
+      debugName: keyName,
+      child: tipControl,
     );
   }
 }
@@ -1261,7 +1272,7 @@ class _ImportButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final paint = AisetPaint.of(context);
     final bool enabled = onTap != null;
-    return MouseRegion(
+    final Widget tipControl = MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -1289,6 +1300,18 @@ class _ImportButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+    // `SPEC.md` §40/LOC-02, ui-r2c: the help bubble for this
+    // control. `AisetChromeTip.attach` is the ONLY thing added and
+    // its `tip` is the very expression the `Semantics` node below
+    // publishes, so the tooltip text and the accessible name are one
+    // resource by construction and cannot drift. The wrapper owns
+    // no box and no arena claim, so nothing here moves.
+    return AisetChromeTip.attach(
+      context,
+      tip: hint ?? label,
+      debugName: keyName,
+      child: tipControl,
     );
   }
 }

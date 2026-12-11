@@ -145,6 +145,7 @@ import 'package:flutter/widgets.dart';
 
 import 'aiset_editor.dart' show AisetEditorPanel;
 import 'aiset_host_basics.dart' show chromeOf;
+import 'chrome_tooltip.dart' show AisetChromeTip;
 import 'theme_resolve.dart' show AisetPaint;
 
 // -- the seam's own constants ------------------------------------------------
@@ -1638,7 +1639,19 @@ class _AisetChromeActionState extends State<_AisetChromeAction> {
     final Color color = enabled ? paint.primaryText : paint.disabledText;
     final Color outline =
         ringShown ? paint.accent : (enabled ? paint.border : color);
-    return Focus(
+    // §40's help presentation, the same rule the shipped
+    // `_FlatButton`/`_ToolbarButton` apply: the bubble's text is
+    // the ONE expression the `Semantics` node below publishes
+    // (`hint ?? label`), so a menu row's tooltip and its
+    // accessible name are the same resource by construction. The
+    // wrapper sits OUTSIDE the shipped tree and owns no box, which
+    // is what keeps the seam's pinned 44 px floor and the
+    // `chrome-menu-item` rect grid untouched.
+    return AisetChromeTip.attach(
+      context,
+      tip: widget.hint ?? widget.label,
+      debugName: widget.keyName,
+      child: Focus(
       focusNode: _focusNode,
       canRequestFocus: enabled,
       autofocus: widget.autofocus,
@@ -1691,6 +1704,7 @@ class _AisetChromeActionState extends State<_AisetChromeAction> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
