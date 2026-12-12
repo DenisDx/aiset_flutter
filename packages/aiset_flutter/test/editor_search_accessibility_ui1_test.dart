@@ -521,7 +521,22 @@ void main() {
       expect(identical(FocusManager.instance.primaryFocus, fieldNode), isTrue,
           reason: 'REAL Tab must reach the EditableText\'s OWN node — the '
               'report\'s "Tab jumps past it" (stops: $stops)');
-      expect(presses, lessThanOrEqualTo(6),
+      // UI-3 RETARGET OF THE BUDGET, DERIVED FROM §15 AND
+      // NOT FROM THE BUILD. What this clause protects is AISET-9's
+      // claim "Tab reaches the field inside the CHROME, never after
+      // the whole tree" — a BUDGET whose value is
+      // "the number of focusable chrome controls between the app root and
+      // the field". ui-r2b set it to 6 for §7's run
+      // (validate, apply*, discard*, reload, details, tools; *
+      // disabled on a clean draft, so the real walk was
+      // shorter). §15 adds TWO ALWAYS-ENABLED
+      // focusable chrome controls (`toolbar-expand-all`,
+      // `toolbar-collapse-all`), so the same quantity is
+      // 6 + 2 = 8. The bound is raised by EXACTLY the
+      // controls the ruling added, the equality below pins the
+      // membership so the budget cannot be quietly inflated
+      // further, and no assertion is deleted.
+      expect(presses, lessThanOrEqualTo(8),
           reason: 'it must reach it within the chrome rows, not after '
               'the whole tree (stops: $stops)');
       // The field is a real focus owner, not a node that merely
@@ -544,10 +559,22 @@ void main() {
       final beforeField = stops.take(stops.length - 1).toList();
       expect(beforeField, isNotEmpty,
           reason: 'the walk started somewhere: $stops');
+      // UI-3 RETARGET OF THE MEMBERSHIP, DERIVED FROM §15: the
+      // clause above used to read "every stop before the field is one
+      // of §7's six". §15 puts the two quick view commands in the
+      // PINNED CHROME too, on their own line under the run,
+      // and they are keyboard tab stops (§40 amendment condition 3
+      // + §20), so a chrome-only walk now crosses the six
+      // PLUS those two. The MEANING — "Tab crosses chrome and
+      // never detours into a tree row" (AISET-9's actual complaint) —
+      // is preserved and stated against the two
+      // lists the ruling defines, so a future stop outside
+      // chrome still fails HERE.
       for (final stop in beforeField) {
-        expect(ToolbarRow.keys, contains(stop),
-            reason: 'Tab from the app root must cross the command run and '
-                'then the field, never a tree row first: $stops');
+        expect([...ToolbarRow.keys, ...QuickRow.keys], contains(stop),
+            reason: 'Tab from the app root must cross the command run, then '
+                'the §15 quick line, then the field — never a tree row '
+                'first: $stops');
       }
       // NON-VACUITY: the disclosure really is one of the stops
       // crossed, because §7 put it in the run. Without this the
@@ -555,6 +582,20 @@ void main() {
       expect(beforeField, contains('details-technical-toggle'),
           reason: 'the disclosure is part of the run Tab crosses '
               'on its way to the field (§7): $stops');
+      // UI-3's NON-VACUITY PAIR: both quick commands are
+      // crossed too, AND in §15's order — the line is
+      // under the run, so its stops come AFTER
+      // `toolbar-tools` and BEFORE the field. Without these two
+      // clauses the membership loop above would pass on a chrome that
+      // lost the whole quick line, and the raised budget would be
+      // unexplained slack.
+      expect(beforeField, containsAllInOrder(QuickRow.keys),
+          reason: 'the quick line is traversed in the ruling\'s order '
+              '(expand, then collapse): $stops');
+      expect(beforeField.indexOf('toolbar-expand-all'),
+          greaterThan(beforeField.indexOf('toolbar-tools')),
+          reason: 'and AFTER §7\'s run, because §15 placed it on its own '
+              'line below the six: $stops');
 
       // And typing into it works afterwards. `enterText`
       // drives the framework's text-input channel the same way a

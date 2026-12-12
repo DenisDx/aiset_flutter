@@ -634,3 +634,24 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       --web-hostname 0.0.0.0 --web-port "$WEB_CONTAINER_PORT"`), drive Export/Import via
       Playwright MCP. Also the ONE VM-invisible precedence flip (UIR4A-F1): `flag ? default :
       host` on the browser side can only be guarded by this session.
+- [ ] **T-123 (lib doc fix, next `aiset_editor.dart` touch)** `UI3-F3`:
+      the reserve-table comment at `packages/aiset_flutter/lib/src/widgets/aiset_editor.dart`
+      (~:265-277) still claims the tightest worst-state reserve headroom is **56 px**,
+      "more than" the 16 px caption line, and that the rungs are therefore
+      "proven by these numbers to bound the new chrome". After ui-3 the measured value
+      (formula **X = rung_px + 16·s − worst**) is **11.083 px at 500×1.0**, i.e. **below** the
+      margin it claims to exceed, and 2 of 63 cells now exceed the rung alone (4.92 / 0.74 px).
+      Restate on the FINAL grid (`/tmp/dev-probe/ui3-reserve-FINAL.txt`), keep the
+      verified facts (0 new overflow cells; the 6 remaining are the
+      T-113 class; `b` identical in 63/63 because the predicate never reads measured
+      chrome), and drop the "proven to bound" wording it can no longer support.
+- [ ] **T-124 (design decision before adding chrome)** `UI3-F4`: ui-3's 44 px
+      quick-command line consumed the reserve slack. X-min is 11.08 px (was 56.08);
+      **one more always-pinned row of the same size makes X negative in 6 of 63 cells**
+      (worst ≈ −33 px at 500×1.0), whose consequence is **not** overflow but
+      `_aisetUsePinnedChrome` **stopping the pin** on those desktop surfaces — losing AISET-1's
+      pinned chrome and the b-stability property. Options: (a) put future chrome inside the
+      **capped self-scrolling band** (no reserve cost); (b) re-measure `_kAisetChromeReserveRungs`
+      (costs fallbacks in the compact cells); (c) keep the always-pinned
+      row count frozen at what ui-3 shipped. **The 44 px hit floor is not a
+      tradeable option** — it is §40 amendment condition 3, pinned by mutation MUT-i.

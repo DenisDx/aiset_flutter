@@ -253,6 +253,8 @@ void main() {
 
       final validateTop = rect(tester, 'toolbar-validate').top;
       final searchTop = rect(tester, 'search-field').top;
+      final scrollTopBefore = rect(tester, 'aiset-editor-scroll').top;
+      final bodyTopBefore = rect(tester, 'aiset-editor-body').top;
 
       await tester.drag(key('aiset-editor-scroll'), const Offset(0, -150));
       await settle(tester);
@@ -264,8 +266,44 @@ void main() {
           reason: 'the search field is pinned: it must not move under a drag');
 
       // The tree did.
-      expect(rect(tester, 'aiset-editor-body').top, lessThan(validateTop),
-          reason: 'the body content scrolled up behind the pinned chrome');
+      //
+      // UI-3 RETARGET OF THE THRESHOLD, DERIVED FROM AISET-1's
+      // SENTENCE, NOT FROM WHAT THE BUILD PRINTS (the anti-circularity
+      // rule). The clause read `bodyTop < validateTop` — the body's
+      // top edge above the TOP OF THE WHOLE FORM. That was never
+      // the invariant: `aiset-editor-body` lives inside the bounded
+      // `aiset-editor-scroll`, so ANY positive scroll puts its top above
+      // the viewport edge and the difference is CLIPPED —
+      // "scrolled up behind the pinned chrome" is exactly
+      // `bodyTop < scrollTop` (the chrome's bottom boundary), while
+      // `bodyTop < validateTop` demands the flick also EXCEED
+      // THE ENTIRE CHROME HEIGHT. §15's ui-3 ruling grows the
+      // pinned chrome by a 45 px quick-command line (measured,
+      // 63-cell reserve re-measurement), so a body that starts 45 px LOWER
+      // cannot clear the form top with the case's
+      // 150 px flick — and the ACTUAL requirement still holds to the pixel,
+      // as the two chrome assertions above and the three below show.
+      // NON-VACUITY, MEASURED (a throwaway probe over both shapes):
+      // the pinned 1600×480 case gives scrollTop 189 → 189 and body
+      // 189 → 39, so the exact-movement clause and the strict
+      // inequality below are BOTH true; the fallback
+      // 360×260 case gives scrollTop 0 → 0 and body 272 → 142, so the
+      // inequality is FALSE there — in the one-scroller
+      // shape the body starts BELOW the viewport top and a 150 px
+      // flick does not lift it past it. Only a genuinely
+      // split (chrome-over-viewport) layout therefore passes, which is a
+      // STRICTER discriminator than the line the retarget replaced.
+      final bodyTop = rect(tester, 'aiset-editor-body').top;
+      expect(bodyTopBefore - bodyTop, closeTo(150, 0.01),
+          reason: 'the flick was consumed by the tree scroll in full, so '
+              'the claim below describes real movement');
+      expect(bodyTop, lessThan(scrollTopBefore),
+          reason: 'the body content scrolled up BEHIND the pinned chrome '
+              '(the chrome bottom edge IS the viewport top edge)');
+      expect(rect(tester, 'aiset-editor-scroll').top,
+          closeTo(scrollTopBefore, 0.01),
+          reason: 'and the viewport boundary itself is pinned: the '
+              'body went under a FIXED edge, the edge did not follow the body');
     });
 
     testWidgets('on a surface TALLER than the content nothing moves '

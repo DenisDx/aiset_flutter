@@ -479,3 +479,52 @@ tree MUST NOT destroy its editing buffer (same rule §17 sets for fields).
 Reference: `proposal_ui_update1.md` §8 and §6 (dirty guard), §2 (the presentation
 seam); the existing commit sites are `applyOperations` and `importDocument`
 in `packages/aiset_core/lib/src/pipeline/service.dart`.
+
+## §40 amendment: icon-only quick/tool buttons are allowed where the label is reachable by tooltip
+
+Affected: SPEC.md §40 ("Every interactive control MUST expose a localized platform
+tooltip on long press and hover and publish its hint to accessibility. **It also has a
+visible label and semantics value**; disabled state, errors and progress remain
+perceivable without the hint.").
+
+Approval: user instruction 2026-12-12, verbatim intent — "иконки
+используем если материал подключен, иначе - просто символы. Мы так уже
+делали"; and "Внесите в SPEC_.md поправку к §40: допустимы 'быстрые
+кнопки' / tool buttons в панелях, для них можно использовать только иконку, и
+текст должен быть доступен в tooltip (при лонг тап или hover в зависимости от
+платформы)."
+
+State: confirmed requirement (not yet implemented — recorded before the
+ui-3 code that uses it, as the round rule requires).
+
+Change: a small class of controls — **quick buttons ("tool buttons") inside a
+panel or the command chrome, whose meaning is a single common verb and
+whose text label would dominate the row** — MAY present an icon as their ONLY
+visible content. This is a narrow exception to §40's "It also has a visible label" clause
+and to nothing else in §40. It holds ONLY when every one of these is true:
+
+1. **The label text exists and is always reachable**, even when nothing is hovered or
+   pressed: through the localized platform tooltip on long press (touch) and on hover
+   (pointer) — §40's own tooltip duty — AND published to accessibility as the control's
+   semantics label/value. A screen-reader user and a keyboard user get the text without
+   any pointer gesture; only a purely visual user ever sees icon-alone.
+2. **The icon is adaptive, mirroring the §17 presentation seam**: where a Material
+   theme/host is present the control MAY use a Material icon glyph; where it is
+   absent (a bare widgets host) it falls back to a plain localized text glyph
+   (the shipped precedent: `⧉` for copy, `+`/`−` for expand/collapse), so the
+   library never REQUIRES Material to render the control (SPEC.md §17).
+3. **Semantics and hit target are unchanged**: the control still
+   meets the ≥44 logical px touch floor and the disabled/error/state
+   rules of §40 that are NOT about the label.
+
+The exception does NOT extend to: primary/diagnostic commands whose wording is the
+information, any control where an icon would be ambiguous without a sentence, or the
+main content rows. Where a row can afford a word, §40's visible-label default
+still applies. Concretely authorized by this amendment for ui-3: the duplicate
+"Expand all"/"Collapse all" quick buttons in the editor command chrome (the
+full-word commands remain in the `Tools…` menu and in the panel headers).
+
+Reference: `proposal_ui_update1.md` §40 ruling + §7/§15 (ui-3 view-command placement);
+shipped adaptive-glyph precedents `lib/l10n/app_en.arb` `glyphCopy`/`glyphExpanded`/`glyphCollapsed`
+and `test/editor_chrome_tooltip_test.dart`; the seam's host-capability probe
+`AisetChrome.modeOf` (`lib/src/widgets/chrome_presentation.dart`).

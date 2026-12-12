@@ -734,7 +734,7 @@ void main() {
       // with it the `sectionDocumentTools`/`hintDocumentTools`
       // pair it painted. The keys are reported as
       // dead ARB candidates rather than deleted here
-      // (deleting them would move the 249 parity gate and must
+      // (deleting them would move the 261 parity gate and must
       // stay one atomic ARB chore).
       expect(key('document-menu'), findsNothing,
           reason: 'the inline document-tools list is retired (§7)');
@@ -1117,7 +1117,7 @@ void main() {
 
   group('the ARB skeleton is the real resource table (UI-1 §C)', () {
     test('UI1-ARB-01: the .arb table, the generated getters and the goldens '
-        'agree on every key, and the count is 249 (132 baseline + 11 UI-1 + 10 UI-2a + 21 UI-2b + 13 UI-3 '
+        'agree on every key, and the count is 261 (132 baseline + 11 UI-1 + 10 UI-2a + 21 UI-2b + 13 UI-3 '
         '+ 27 UI-4a + 14 UI-5 + 4 import-review row-3 keys '
         '(importActionMerge, importSecretsOutcome, importShowDetails, importHideDetails) '
         '+ 4 toolbar-emphasis keys '
@@ -1127,7 +1127,13 @@ void main() {
         '+ 2 copy-affordance keys (glyphCopy, copyAll, `proposal_ui_update1.md` \u00a73) '
         '+ 8 editable-raw-source keys (actionEdit, hintEdit, hintEditDisabled, '
         'actionSave, hintSave, hintSourceValidate, hintSourceCancel, '
-        'sourceDirtyGuard, `proposal_ui_update1.md` \u00a78))', () {
+        'sourceDirtyGuard, `proposal_ui_update1.md` \u00a78) '
+        '+ 12 view-command keys (actionExpandAll, hintExpandAll, '
+        'glyphExpandAll, actionCollapseAll, hintCollapseAll, glyphCollapseAll, '
+        'actionShowAbsent, actionHideAbsent, hintShowAbsent, '
+        'actionValuesAsText, actionValuesAsTree, hintValuesAsText, '
+        'report1/AISET-3 + report2/AISET-6 + amendment 15, ruling '
+        '`SPEC_.md` icon-only quick buttons))', () {
       final chrome = lookupAppLocalizations(const Locale('en'));
       // Text-identity for the 11 UI-1 keys + the 4 toolbar-emphasis
       // keys + the 3 technical-details keys (the same shape the
@@ -1187,6 +1193,30 @@ void main() {
           'hintSourceCancel',
         if (chrome.sourceDirtyGuard != AisetEditorStrings.sourceDirtyGuard)
           'sourceDirtyGuard',
+        if (chrome.actionExpandAll != AisetEditorStrings.actionExpandAll)
+          'actionExpandAll',
+        if (chrome.hintExpandAll != AisetEditorStrings.hintExpandAll)
+          'hintExpandAll',
+        if (chrome.glyphExpandAll != AisetEditorStrings.glyphExpandAll)
+          'glyphExpandAll',
+        if (chrome.actionCollapseAll != AisetEditorStrings.actionCollapseAll)
+          'actionCollapseAll',
+        if (chrome.hintCollapseAll != AisetEditorStrings.hintCollapseAll)
+          'hintCollapseAll',
+        if (chrome.glyphCollapseAll != AisetEditorStrings.glyphCollapseAll)
+          'glyphCollapseAll',
+        if (chrome.actionShowAbsent != AisetEditorStrings.actionShowAbsent)
+          'actionShowAbsent',
+        if (chrome.actionHideAbsent != AisetEditorStrings.actionHideAbsent)
+          'actionHideAbsent',
+        if (chrome.hintShowAbsent != AisetEditorStrings.hintShowAbsent)
+          'hintShowAbsent',
+        if (chrome.actionValuesAsText != AisetEditorStrings.actionValuesAsText)
+          'actionValuesAsText',
+        if (chrome.actionValuesAsTree != AisetEditorStrings.actionValuesAsTree)
+          'actionValuesAsTree',
+        if (chrome.hintValuesAsText != AisetEditorStrings.hintValuesAsText)
+          'hintValuesAsText',
       ];
       expect(mismatches, isEmpty,
           reason: 'the new goldens equal the generated AppLocalizations');
@@ -1213,15 +1243,15 @@ void main() {
           .map((m) => m.group(1)!)
           .toSet();
 
-      expect(arbKeys.length, 249,
-          reason: 'the ARB carries 132+11+10+21+13+27+14+4+4+3+2+8 keys');
-      expect(getters.length, 249,
-          reason: 'the generated class carries 249 getters');
+      expect(arbKeys.length, 261,
+          reason: 'the ARB carries 132+11+10+21+13+27+14+4+4+3+2+8+12 keys');
+      expect(getters.length, 261,
+          reason: 'the generated class carries 261 getters');
       expect(getters, equals(arbKeys),
           reason: 'every ARB key has a getter and no getter '
               'exists without an ARB entry');
-      expect(goldenNames.length, 249,
-          reason: 'the goldens table carries 249 keys');
+      expect(goldenNames.length, 261,
+          reason: 'the goldens table carries 261 keys');
       expect(goldenNames, equals(arbKeys),
           reason: 'the parity table names exactly the ARB keys');
     });

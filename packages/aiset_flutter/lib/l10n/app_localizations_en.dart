@@ -445,6 +445,46 @@ class AppLocalizationsEn extends AppLocalizations {
       'Save or discard your staged changes before editing the raw source — a raw save replaces the whole document.';
 
   @override
+  String get actionExpandAll => 'Expand all';
+
+  @override
+  String get hintExpandAll =>
+      'Show every container and its children in the tree';
+
+  @override
+  String get glyphExpandAll => '⊞';
+
+  @override
+  String get actionCollapseAll => 'Collapse all';
+
+  @override
+  String get hintCollapseAll =>
+      'Hide the children of every container in the tree';
+
+  @override
+  String get glyphCollapseAll => '⊟';
+
+  @override
+  String get actionShowAbsent => 'Show absent keys';
+
+  @override
+  String get actionHideAbsent => 'Hide absent keys';
+
+  @override
+  String get hintShowAbsent =>
+      'List declared keys that the document does not store yet, so they can be created by title';
+
+  @override
+  String get actionValuesAsText => 'Show values as text';
+
+  @override
+  String get actionValuesAsTree => 'Show values as fields';
+
+  @override
+  String get hintValuesAsText =>
+      'Read every stored value as plain text instead of an editing field';
+
+  @override
   String get actionOperations => 'Tools…';
 
   @override

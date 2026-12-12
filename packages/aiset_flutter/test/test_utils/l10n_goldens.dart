@@ -564,6 +564,58 @@ abstract final class AisetEditorStrings {
   static const String sourceDirtyGuard =
       'Save or discard your staged changes before editing the raw source — a raw save replaces the whole document.';
 
+  // -- round ui-3: the four view commands (`proposal_ui_update1.md` §7
+  //    + report1/AISET-3, report2/AISET-6 + the amendment-15
+  //    values-as-text view the coordinator found UI-less on disk).
+
+  /// UI-3 §7 (actionExpandAll).
+  static const String actionExpandAll =
+      'Expand all';
+
+  /// UI-3 §7 (hintExpandAll).
+  static const String hintExpandAll =
+      'Show every container and its children in the tree';
+
+  /// UI-3 §7 (glyphExpandAll).
+  static const String glyphExpandAll =
+      '⊞';
+
+  /// UI-3 §7 (actionCollapseAll).
+  static const String actionCollapseAll =
+      'Collapse all';
+
+  /// UI-3 §7 (hintCollapseAll).
+  static const String hintCollapseAll =
+      'Hide the children of every container in the tree';
+
+  /// UI-3 §7 (glyphCollapseAll).
+  static const String glyphCollapseAll =
+      '⊟';
+
+  /// UI-3 §7 (actionShowAbsent).
+  static const String actionShowAbsent =
+      'Show absent keys';
+
+  /// UI-3 §7 (actionHideAbsent).
+  static const String actionHideAbsent =
+      'Hide absent keys';
+
+  /// UI-3 §7 (hintShowAbsent).
+  static const String hintShowAbsent =
+      'List declared keys that the document does not store yet, so they can be created by title';
+
+  /// UI-3 §7 (actionValuesAsText).
+  static const String actionValuesAsText =
+      'Show values as text';
+
+  /// UI-3 §7 (actionValuesAsTree).
+  static const String actionValuesAsTree =
+      'Show values as fields';
+
+  /// UI-3 §7 (hintValuesAsText).
+  static const String hintValuesAsText =
+      'Read every stored value as plain text instead of an editing field';
+
   // -- slice UI-1: the operations overflow and the panel scaffold
   //    (`SPEC.md` amendment 14, stage-4 §D0) -------------------------
 

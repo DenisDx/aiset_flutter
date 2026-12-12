@@ -25,16 +25,35 @@ import 'test_utils/tools_menu.dart';
 // family used to address (`toolbar-document`, `toolbar-operations`) are
 // GONE. What each case is the authority for:
 //
-//  * TT-01 the six controls, in order, and the two retired keys absent;
+//  * TT-01 the six controls, in order, and the two retired keys absent.
+//    UI-3 GROWS THE TOOLBAR, NOT THE RUN: §15's quick squares are
+//    a SEPARATE line, so TT-01's six, TT-02/TT-03's equal widths and
+//    TT-10/TT-11's wrap arithmetic are UNCHANGED by design — and
+//    `U3-ROW-01` in `editor_ui3_view_commands_test.dart` proves the
+//    squares are not `Wrap` children. A build that appended them to
+//    `_ToolbarRow.controls` would break TT-02/TT-03 HERE, which is
+//    the point (the placement ruling is test-enforced).
 //  * TT-02/TT-03 EQUAL WIDTH at one width and across the width x
 //    text-scalar grid, with an INDEPENDENT natural-width measurement that
 //    proves the floor did real work (so the equality cannot be six
 //    accidentally-equal labels);
 //  * TT-04 emphasis is carried by COLOUR at one identical width;
-//  * TT-05/TT-06 `Tools...` opens the five §7 entries, Reload is not
-//    one of them, and inside the editor the presentation is FLOATING on
-//    both real paths (the theatre for a bare host, the host route
-//    under Material chrome);
+//  * TT-05/TT-06 `Tools...` opens §7's FIVE entries plus the FOUR
+//    view commands of `proposal_ui_update1.md` §15's ui-3 ruling —
+//    NINE in the ruling's order — Reload is still NOT one of them, and
+//    inside the editor the presentation is FLOATING on both real paths
+//    (the theatre for a bare host, the host route under Material chrome).
+//    UI-3 RETARGET: the case grew from "exactly the five" to
+//    "exactly the nine" BY DERIVATION FROM §15, and every per-command
+//    assertion the five carried survives (labels, order witness, and
+//    Reload's absence, now asserted against the nine-row
+//    list rather than the five-row one). `ToolsMenu.entryKeys`
+//    deliberately STILL MEANS §7's five (UI1-DOC-01 pins that count,
+//    and §7's five are still exactly five); §15's four are
+//    `ToolsMenu.viewEntryKeys` and the whole menu is
+//    `ToolsMenu.allEntryKeys`. `ToolsMenu.expectOpen`/`expectClosed`
+//    iterate all nine, which makes every caller in
+//    the suites this round may not edit STRICTER, never weaker.
 //  * TT-07/TT-08/TT-09 the §7 promise, MEASURED: the open menu moves no
 //    chrome rect, and dismissing restores the prior geometry
 //    pixel-for-pixel; the surface itself is required to be on-screen and
@@ -134,6 +153,29 @@ void main() {
         for (final name in ToolbarRow.keys) tester.getSize(keyName(name)).width
       ];
 
+  /// The MEMBERSHIP of the measured group: how many children the command
+  /// `Wrap` actually holds.
+  ///
+  /// WHY THIS IS PART OF THE EQUAL-WIDTH CLAIM AND NOT OF TT-01.
+  /// `sixWidths` compares the SIX CONTROLS BY NAME, so it
+  /// stays green when a seventh and eighth control JOIN the
+  /// measured group — the equality of the original
+  /// six is unaffected while the group's shared width
+  /// has silently changed for everyone. §7's law is
+  /// "the GROUP is sized to its widest label", so the group's size is
+  /// part of what TT-02/TT-03 measure. This is also the
+  /// assertion that makes §15's placement ruling ("their own row,
+  /// NOT the run") enforced by the toolbar suite rather than
+  /// only by `editor_ui3_view_commands_test`: a build that
+  /// appends the quick squares to `_ToolbarRow.controls`
+  /// fails HERE (mutation MUT-V-IN-ROW, which the
+  /// by-name width comparison alone provably survived).
+  int measuredGroupSize(WidgetTester tester) => tester
+      .widget<Wrap>(find.ancestor(
+          of: keyName('toolbar-tools'), matching: find.byType(Wrap)))
+      .children
+      .length;
+
   /// The painted centre-line of the run [name] sits on.
   double runCentre(WidgetTester tester, String name) =>
       tester.getRect(keyName(name)).center.dy;
@@ -216,6 +258,13 @@ void main() {
       final widths = sixWidths(tester);
       expect(widths.toSet(), hasLength(1),
           reason: 'all six are exactly one width: $widths');
+      // THE GROUP IS SIX, not "six of a larger
+      // group": §15's quick squares have their own line, and an
+      // equal-width law stated over the wrong group is no law at all.
+      expect(measuredGroupSize(tester), 6,
+          reason: 'the measured group is EXACTLY §7\'s six controls '
+              '(see measuredGroupSize: this is what §15\'s placement '
+              'ruling pins in THIS suite)');
 
       // NON-VACUITY, measured independently of the row's own
       // arithmetic: `Reload` and `Tools…` need far less
@@ -250,6 +299,11 @@ void main() {
           final widths = sixWidths(tester);
           expect(widths.toSet(), hasLength(1),
               reason: '§7 equal width holds on $tag: $widths');
+          expect(measuredGroupSize(tester), 6,
+              reason: 'and the measured group is still §7\'s six on $tag — '
+                  'no control may join the run without re-measuring the '
+                  'shared width for all (§15 put the quick squares '
+                  'OUTSIDE the run)');
           final form = tester.getRect(keyName('aiset-editor-tree'));
           for (final name in ToolbarRow.keys) {
             final r = tester.getRect(keyName(name));
@@ -319,17 +373,58 @@ void main() {
   // -- TT-05/TT-06: the menu and its presentation mode ----------------------
 
   group('TT-05/TT-06 Tools... opens the §7 menu through the seam', () {
-    testWidgets('the menu holds exactly the five §7 entries and Reload is not '
-        'one of them', (tester) async {
+    testWidgets('the menu holds EXACTLY §7\'s five entries then '
+        '§15\'s four view commands (nine, in the ruling\'s order) and Reload '
+        'is still not one of them', (tester) async {
+      // DERIVED FROM §7 + §15 (the anti-circularity rule): the
+      // expected nine-row list and its order were
+      // written from the ruling before this ran. §7 froze
+      // five (Source · Export · Import · Doctor · LKG, Reload deliberately
+      // excluded); §15 appends four in its own stated order
+      // (Expand all · Collapse all · absent keys · values as
+      // text). The count and the order are the contract; the
+      // per-command assertions below are the ones ui-r2b shipped for
+      // the first five, kept intact.
       await pumpEditor(tester, width: 1280, height: 900);
       ToolsMenu.expectClosed(tester);
       await ToolsMenu.open(tester);
       ToolsMenu.expectOpen(tester);
 
+      // THE COUNT, measured over the seam's POSITIONAL row keys so a
+      // tenth row could not hide from a name-addressing assertion.
+      final positions = <String>[
+        for (var i = 0; i < 12; i++) 'chrome-menu-item:toolbar-tools:$i',
+      ];
+      expect(
+          positions.where((String n) => keyName(n).evaluate().isNotEmpty).length,
+          9,
+          reason: '§15 grows §7\'s five-entry menu to NINE, and no further');
+
+      // THE ORDER: row i IS allEntryKeys[i].
+      for (var i = 0; i < ToolsMenu.allEntryKeys.length; i++) {
+        expect(
+            find
+                .descendant(of: keyName(positions[i]),
+                    matching: ToolsMenu.entry(tester, ToolsMenu.allEntryKeys[i]))
+                .evaluate()
+                .length,
+            1,
+            reason: 'row $i is `${ToolsMenu.allEntryKeys[i]}` (§7\'s five first, '
+                'then §15\'s four in the ruling\'s order)');
+      }
+
       for (final entryKey in ToolsMenu.entryKeys) {
         expect(ToolsMenu.entryLabel(tester, entryKey),
             ToolsMenu.labelOf(entryKey),
             reason: '$entryKey paints its §7 label');
+      }
+      // §15's four, from the same helper family (their
+      // own behaviour is `editor_ui3_view_commands_test`'s; this
+      // case owns the MENU'S membership, which is §7 + §15).
+      for (final entryKey in ToolsMenu.viewEntryKeys) {
+        expect(ToolsMenu.entryLabel(tester, entryKey),
+            ToolsMenu.labelOf(entryKey),
+            reason: '$entryKey paints its §15 label');
       }
       // §7's order, top to bottom.
       expect(
@@ -347,7 +442,23 @@ void main() {
               .evaluate()
               .length,
           0,
-          reason: 'Reload is NOT a Tools... entry (R4/§6/§7)');
+          reason: 'Reload is NOT a Tools... entry (R4/§6/§7) — asserted '
+              'against the NINE-row list: §15 added view commands, '
+              'it did not move Reload back in');
+      // THE STRENGTHENED FORM OF THE SAME CLAIM: nine stable
+      // keys, none of them a reload key. A text scan alone would pass
+      // on a menu that renamed the entry.
+      expect(ToolsMenu.allEntryKeys, isNot(contains('toolbar-reload')),
+          reason: 'the §15 list carries Reload in neither half');
+      for (final name in const [
+        'toolbar-reload',
+        'operations-reload',
+        'view-reload',
+      ]) {
+        expect(ToolsMenu.entry(tester, name), findsNothing,
+            reason: 'no row of the open nine-row menu is addressed by '
+                'the retired/rejected key `$name`');
+      }
       expect(tester.takeException(), isNull);
     });
 
@@ -581,15 +692,24 @@ void main() {
   // -- TT-12/TT-13: the entries and their lifetime --------------------------
 
   group('TT-12/TT-13 the §7 entry keys survive the popup and leave with it', () {
-    testWidgets('every §7 entry is addressed by its shipped key while the '
-        'menu is open', (tester) async {
+    testWidgets('every entry — §7\'s five AND §15\'s four — is addressed by '
+        'its own stable key while the menu is open', (tester) async {
       await pumpEditor(tester, width: 1280, height: 900);
       await ToolsMenu.open(tester);
-      for (final entryKey in ToolsMenu.entryKeys) {
+      // UI-3 STRENGTHENING, NOT A RETARGET: this case existed
+      // because the seam keys rows positionally and a §7
+      // reorder could otherwise silently repoint a slice
+      // suite. §15 adds four rows to the SAME menu, so the hazard the
+      // case guards grew, and iterating the nine
+      // (`allEntryKeys`) rather than the five is the meaning-preserving
+      // direction: each of §7's five is still asserted by name, and
+      // §15's four are now covered by the same rule.
+      for (final entryKey in ToolsMenu.allEntryKeys) {
         expect(ToolsMenu.entry(tester, entryKey), findsOneWidget,
-            reason: '$entryKey still addresses the SAME affordance §7 moved '
-                'into the menu - the entry keys were kept precisely so '
-                'the slice suites keep working');
+            reason: '$entryKey addresses the SAME affordance §7/§15 placed '
+                'in the menu - the entry keys exist so the '
+                'slice suites keep working, and a reorder must not be able '
+                'to repoint one');
         expect(
             tester
                 .widget<Semantics>(ToolsMenu.entry(tester, entryKey))

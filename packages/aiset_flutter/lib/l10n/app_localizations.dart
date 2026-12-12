@@ -934,6 +934,78 @@ abstract class AppLocalizations {
   /// **'Save or discard your staged changes before editing the raw source — a raw save replaces the whole document.'**
   String get sourceDirtyGuard;
 
+  /// The `Tools…` menu entry that opens every container in the tree (report2/AISET-6; controller `expandAll()`). Its word form lives in the menu; the quick toolbar button (key `toolbar-expand-all`) shows `glyphExpandAll` and names itself with `hintExpandAll` (the `SPEC_.md` icon-only quick-button amendment).
+  ///
+  /// In en, this message translates to:
+  /// **'Expand all'**
+  String get actionExpandAll;
+
+  /// The hint BOTH the `Tools…` Expand-all menu entry AND the `toolbar-expand-all` quick button publish to semantics and show as the long-press/hover tooltip (amendment 40: one resource, so the two duplicates can never drift).
+  ///
+  /// In en, this message translates to:
+  /// **'Show every container and its children in the tree'**
+  String get hintExpandAll;
+
+  /// The visible text glyph of the `toolbar-expand-all` quick button (a small square command in the pinned command row). A TEXT glyph, never a Material `Icons.*` symbol: the library renders bare and must not require Material (SPEC.md §17). Shipped precedent: `glyphCopy` and `glyphExpanded`/`glyphCollapsed`. The full word stays reachable through `hintExpandAll` (tooltip + semantics).
+  ///
+  /// In en, this message translates to:
+  /// **'⊞'**
+  String get glyphExpandAll;
+
+  /// The `Tools…` menu entry that closes every container in the tree (report2/AISET-6; controller `collapseAll()`). Word form in the menu; the quick toolbar button (key `toolbar-collapse-all`) shows `glyphCollapseAll` and names itself with `hintCollapseAll`.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse all'**
+  String get actionCollapseAll;
+
+  /// The hint BOTH the `Tools…` Collapse-all menu entry AND the `toolbar-collapse-all` quick button publish to semantics and show as the long-press/hover tooltip (amendment 40; one resource shared by the duplicate).
+  ///
+  /// In en, this message translates to:
+  /// **'Hide the children of every container in the tree'**
+  String get hintCollapseAll;
+
+  /// The visible text glyph of the `toolbar-collapse-all` quick button. Same rule as `glyphExpandAll`: a TEXT glyph, never a Material `Icons.*` symbol (SPEC.md §17); the word is reachable through `hintCollapseAll`.
+  ///
+  /// In en, this message translates to:
+  /// **'⊟'**
+  String get glyphCollapseAll;
+
+  /// The `Tools…` menu entry that turns on the declared-but-absent view (report1/AISET-3; controller `showAbsent`). A label-FLIP pair with `actionHideAbsent`, the shipped technical-details precedent.
+  ///
+  /// In en, this message translates to:
+  /// **'Show absent keys'**
+  String get actionShowAbsent;
+
+  /// The ON state of the `Tools…` absent-keys toggle (`actionShowAbsent` is its OFF state).
+  ///
+  /// In en, this message translates to:
+  /// **'Hide absent keys'**
+  String get actionHideAbsent;
+
+  /// The ONE hint resource both states of the absent-keys toggle publish to semantics and show on long press/hover (amendment 40: the state names itself, the hint stays stable and is translated once).
+  ///
+  /// In en, this message translates to:
+  /// **'List declared keys that the document does not store yet, so they can be created by title'**
+  String get hintShowAbsent;
+
+  /// The `Tools…` menu entry that turns on the amendment-15 values-as-text view (controller `valuesAsText`). A label-FLIP pair with `actionValuesAsTree`; the coordinator found it on disk to have the SAME defect as report1/AISET-3 (getter+setter+notify exist, no widget writes it).
+  ///
+  /// In en, this message translates to:
+  /// **'Show values as text'**
+  String get actionValuesAsText;
+
+  /// The ON state of the values-as-text toggle (`actionValuesAsText` is its OFF state, the field editor).
+  ///
+  /// In en, this message translates to:
+  /// **'Show values as fields'**
+  String get actionValuesAsTree;
+
+  /// The ONE hint resource both states of the values-as-text toggle publish to semantics and show on long press/hover (amendment 40). Masking rules of the `SPEC_.md` amendment 44 apply to whatever this view renders.
+  ///
+  /// In en, this message translates to:
+  /// **'Read every stored value as plain text instead of an editing field'**
+  String get hintValuesAsText;
+
   /// The label of the single `toolbar-tools` overflow command that opens the document-operations menu (`proposal_ui_update1.md` §7): the raw Source view, Export JSON5, Import JSON5, Doctor and Last known good. It replaces the two former inline overflow buttons, so the label stays short and the full content is named by `hintOperations`.
   ///
   /// In en, this message translates to:

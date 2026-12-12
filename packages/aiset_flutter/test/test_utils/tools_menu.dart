@@ -38,6 +38,35 @@ abstract final class ToolsMenu {
   /// The §D0/§7 entry order: Source · Export · Import ·
   /// Doctor · Last known good. Reload is NOT here — §6/§7 made it a
   /// primary-row button.
+  ///
+  /// UI-3 RETARGET, AND WHY THIS LIST IS STILL FIVE.
+  /// `proposal_ui_update1.md` §15's ui-3 ruling grows the menu from five
+  /// entries to NINE by appending the four view commands. The menu's
+  /// TOTAL membership is [allEntryKeys]; this list is
+  /// specifically "§7's five document/diagnostic commands", and it
+  /// stays that for two reasons, neither of them convenience:
+  ///
+  ///  * `editor_ui1_scaffold_test` UI1-DOC-01 pins
+  ///    `ToolsMenu.entryKeys.length == 5` with the reason naming §7's five
+  ///    commands. That file is NOT this round's to edit, and its
+  ///    claim is TRUE as stated: §7's five are
+  ///    still exactly five, still in that order, still each with
+  ///    its own label/hint/enablement assertion. Widening
+  ///    [entryKeys] would have made a §7 statement silently mean a
+  ///    §15 one — the exact "key exists, meaning moved"
+  ///    class this project's fact 11 warns about;
+  ///  * the per-command maps below ([labelOf],
+  ///    [enabledHintOf], [disabledHintOf]) are keyed on §7's five plus
+  ///    §15's four, so a caller that wants the whole menu asks for
+  ///    [allEntryKeys] and a caller that wants §7's contract asks for
+  ///    [entryKeys]. The two questions are different and now have
+  ///    different names.
+  ///
+  /// [expectOpen]/[expectClosed] iterate the WHOLE
+  /// [allEntryKeys]: every suite that calls them, including
+  /// the ones this round may not edit, therefore gets
+  /// STRICTER coverage (9 rows must exist while open and 9 must be
+  /// gone when dismissed), never weaker.
   static const List<String> entryKeys = <String>[
     'toolbar-source',
     'operations-export',
@@ -46,15 +75,64 @@ abstract final class ToolsMenu {
     'operations-lkg',
   ];
 
-  /// The `AisetEditorStrings` golden an entry must paint, i.e. the
-  /// unambiguous address of the command behind the retired key.
+  /// The four view commands §15's ui-3 ruling appends, in the
+  /// ruling's own order: Expand all · Collapse all ·
+  /// Show/Hide absent keys · Show values as text/fields.
+  ///
+  /// All four are ALWAYS ENABLED (§15: read-only view commands that
+  /// touch no stored data), so none of them has a
+  /// [disabledHintOf] entry and a future change that gives one a
+  /// disabled hint is a contract change, not a hint change.
+  static const List<String> viewEntryKeys = <String>[
+    'view-expand-all',
+    'view-collapse-all',
+    'view-show-absent',
+    'view-values-as-text',
+  ];
+
+  /// The whole menu, in painted order (§7's five, then
+  /// §15's four). A case that asserts the menu's
+  /// MEMBERSHIP or its SIZE asserts against this list.
+  static const List<String> allEntryKeys = <String>[
+    ...entryKeys,
+    ...viewEntryKeys,
+  ];
+
+  /// The `AisetEditorStrings` golden an entry must paint in its
+  /// REST state, i.e. the unambiguous address of the command behind
+  /// the retired key.
+  ///
+  /// For the two §15 label-FLIP pairs this is the OFF
+  /// state (`actionShowAbsent`, `actionValuesAsText`); their ON
+  /// state is [labelOnOf]. The flip is the shipped
+  /// `detailsTechnicalShow`/`detailsTechnicalHide` precedent
+  /// (§15: the seam's `AisetChromeMenuItem` has no checked state,
+  /// so the label names what the NEXT press does).
   static String labelOf(String entryKey) => switch (entryKey) {
         'toolbar-source' => AisetEditorStrings.actionShowSource,
         'operations-export' => AisetEditorStrings.actionExport,
         'operations-import' => AisetEditorStrings.actionImport,
         'operations-doctor' => AisetEditorStrings.actionDoctor,
         'operations-lkg' => AisetEditorStrings.actionLkg,
+        'view-expand-all' => AisetEditorStrings.actionExpandAll,
+        'view-collapse-all' => AisetEditorStrings.actionCollapseAll,
+        'view-show-absent' => AisetEditorStrings.actionShowAbsent,
+        'view-values-as-text' => AisetEditorStrings.actionValuesAsText,
         _ => throw ArgumentError('unknown Tools… entry key: $entryKey'),
+      };
+
+  /// The golden an entry paints in its ON state, or `null` for an entry
+  /// with no two-state label.
+  ///
+  /// Only the two §15 toggles have one, and the pair is
+  /// deliberately ONE resource each for the hint
+  /// ([enabledHintOf] never changes with the state): that identity is
+  /// what makes "the tooltip says what the screen reader hears" true in
+  /// both states without a second string per state.
+  static String? labelOnOf(String entryKey) => switch (entryKey) {
+        'view-show-absent' => AisetEditorStrings.actionHideAbsent,
+        'view-values-as-text' => AisetEditorStrings.actionValuesAsTree,
+        _ => null,
       };
 
   /// The semantics label (the ARB hint) the entry publishes while
@@ -66,6 +144,10 @@ abstract final class ToolsMenu {
         'operations-import' => AisetEditorStrings.hintImport,
         'operations-doctor' => AisetEditorStrings.hintDoctor,
         'operations-lkg' => AisetEditorStrings.hintLkg,
+        'view-expand-all' => AisetEditorStrings.hintExpandAll,
+        'view-collapse-all' => AisetEditorStrings.hintCollapseAll,
+        'view-show-absent' => AisetEditorStrings.hintShowAbsent,
+        'view-values-as-text' => AisetEditorStrings.hintValuesAsText,
         _ => null,
       };
 
@@ -78,6 +160,17 @@ abstract final class ToolsMenu {
         'operations-lkg' => AisetEditorStrings.hintLkgDisabled,
         _ => null,
       };
+
+  /// The ARB RESOURCE BEHIND A COMMAND, for every
+  /// entry of the menu: the shared definition the
+  /// menu entry and the quick button both read, so
+  /// the §40 amendment's condition 1 ("one label text, reachable on
+  /// every surface") is pinned against ONE copy of the string rather
+  /// than three typed copies that could each drift.
+  static String goldenHint(String entryKey) =>
+      enabledHintOf(entryKey) ??
+      (throw ArgumentError(
+          'entry $entryKey has no persistent enabled hint golden'));
 
   static Finder key(String name) =>
       find.byKey(ValueKey<String>(name), skipOffstage: false);
@@ -193,21 +286,44 @@ abstract final class ToolsMenu {
   /// commands), so the suites that used to find
   /// `operations-*` keys inline must now assert their absence
   /// deliberately rather than by accident.
+  ///
+  /// Iterates [allEntryKeys] (§7's five PLUS §15's four): see
+  /// [expectOpen] for why strengthening the shared helper is
+  /// the retarget that preserves every caller's meaning.
   static void expectClosed(WidgetTester tester) {
     expect(list(), findsNothing, reason: 'the Tools… menu is closed');
-    for (final entryKey in entryKeys) {
+    for (final entryKey in allEntryKeys) {
       expect(entry(tester, entryKey), findsNothing,
           reason: '`$entryKey` exists only while the menu is open (§7)');
     }
   }
 
-  /// Asserts the menu is open with all five §7 entries.
+  /// Asserts the menu is open with all of its entries: §7's
+  /// five document/diagnostic commands and the four §15
+  /// view commands.
+  ///
+  /// THE RETARGET, STATED: ui-r2b delivered this helper as "the five
+  /// §7 entries". §15 grows the menu to nine, so a helper that
+  /// kept listing five would now UNDER-assert on every caller — including
+  /// the suites this round is not permitted to edit
+  /// (`editor_chrome_tooltip_test`, `editor_pinned_chrome_ui1_test`,
+  /// `editor_toolbar_keyboard_tb_test`, `editor_ui1_scaffold_test`), all of
+  /// which call [expectOpen]/[expectClosed] to mean "the whole menu is
+  /// there" / "none of it is left". Widening the ITERATED LIST
+  /// therefore strengthens every one of those cases (9 rows must
+  /// exist while open; 9 must be gone after a dismissal) and retires no
+  /// assertion — the meaning-preserving direction of the retarget
+  /// rule. The per-command assertions of the original five
+  /// (label, hint, enablement, "Reload is NOT among
+  /// them") live in TT-05/TT-12 and are asserted against the
+  /// nine-entry list below.
   static void expectOpen(WidgetTester tester) {
     expect(list(), findsOneWidget,
         reason: 'the seam mounted the Tools… list');
-    for (final entryKey in entryKeys) {
+    for (final entryKey in allEntryKeys) {
       expect(entry(tester, entryKey), findsOneWidget,
-          reason: '$entryKey (${labelOf(entryKey)}) is an entry of the menu');
+          reason: '$entryKey (${labelOf(entryKey)}) is an entry of the '
+              'menu (§7 + §15)');
     }
   }
 }
@@ -239,4 +355,61 @@ abstract final class ToolbarRow {
     await controller.stageOperation(const AisetOperation(
         kind: AisetOperationKind.set, path: '/ui/volume', valueText: '7'));
   }
+}
+
+/// The two quick view commands of `proposal_ui_update1.md` §15's ui-3
+/// ruling, as a test address: the small square glyph buttons that
+/// DUPLICATE `view-expand-all`/`view-collapse-all` in the pinned command
+/// chrome (the user asked for one-tap access on a large tree).
+///
+/// WHY THE NAMES LIVE HERE AND NOT IN EACH SUITE. The §40 amendment's
+/// condition 1 is satisfied by ONE resource
+/// (`hintExpandAll`) serving THREE surfaces at once: the menu
+/// entry's hint, the quick button's semantics label and the quick
+/// button's tooltip. A suite that retyped the sentence
+/// would test its own copy; a suite that reads
+/// [hintOf] tests the resource, and the
+/// duplicate-consistency case (U3-DUP) can then state the identity
+/// "menu hint == button semantics == the golden" as ONE
+/// expression over both addresses.
+abstract final class QuickRow {
+  /// The row's own key, on the `Wrap` that holds the pair — the
+  /// address a geometry case measures to prove the line
+  /// exists and is not inside §7's measured run.
+  static const String rowKey = 'toolbar-quick-commands';
+
+  /// The two buttons, in the ruling's painted order
+  /// (`Expand all` first, then `Collapse all`, exactly as
+  /// §15 lists them and as `viewEntryKeys` orders the menu pair).
+  static const List<String> keys = <String>[
+    'toolbar-expand-all',
+    'toolbar-collapse-all',
+  ];
+
+  /// The menu entry each button duplicates (§15:
+  /// "both pairs drive the SAME `controller.expandAll()`/
+  /// `collapseAll()`, so they can never diverge in state").
+  static String menuEntryOf(String quickKey) => switch (quickKey) {
+        'toolbar-expand-all' => 'view-expand-all',
+        'toolbar-collapse-all' => 'view-collapse-all',
+        _ => throw ArgumentError('unknown quick command key: $quickKey'),
+      };
+
+  /// The ONE ARB resource a button's semantics label AND its tooltip
+  /// both carry — the same string the paired menu entry
+  /// publishes as its hint.
+  static String hintOf(String quickKey) =>
+      ToolsMenu.enabledHintOf(menuEntryOf(quickKey))!;
+
+  /// The golden for the button's only visible content, the
+  /// localized TEXT glyph (§17: the library renders bare, so no
+  /// Material `Icons.*` symbol exists here).
+  static String glyphOf(String quickKey) => switch (quickKey) {
+        'toolbar-expand-all' => AisetEditorStrings.glyphExpandAll,
+        'toolbar-collapse-all' => AisetEditorStrings.glyphCollapseAll,
+        _ => throw ArgumentError('unknown quick command key: $quickKey'),
+      };
+
+  static Finder key(String name) =>
+      find.byKey(ValueKey<String>(name), skipOffstage: false);
 }

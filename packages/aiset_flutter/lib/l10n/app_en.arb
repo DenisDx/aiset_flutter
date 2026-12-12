@@ -560,6 +560,54 @@
   "@sourceDirtyGuard": {
     "description": "The message shown when `source-edit` is pressed while the draft holds staged operations (ui-r3 dirty guard, the user's addition recorded in proposal_ui_update1.md \u00a78): a raw save commits a WHOLE document, so keeping the draft editable at the same time would silently discard it. The command refuses with its reason instead of half-opening the editor."
   },
+  "actionExpandAll": "Expand all",
+  "@actionExpandAll": {
+    "description": "The `Tools\u2026` menu entry that opens every container in the tree (report2/AISET-6; controller `expandAll()`). Its word form lives in the menu; the quick toolbar button (key `toolbar-expand-all`) shows `glyphExpandAll` and names itself with `hintExpandAll` (the `SPEC_.md` icon-only quick-button amendment)."
+  },
+  "hintExpandAll": "Show every container and its children in the tree",
+  "@hintExpandAll": {
+    "description": "The hint BOTH the `Tools\u2026` Expand-all menu entry AND the `toolbar-expand-all` quick button publish to semantics and show as the long-press/hover tooltip (amendment 40: one resource, so the two duplicates can never drift)."
+  },
+  "glyphExpandAll": "\u229e",
+  "@glyphExpandAll": {
+    "description": "The visible text glyph of the `toolbar-expand-all` quick button (a small square command in the pinned command row). A TEXT glyph, never a Material `Icons.*` symbol: the library renders bare and must not require Material (SPEC.md \u00a717). Shipped precedent: `glyphCopy` and `glyphExpanded`/`glyphCollapsed`. The full word stays reachable through `hintExpandAll` (tooltip + semantics)."
+  },
+  "actionCollapseAll": "Collapse all",
+  "@actionCollapseAll": {
+    "description": "The `Tools\u2026` menu entry that closes every container in the tree (report2/AISET-6; controller `collapseAll()`). Word form in the menu; the quick toolbar button (key `toolbar-collapse-all`) shows `glyphCollapseAll` and names itself with `hintCollapseAll`."
+  },
+  "hintCollapseAll": "Hide the children of every container in the tree",
+  "@hintCollapseAll": {
+    "description": "The hint BOTH the `Tools\u2026` Collapse-all menu entry AND the `toolbar-collapse-all` quick button publish to semantics and show as the long-press/hover tooltip (amendment 40; one resource shared by the duplicate)."
+  },
+  "glyphCollapseAll": "\u229f",
+  "@glyphCollapseAll": {
+    "description": "The visible text glyph of the `toolbar-collapse-all` quick button. Same rule as `glyphExpandAll`: a TEXT glyph, never a Material `Icons.*` symbol (SPEC.md \u00a717); the word is reachable through `hintCollapseAll`."
+  },
+  "actionShowAbsent": "Show absent keys",
+  "@actionShowAbsent": {
+    "description": "The `Tools\u2026` menu entry that turns on the declared-but-absent view (report1/AISET-3; controller `showAbsent`). A label-FLIP pair with `actionHideAbsent`, the shipped technical-details precedent."
+  },
+  "actionHideAbsent": "Hide absent keys",
+  "@actionHideAbsent": {
+    "description": "The ON state of the `Tools\u2026` absent-keys toggle (`actionShowAbsent` is its OFF state)."
+  },
+  "hintShowAbsent": "List declared keys that the document does not store yet, so they can be created by title",
+  "@hintShowAbsent": {
+    "description": "The ONE hint resource both states of the absent-keys toggle publish to semantics and show on long press/hover (amendment 40: the state names itself, the hint stays stable and is translated once)."
+  },
+  "actionValuesAsText": "Show values as text",
+  "@actionValuesAsText": {
+    "description": "The `Tools\u2026` menu entry that turns on the amendment-15 values-as-text view (controller `valuesAsText`). A label-FLIP pair with `actionValuesAsTree`; the coordinator found it on disk to have the SAME defect as report1/AISET-3 (getter+setter+notify exist, no widget writes it)."
+  },
+  "actionValuesAsTree": "Show values as fields",
+  "@actionValuesAsTree": {
+    "description": "The ON state of the values-as-text toggle (`actionValuesAsText` is its OFF state, the field editor)."
+  },
+  "hintValuesAsText": "Read every stored value as plain text instead of an editing field",
+  "@hintValuesAsText": {
+    "description": "The ONE hint resource both states of the values-as-text toggle publish to semantics and show on long press/hover (amendment 40). Masking rules of the `SPEC_.md` amendment 44 apply to whatever this view renders."
+  },
   "actionOperations": "Tools…",
   "@actionOperations": {
     "description": "The label of the single `toolbar-tools` overflow command that opens the document-operations menu (`proposal_ui_update1.md` §7): the raw Source view, Export JSON5, Import JSON5, Doctor and Last known good. It replaces the two former inline overflow buttons, so the label stays short and the full content is named by `hintOperations`."
