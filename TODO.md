@@ -621,3 +621,16 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       refresh, or preserve focus across `AisetChromePage.refresh()`.
       Both need a seam round: re-open the delivered 56 tests with new cases; R4B-HANDOFF-01/02
       and R4B-FLOAT-04 already pin the current boundary and must survive.
+- [ ] **T-122 (browser-runtime verification, needs user authorization for a
+      web-server + Playwright session)** ui-r4a's web default Export/Import is
+      **type-checked** (`dart compile js --platform-binaries=…` with two wrong-arity
+      negative controls) and its **decision logic is VM-proven** through the injectable
+      `AisetWebIoChannel`, but the REAL browser behavior is unverified offline
+      (finding UIR4A-F1 residual + UIR4A-F2): a download actually landing with the
+      suggested name; a picker round trip incl. `displayName`; the non-universal
+      `HTMLInputElement.oncancel` dismissal path (today: worst case a busy panel, never a wrong
+      outcome — `TODO(web-io-picker-dismissal)` in `web_io_html.dart`). Recipe: serve a
+      tiny example host WITHOUT seams (`flutter run -d web-server
+      --web-hostname 0.0.0.0 --web-port "$WEB_CONTAINER_PORT"`), drive Export/Import via
+      Playwright MCP. Also the ONE VM-invisible precedence flip (UIR4A-F1): `flag ? default :
+      host` on the browser side can only be guarded by this session.

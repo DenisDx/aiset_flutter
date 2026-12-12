@@ -78,6 +78,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../controller/controller.dart';
+import '../io/web_io_facade.dart'
+    show createWebExportSink, createWebImportReader, webIoSupported;
 import '../theme/aiset_theme.dart';
 import 'aiset_host_basics.dart';
 import 'chrome_presentation.dart'
@@ -594,24 +596,36 @@ class AisetEditor extends StatefulWidget {
   /// The host-injected export destination seam (slice
   /// UI-3, `proposal_stage4_service_operations.md` §D0/§D2, `SPEC.md`
   /// amendment 12). When non-null the `operations-export` overflow entry
-  /// becomes enabled and the Export panel can write through
-  /// it. When null (the default for every host that has not
-  /// wired the seam yet) the entry renders disabled with the
-  /// `hintExportDisabled` ARB hint, per §D0's rule: a missing seam
-  /// means a disabled command, never a fake. The library never
-  /// opens a file or a browser download by itself; only this seam
-  /// callback does.
+  /// becomes enabled and the Export panel writes through
+  /// it — ALWAYS through this seam, never through the default below.
+  ///
+  /// When null, §9's resolution `C1` decides per platform
+  /// (`proposal_ui_update1.md`): a BROWSER build engages the library's
+  /// own default sink, a plain `<a download>` of the copy, so a
+  /// web host gets a working Export with no wiring. On every
+  /// other platform (VM, desktop, Android) a plugin-free default is
+  /// impossible — the library owns no host IO — so null there
+  /// still means the entry renders disabled with the
+  /// `hintExportDisabled` ARB hint per §D0's rule: a missing seam means a
+  /// disabled command, never a fake. See `src/io/web_io_facade.dart`.
   final AisetExportSink? exportSink;
 
   /// The host-injected import source seam (slice UI-4a,
   /// `proposal_stage4_service_operations.md` §D0/§D1, `SPEC.md`
   /// amendment 12). When non-null the `operations-import` overflow entry
-  /// becomes enabled and the Import panel can read its source through
-  /// it. When null (the default for every host that has not wired the
-  /// seam yet) the entry renders disabled with the `hintImportDisabled`
-  /// ARB hint, per §D0's rule: a missing seam means a disabled
-  /// command, never a fake. The library never opens a file or a browser
-  /// picker by itself; only this seam callback does.
+  /// becomes enabled and the Import panel reads its source through
+  /// it — ALWAYS through this seam, never through the default below.
+  ///
+  /// When null, §9's resolution `C1` decides per platform
+  /// (`proposal_ui_update1.md`): a BROWSER build engages the library's own
+  /// default reader, a plain hidden file input
+  /// (`<input type="file">`), whose `cancel` answer is the same IO-06 user
+  /// cancel this seam documents. On every other platform a
+  /// plugin-free default is impossible, so null there still means the entry
+  /// renders disabled with the `hintImportDisabled` ARB hint per §D0's rule:
+  /// a missing seam means a disabled command, never a fake. The §D4
+  /// "use the recovered copy" hand-off keeps winning over BOTH this seam and
+  /// the default. See `src/io/web_io_facade.dart`.
   final AisetImportSourceReader? importReader;
 
   @override
@@ -1217,10 +1231,10 @@ class _AisetEditorState extends State<AisetEditor> {
       onDoctor: _openDoctor,
       // §D0: with no host sink seam the entry stays a disabled
       // command, never a fake one.
-      onExport: widget.exportSink == null ? null : _openExport,
-      // §D0: with no host reader seam the import entry stays a disabled
+      onExport: _exportSink == null ? null : _openExport,
+      // §D0: with no reader seam the import entry stays a disabled
       // command, never a fake one.
-      onImport: widget.importReader == null ? null : _openImport,
+      onImport: _importReader == null ? null : _openImport,
       // §D4: the LKG command has NO host seam at all — it is a live read-only
       // query of the backup chain, so it is wired UNCONDITIONALLY exactly like
       // the Doctor entry. Per-principal gating is not chrome here:
@@ -1381,15 +1395,14 @@ class _AisetEditorState extends State<AisetEditor> {
       // are unchanged. The `presentation:` prefix keeps this owner-side key
       // distinct from the §7 command key it names and from every
       // `chrome-*` key the seam itself owns.
-      if (_exportExpanded && widget.exportSink != null)
+      if (_exportExpanded && _exportSink != null)
         KeyedSubtree(
           key: const ValueKey<String>('presentation:operations-export'),
           child: AisetChrome.presentPanel(
             context,
             keyName: 'operations-export',
             titleText: chromeOf(context).exportTitle,
-            body:
-                ExportPanel(controller: controller, sink: widget.exportSink!),
+            body: ExportPanel(controller: controller, sink: _exportSink!),
             onClose: _closeExport,
           ),
         ),
@@ -1402,7 +1415,7 @@ class _AisetEditorState extends State<AisetEditor> {
       // non-null. ui-r4b (`UIR4-F1`) moves the scaffold to the
       // presentation, exactly as for Export; `onClose` stays on the
       // BODY because it is the panel's IO-06 cancel channel, not a button.
-      if (_importExpanded && (widget.importReader != null || _lkgImportSource != null))
+      if (_importExpanded && (_importReader != null || _lkgImportSource != null))
         KeyedSubtree(
           key: const ValueKey<String>('presentation:operations-import'),
           child: AisetChrome.presentPanel(
@@ -1412,7 +1425,7 @@ class _AisetEditorState extends State<AisetEditor> {
             body: ImportPanel(
               controller: controller,
               reader: _lkgImportSource == null
-                  ? widget.importReader!
+                  ? _importReader!
                   : _lkgImportReader(_lkgImportSource!),
               onClose: _closeImport,
             ),
@@ -2701,6 +2714,46 @@ class _AisetEditorState extends State<AisetEditor> {
       _sourceStatusIsError = false;
     });
   }
+
+  // -- the Export/Import seam engagement (round ui-r4a, §9 + C1) ------------
+
+  /// The sink the Export panel writes through: the host's
+  /// [AisetEditor.exportSink] when it supplied one, and the browser
+  /// default ONLY where the conditional import really provides a browser
+  /// implementation.
+  ///
+  /// THE ORDER IS THE WHOLE RULE (`proposal_ui_update1.md` §9, resolution
+  /// `C1`): a host-supplied seam always wins, and the web default exists
+  /// so a web host gets a working built-in for free. On the VM the stub
+  /// variant of `web_io_facade.dart` reports
+  /// [webIoSupported] `false`, so this getter returns exactly what
+  /// it returned before ui-r4a — `null` for a host that wired no seam — and §D0's
+  /// "no seam means a disabled command, never a fake" entry stays
+  /// disabled on desktop and Android. Those platforms cannot get a
+  /// plugin-free default at all: a native save dialog needs a plugin and the
+  /// library owns no host IO (§9).
+  ///
+  /// `late final` rather than a fresh call per build: the seam instance is
+  /// part of the panel's widget identity, and a
+  /// `AisetEditor` rebuild must not look like a new destination to a host.
+  AisetExportSink? get _exportSink =>
+      widget.exportSink ?? (webIoSupported ? _webExportSink : null);
+
+  /// The reader the Import panel reads through, with the same engagement rule
+  /// as [_exportSink]. It is the seam `ImportPanel` reads during its
+  /// `initState`, so the memoized default also keeps that
+  /// one-shot read pointed at one object.
+  AisetImportSourceReader? get _importReader =>
+      widget.importReader ?? (webIoSupported ? _webImportReader : null);
+
+  /// The memoized browser default sink; only reachable when
+  /// [webIoSupported] is `true`, so the VM never calls the stub factory that
+  /// would throw [UnsupportedError].
+  late final AisetExportSink _webExportSink = createWebExportSink();
+
+  /// The memoized browser default reader; same laziness rule as
+  /// [_webExportSink].
+  late final AisetImportSourceReader _webImportReader = createWebImportReader();
 
   /// Opens/closes the inline Export panel (slice UI-3, §D2). The
   /// panel owns its own async state (`ExportPanel`'s
