@@ -484,6 +484,32 @@ class _AisetTipTriggerState extends State<_AisetTipTrigger> {
   }
 }
 
+/// The laid-out [RenderBox] of [context], or null when the context's own box
+/// is not a usable geometry source YET.
+///
+/// The `!render.hasSize` clause is the load-bearing one and it is NOT about a
+/// null render object (ui-6b, reviewer finding UI6-08; an earlier version of
+/// this file's docs claimed the `OverlayEntry.builder` context "has no
+/// `RenderObject`", which is false). `Element.renderObject` resolves DOWN
+/// through `renderObjectAttachingChild` until it reaches a
+/// `RenderObjectElement` (framework.dart:3797-3807, 3822-3830), so a builder
+/// context usually DOES resolve to a box — it is simply not laid out
+/// during the pass that invokes it. Measured in this SDK:
+///
+///  * inside a `LayoutBuilder`, its own context resolves to
+///    `_RenderLayoutBuilder`, `attached=true`, `hasSize=false` —
+///    `performLayout` runs the callback before assigning `size`
+///    (layout_builder.dart:445-452);
+///  * the same entry on a LATER, non-layout rebuild resolves to that
+///    same `_RenderLayoutBuilder` with `hasSize=true`.
+///
+/// So a null here means "no box at all" (a context outside any
+/// `View`, or an element with no render-attaching child yet, which is
+/// what the entry builder measured on its very first build) and
+/// a false `hasSize` means "the box exists, its geometry does not
+/// yet". Only the second is the trap this mechanism fell into, and
+/// rejecting both here is what makes the failure loud instead of
+/// silent.
 RenderBox? _laidOutBox(BuildContext context) {
   final RenderObject? render = context.findRenderObject();
   if (render is! RenderBox || !render.attached || !render.hasSize) {
@@ -691,12 +717,31 @@ class _AisetTipBubbleHandle {
   Widget _build(BuildContext context) {
     // `LayoutBuilder`, not the entry's build directly: the anchor's global
     // rect is LAYOUT state, and reading it during a build would read last
-    // frame's geometry. Inside a `LayoutBuilder` this subtree is being laid
-    // out, the content entry it describes has already been laid out by the
-    // theatre (a theatre lays its children in paint order and this entry is
-    // the topmost one), and `constraints.biggest` IS the
-    // theatre's box — a non-positioned entry is laid out tight to the
-    // theatre size.
+    // frame's geometry.
+    //
+    // WHY a layout pass is the right moment, stated as the ordering argument
+    // that actually holds (ui-6b, reviewer finding UI6-08). The first version
+    // of this comment asserted outright that "the content entry it describes has
+    // already been laid out by the theatre, this entry being the topmost
+    // one". The order half of that is true and is what the placement may rely
+    // on; the guarantee that it is therefore always
+    // CURRENT is not, and this file's own one-frame limit (see
+    // [_stageBox]) contradicts it. Precisely:
+    //
+    //  * WITHIN a pass the theatre really performs, the order is the SDK's
+    //    own: `_RenderTheater.performLayout` assigns its OWN `size`
+    //    first and only then walks `_childrenInPaintOrder()` laying out
+    //    each child (overlay.dart:1474-1492). A tip entry added by
+    //    `OverlayState.insert` with no `below`/`above` lands LAST in
+    //    `_entries` and so LAST in that walk. So the stage IS
+    //    sized when this callback runs, and `constraints.biggest`
+    //    IS the theatre's box (each non-positioned child gets
+    //    `BoxConstraints.tight(theatre size)`).
+    //  * What that ordering does NOT promise is that a pass
+    //    happens at all. If nothing marks the theatre dirty in a frame, neither
+    //    this callback nor the control's own layout runs, and the entry keeps the
+    //    anchor it computed in the last pass that did. That — not a wrong
+    //    order — is the stale frame documented on [_stageBox].
     //
     // The layout callback is also what makes reading the anchored
     // control's `size` legal at all: `RenderBox.size` is only readable
@@ -709,33 +754,41 @@ class _AisetTipBubbleHandle {
         final Size box = constraints.biggest;
         // ui-6/D1. The stage is the THEATRE's own box, read
         // through the `OverlayState` this handle inserted the entry
-        // into — NOT through `context`, the entry builder's own
-        // `BuildContext`.
+        // into — NOT through the `context` of this callback.
         //
         // WHY NOT `context`, stated correctly (ui-6b, reviewer
-        // finding UI6-08 — the first version of this comment said the builder
-        // context "has no `RenderObject`", and that is FALSE):
+        // finding UI6-08 — the first version of this comment said that context
+        // "has no `RenderObject`", and that is FALSE for the read that
+        // actually failed). The `context` in scope HERE is the
+        // LAYOUTBUILDER's own, not the entry builder's:
         // `Element.renderObject` walks DOWN through
         // `renderObjectAttachingChild` until it reaches a
-        // `RenderObjectElement` (framework.dart:3797-3807, 3822-3830), so this
-        // context resolves to a real box — the
-        // `LayoutBuilder`'s OWN `_RenderLayoutBuilder`. The
-        // read still fails, one clause later: `_RenderLayoutBuilder.performLayout`
+        // `RenderObjectElement` (framework.dart:3797-3807, 3822-3830), so it
+        // resolves to a real box — this `LayoutBuilder`'s
+        // OWN `_RenderLayoutBuilder`. The read still fails,
+        // one clause later: `_RenderLayoutBuilder.performLayout`
         // invokes the callback BEFORE it assigns `size`
         // (layout_builder.dart:445-452), so during the very pass
         // that runs this builder its own box has `hasSize == false`, and
         // `_laidOutBox` rejects it on that clause rather than on a null
-        // render object. Practical rule: never read your own
-        // `LayoutBuilder` box from inside your own builder, and reject such a
-        // read on `hasSize`, not on null.
+        // render object.
+        //
+        // Measured in this SDK, both contexts, so the two are not
+        // confused again: inside this callback the LAYOUTBUILDER context
+        // gives `_RenderLayoutBuilder`, `attached=true`,
+        // `hasSize=false`; the ENTRY BUILDER's context gives
+        // null on the entry's FIRST build (no child to walk down to yet) and
+        // the same `_RenderLayoutBuilder` with `hasSize=true` on a later
+        // rebuild outside a layout pass. So "no `RenderObject`"
+        // was not merely the wrong reason — it described a
+        // different element at a different moment than
+        // the one whose read failed. Practical rule: never read
+        // your own `LayoutBuilder` box from inside your own
+        // builder, and reject such a read on `hasSize`, not on null.
         //
         // The `OverlayState`'s context is outside the entry, so its
         // theatre box is already laid out by the time this callback
-        // runs (see [_stageBox]). Reading the theatre through
-        // `context` instead would ALSO be wrong for a second,
-        // independent reason: the theatre is the stage the anchor is
-        // converted into, and it is the same box regardless of which entry
-        // is being built.
+        // runs (see [_stageBox]).
         final Rect? anchorRect = _anchorRect(_stageBox());
         if (anchorRect == null) {
           // NO ANCHOR, NO BUBBLE. A fallback that painted the text at
@@ -788,30 +841,49 @@ class _AisetTipBubbleHandle {
   /// the theatre is gone.
   ///
   /// `OverlayState.context` is the `Overlay`'s own element and its render
-  /// object is the theatre (`_RenderTheater`), which the framework
-  /// has already laid out by the time this entry's `LayoutBuilder` callback
-  /// runs (a theatre lays its children in insertion order and this entry is
-  /// the topmost one).
+  /// object is the theatre (`_RenderTheater`). Either way its
+  /// `performLayout` assigns the theatre's OWN `size`
+  /// before it lays out the entries this handle could be
+  /// competing with: the finite-constraint branch answers
+  /// `constraints.biggest` outright, the content-sizing branch
+  /// (`alwaysSizeToContent`, which is what `AisetOverlayHost`
+  /// uses) lays out the ONE size-determining entry, takes its size, and only
+  /// then walks `_childrenInPaintOrder()` for the rest
+  /// (overlay.dart:1474-1492). So by the time this
+  /// entry's layout callback runs the stage box is sized — and because
+  /// `OverlayState.insert` with no `below`/`above` appends the entry LAST in
+  /// `_entries` (`_insertionIndex` returns `_entries.length`,
+  /// overlay.dart:661-670, and `OverlayState.build` keeps that
+  /// order, :889-918), this entry is the LAST child of a pass the
+  /// theatre actually performs. It never measures ahead of the stage
+  /// it converts into, which is the only ordering the placement
+  /// relies on.
   ///
   /// Read PER LAYOUT and never captured: a handle that stored a
   /// `RenderBox` would measure against a detached or re-sized theatre, which
   /// is the same class of stale-geometry bug this round exists to fix.
   ///
-  /// ONE MEASURED LIMIT (ui-6, probed rather than assumed). The
-  /// entry is laid out only when the THEATRE lays it out, so a
-  /// bubble is re-anchored automatically on any theatre
-  /// pass, and it is taken DOWN entirely by the two
-  /// movements a control can actually make under a pointer:
-  /// a scroll (`_handleScrollChanged`, pinned by
-  /// HLP-09) and a pointer exit (the stationary
-  /// pointer is no longer inside a control that moved away, so
-  /// `_handleExit` runs). Measured: a control moved
-  /// out from under a held pointer keeps the OLD bubble
-  /// rect for exactly one frame and the bubble is GONE
-  /// once the exit grace elapses — never a bubble stranded at the
-  /// theatre's origin, which was the reported defect.
+  /// ONE KNOWN LIMIT — ASSERTED, NOT RE-MEASURED (ui-6b). The entry is
+  /// laid out only when the theatre lays it out, so a bubble whose control
+  /// moves WITHOUT a theatre pass keeps the anchor rect of the last pass
+  /// that ran. What makes that invisible in practice is the
+  /// dismissal rule, not the layout rule: the two movements a control can
+  /// actually make under a pointer each take the bubble DOWN — a scroll via
+  /// `_handleScrollChanged` (pinned by HLP-09) and a pointer exit, because the
+  /// stationary pointer is no longer inside a control that moved away
+  /// (`_handleExit`). The ui-6 wording here claimed a control moved
+  /// out from under a held pointer keeps the OLD rect for exactly
+  /// one frame and is gone when the exit grace elapses. The
+  /// duration is plausible and the OUTCOME is what the two rules above
+  /// guarantee, but this round could NOT re-verify the
+  /// "exactly one frame" quantification: the probe built to measure it
+  /// (`showAbsent = true` under a held pointer) did not move the chosen
+  /// control at all, so it witnessed nothing either way. Treat
+  /// the one-frame figure as unverified detail; the
+  /// never-a-bubble-stranded-at-the-theatre-origin property is
+  /// the load-bearing part, and it is the defect HLP-16 pins.
   /// Actively re-issuing `markNeedsBuild` from the trigger's rebuild to
-  /// close that one frame is deliberately NOT done: it is the
+  /// close the stale window is deliberately NOT done: it is the
   /// foreign-subtree-during-build mutation class this file's own
   /// R2A-L2 rule forbids, and it buys one frame of a
   /// self-correcting transient.

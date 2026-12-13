@@ -1083,6 +1083,149 @@ void main() {
       handle.dispose();
       expect(tester.takeException(), isNull);
     });
+
+    // CHIP-07 (round ui-6b, reviewer finding UI6-04 + the USER RULING of
+    // 2026-12-13) — THE CENTRED CLUSTER ROW IS THE NORM, SO IT IS
+    // PINNED POSITIVELY.
+    //
+    // THE RULING, VERBATIM IN INTENT: a cluster-bearing row CENTRES its name
+    // column on the 44 px affordance band, and title and value MAY therefore
+    // differ vertically on such a row. Option (b) — keep the first line
+    // `start` and delete `_aisetFirstLineCross` — was REJECTED. This
+    // is the intended reading of the row, not a compromise between
+    // two older pins, and the case is written to say so: it
+    // asserts the centring as a POSITIVE law rather than as the absence of the
+    // old band.
+    //
+    // THE LAW, DERIVED FROM THE RULING BEFORE MEASURING. With `C` the
+    // cluster box, `T` the title and `K` the stored-key line:
+    //
+    //  * THE NAME COLUMN IS CENTRED ON THE BAND. The column is
+    //    the box from `T.top` to `K.bottom` (`K` = `T` when the
+    //    technical details are collapsed), and the band is the cluster's own
+    //    44 px hit box, so the law is
+    //    `|nameColumnCentre − C.center.dy| <= 1`. That is the
+    //    property `start` would break, and it is the one the user
+    //    chose: the row reads as ONE line of text with
+    //    affordances on it, not as two fragments sharing a box.
+    //  * THE ALLOWED CONSEQUENCE. For a cluster row the title and
+    //    the value need NOT share a centre line. The bound is half the
+    //    hit floor: the name column can be pushed off the value's line by
+    //    at most the amount the band absorbs, so
+    //    `|T.center.dy − V.center.dy| <= hit/2`. The exact figure is
+    //    deliberately NOT pinned: at 6.5 px today it is the
+    //    product of the two-line column's Ahem metrics (every glyph
+    //    advances at exactly `fontSize`, `memory/context.md` item 8), and a
+    //    magic pixel there would be a test-font artifact wearing the
+    //    costume of a design decision.
+    //  * THE CLUSTER-LESS HALF IS NOT DUPLICATED HERE. A row with no cluster
+    //    keeps `ui01_breakpoint_test.dart`'s one-centre-line property (title,
+    //    value and type within 1 px) — pinned THERE, for the rows that
+    //    pin it, and this case only asserts the DISJOINTNESS
+    //    the rule depends on (a cluster row is not a cluster-less row), because
+    //    a law about "cluster-bearing rows" is vacuous if no such row exists.
+    //    Re-stating ui01's geometry here would add no witness and would put
+    //    the same property under two owners.
+    testWidgets('CHIP-07 a cluster-bearing row CENTRES its name column on the '
+        '44 px affordance band, and title/value may differ vertically — '
+        'the user-ruled norm (UI6-04, option (a))', (tester) async {
+      // The TWO-LINE name column is the shape UI6-04 was escalated
+      // on: title + stored key, i.e. the technical details OPEN. Without
+      // it the name column is one line and centring/top-aligning it are
+      // indistinguishable for that row, so the ruling would go
+      // unwitnessed exactly where it bites.
+      await pumpEditor(tester);
+      await showTechnicalDetails(tester);
+
+      // DISJOINTNESS PRECONDITION. The rule is a conditional on the
+      // cluster's presence, so both halves of the conditional must be
+      // inhabited by real rows, and the cluster-bearing one must really have
+      // the two-line column the ruling is about.
+      const List<String> clusterRows = <String>[
+        '/tags', // depth 1 array: add + a stored key = TWO lines
+        '/tags/0',
+        '/profiles',
+        '/profiles/p1',
+      ];
+      expect(key('row-actions:/tags'), findsOneWidget,
+          reason: 'fixture: /tags must carry a cluster, or the centring law '
+              'below has no subject');
+      expect(key('row-key:/tags'), findsOneWidget,
+          reason: 'fixture: /tags must show the stored key too, i.e. the '
+              'TWO-LINE name column the ruling is about');
+      expect(key('row-actions:/api'), findsNothing,
+          reason: 'fixture: /api has no cluster — it is the cluster-less half, '
+              'owned by ui01_breakpoint_test, not by this case');
+
+      var twoLineWitnessed = 0;
+      for (final path in clusterRows) {
+        final cluster = tester.getRect(key('row-actions:$path'));
+        final title = tester.getRect(key('row-title:$path'));
+        // THE BAND IS THE CLUSTER'S OWN 44 px hit box (§40 condition 3).
+        expect(cluster.height, greaterThanOrEqualTo(kMinHit - 0.01),
+            reason: '$path: the band the column is centred on must really be '
+                'the hit floor, not a text line ($cluster)');
+
+        // The name column's own extent: title top to the LAST
+        // line the column paints.
+        final bool twoLine = key('row-key:$path').evaluate().isNotEmpty;
+        final double colTop = title.top;
+        final double colBottom =
+            twoLine ? tester.getRect(key('row-key:$path')).bottom : title.bottom;
+        if (twoLine) twoLineWitnessed++;
+        final double colCentre = (colTop + colBottom) / 2;
+
+        // -- THE NORM: the column is centred on the band.
+        expect((colCentre - cluster.center.dy).abs(), lessThanOrEqualTo(1.0),
+            reason: '$path: a cluster-bearing row centres its name column on the '
+                'affordance band (user ruling 2026-12-13). Name column '
+                '[$colTop..$colBottom] centre ${colCentre.toStringAsFixed(2)} '
+                'vs cluster $cluster centre ${cluster.center.dy.toStringAsFixed(2)}. '
+                'A ~7 px deficit here means the row regressed to '
+                'top alignment (reviewer M-E / the rejected option (b)): the '
+                'name paints at the top of the band while the chips sit in '
+                'its middle, which is the "tearing the element apart" reading '
+                'the user was shown and did NOT choose.');
+
+        // -- THE ALLOWED CONSEQUENCE: title and value need not share a
+        //    line on such a row. Bounded by half the band, not pinned.
+        if (key('row-value:$path').evaluate().isNotEmpty) {
+          final value = tester.getRect(key('row-value:$path'));
+          final double off = (title.center.dy - value.center.dy).abs();
+          expect(off, lessThanOrEqualTo(kMinHit / 2 + 0.01),
+              reason: '$path: on a cluster row the title/value vertical difference is '
+                  'PERMITTED (that is what the ruling accepts) but it is not '
+                  'unbounded — it may not exceed half the '
+                  'affordance band. Measured ${off.toStringAsFixed(2)} px against '
+                  'a ${kMinHit / 2} px ceiling (title $title, value $value, '
+                  'cluster $cluster).');
+        }
+      }
+      expect(twoLineWitnessed, greaterThan(0),
+          reason: 'non-vacuity: at least one cluster row must carry the '
+              'TWO-LINE name column, or the centring law above is measured on '
+              'single-line columns where `start` and `center` are much '
+              'harder to tell apart');
+
+      // The cluster-less half, as a BOUNDARY rather than a
+      // duplicated pin: this row must not be swept into the
+      // cluster rule by a future refactor that centres everything. Its
+      // one-centre-line property belongs to ui01_breakpoint_test.
+      // Measured 1.0 EXACTLY (a 16 px title box against a 14 px
+      // value box on one line), so the tolerance is
+      // not slack in the law — it keeps a knife-edge
+      // float from failing the suite for nothing.
+      final apiTitle = tester.getRect(key('row-title:/api'));
+      final apiValue = tester.getRect(key('row-value:/api'));
+      expect((apiTitle.center.dy - apiValue.center.dy).abs(),
+          lessThanOrEqualTo(1.0 + 0.01),
+          reason: 'the cluster-less /api is NOT centred on a band it does not '
+              'have: it keeps the first-line-top reading, which is '
+              'what leaves ui01\'s one-centre-line property intact '
+              '(title $apiTitle, value $apiValue). This line is the boundary of '
+              'the ruling, not a second copy of ui01.');
+      expect(tester.takeException(), isNull);
+    });
   });
 
 }

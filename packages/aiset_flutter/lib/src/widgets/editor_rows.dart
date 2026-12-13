@@ -135,9 +135,25 @@ const double _kAisetMinTouchTarget = 44.0;
 /// line carries the structural affordance cluster, `start` when it
 /// does not ([ui-6/D2](proposal_ui_update1.md) §15).
 ///
-/// WHY IT DEPENDS ON THE CLUSTER, and why that is not a taste
-/// call but the only way two already-pinned properties can
-/// both hold:
+/// THIS IS THE RULED NORM, NOT A WORKAROUND. The reviewer raised
+/// the consequence — on a cluster row with a TWO-line name
+/// column (technical details open) the title sits ~6.5 px off the value's
+/// centre line where a cluster-less row measures 1.0 px
+/// (both figures re-measured on this tree, ui-6b) — and
+/// offered either to pin the centred reading or to abandon
+/// it. The USER RULED ON 2026-12-13: THE CENTRED READING IS THE
+/// NORM. A cluster-bearing row centres its NAME COLUMN on the
+/// 44 px affordance band, and title and value are
+/// PERMITTED to differ vertically on such a row, by at most
+/// about half that band. The alternative (always `start`,
+/// delete this helper) was REJECTED, so do not
+/// "simplify" the ternary back to a constant:
+/// `editor_row_alignment_test.dart` CHIP-07 pins the
+/// centring positively and dies on its own if this function
+/// stops depending on the cluster (reviewer mutation M-E, measured
+/// 7.5 px off the band on `/tags`).
+///
+/// WHY THE DEPENDENCE ON THE CLUSTER IS THE POINT:
 ///
 ///  * A chip's hit box is [_kAisetMinTouchTarget] tall, so an
 ///    inline cluster makes the first line 44 px tall while its text is
@@ -145,27 +161,28 @@ const double _kAisetMinTouchTarget = 44.0;
 ///    while the value group and the chips sit in its middle
 ///    (`WrapCrossAlignment.center`) — the row reads as two unaligned
 ///    fragments, i.e. the "tearing the element apart by height" the
-///    user reported, re-opened one level down. So a row
-///    WITH chips must centre.
-///  * `ui01_breakpoint_test.dart` pins that with the technical
-///    details OPEN (a TWO-line name column: title + stored
-///    key) the title, the value and the type chip share
-///    ONE centre line, within 1 px. That is true only under
-///    TOP alignment, where the title's first line and the value
-///    group's first line start together; centring a two-line
-///    name column on the band moves the title ~6 px below the
-///    value and fails that pin. So a row WITHOUT chips
-///    must keep `start`.
+///    user reported, re-opened one level down. Centring is what makes
+///    such a row read as one line with affordances on it.
+///  * A row WITHOUT a cluster has no band to be centred on, and
+///    `ui01_breakpoint_test.dart:201` pins its one-centre-line property
+///    (title, value and type chip within 1 px with the details
+///    open). That is a first-line-top reading, true only under
+///    `start`, so a cluster-less row keeps it. Measured: flipping this
+///    helper to always-centre dies at exactly that
+///    pin (reviewer mutation M-D, confirmed by this round).
 ///
-/// The two sets of rows are DISJOINT, which is what makes the
-/// rule exact rather than a compromise: the affordance
-/// cluster exists only on a container with an `add`
-/// affordance and on an item with remove/rename/move
-/// (`_actionLine`), and every row the
-/// centre-line pins measure — `/ui/voice`, the fixture's
-/// part-complete leaf with the description and the stored key —
-/// renders no cluster at all. A cluster-less row is therefore
-/// laid out byte-identically to the pre-ui-6 shape.
+/// The two sets of rows are DISJOINT, which is what makes the rule
+/// one law with one exception rather than a compromise
+/// between two pins: the affordance cluster exists only on a container
+/// with an `add` affordance and on an item with remove/rename/move
+/// (`_actionLine`), and every row the centre-line pin
+/// measures — `/ui/voice`, the fixture's part-complete leaf with the
+/// description and the stored key — renders no cluster at all. A
+/// cluster-less row is therefore laid out byte-identically to the
+/// pre-ui-6 shape, and the ruling never reaches it.
+/// CHIP-07 asserts the disjointness as a precondition so a future row
+/// that grows both a cluster and a key line cannot silently move
+/// the boundary.
 ///
 /// A function rather than an inline ternary because BOTH
 /// rows of the first line need it: [_NodeRow._firstLine] and the

@@ -1605,8 +1605,11 @@ void main() {
   // OTHER rect moves — and not one of them compared the BUBBLE's rect
   // with the CONTROL's. A build that parked every bubble at the theatre's
   // top-left corner therefore passed 51/51. That is what shipped
-  // (`proposal_ui_update1.md` §15, ui-6/D1): an `OverlayEntry.builder`'s own
-  // `BuildContext` carries no `RenderObject`, so the anchor read failed on
+  // (`proposal_ui_update1.md` §15, ui-6/D1): the anchor was read through the
+  // `OverlayEntry.builder`'s own `BuildContext`, which resolves to the entry's
+  // `LayoutBuilder` box BEFORE that box has a size (the false
+  // "it owns no `RenderObject`" wording of the first draft is corrected
+  // in `chrome_tooltip.dart`'s `_laidOutBox` doc), so the read was rejected on
   // every hover and `_anchorRect` fell back to `Rect.fromLTWH(0, 0, box.width, 0)`
   // — x = `spacing.edge`, y = `spacing.edge`, for every control.
   //
@@ -2003,13 +2006,15 @@ void main() {
     // rather than a duplicate of HLP-16a.
     //
     // The host shape is a bare `Padding` (a real embedded editor is
-    // exactly this: chrome inside a host layout that offsets it). A
-    // host `Navigator` is NOT the witness for this finding:
-    // `ensureHostBasics` installs the library's own theatre
-    // INSIDE its child, so a route stack would only add a second,
-    // still-origin, theatre above it (and `stage()`'s one-theatre
-    // precondition is deliberately there to catch that ambiguity — see
-    // `chrome_presentation.dart`'s `AisetOverlayHost` doc).
+    // exactly this: chrome inside a host layout that offsets it). A host
+    // `Navigator` is deliberately NOT used as the witness here:
+    // `ensureHostBasics` installs the library's own theatre INSIDE its
+    // child (`chrome_presentation.dart`, `AisetOverlayHost`), so a route
+    // stack above the editor adds a SECOND theatre rather than moving
+    // the one the tip is inserted into. That is why
+    // `stage()` asserts exactly one `Overlay`: a host shape that
+    // introduces a second theatre fails LOUDLY there instead of
+    // silently witnessing an ambiguous stage.
     testWidgets('HLP-16h a stage that does NOT start at the window origin '
         'still places help at its control — the global↔stage conversion of '
         '_anchorRect is witnessed, not assumed (UI6-01)', (tester) async {
@@ -2058,6 +2063,152 @@ void main() {
       }
       expect(tester.takeException(), isNull,
           reason: 'no layout exception placing help on an inset stage');
+    });
+
+    // HLP-16i (round ui-6b, reviewer finding UI6-02) — THE PRODUCTION-ROUTE
+    // WITNESS FOR "NO ANCHOR, NO BUBBLE".
+    //
+    // WHY HLP-16f IS NOT THIS WITNESS, AND WHY THE DISTINCTION MATTERS.
+    // 16f drops the trigger through `detachTip()`, a
+    // method that exists only in this test file's own `_Ui6Subject`
+    // (grep `detachTip` in `lib/`: ZERO hits). Dropping the
+    // WRAPPER takes the entry down through the trigger's `dispose`, so
+    // 16f is honestly a "trigger disposal tears the surface
+    // down" case — it never reaches the `anchorRect == null`
+    // branch inside the entry's layout callback, because the
+    // entry is gone before that callback runs again. The reviewer
+    // measured the consequence: instrumented, the branch had
+    // ZERO hits across all cases, and BOTH the `throw` mutation (M-B) and
+    // the reinstated corner fallback (M-C) left the suite green. An
+    // unreachable branch is a comment, not behaviour.
+    //
+    // THE PRODUCTION ROUTE (measured, not assumed). The branch
+    // needs the entry STILL MOUNTED while its anchor becomes
+    // unreachable, and the two obvious ways to lose a control are
+    // both already pinned as DISMISSALS by HLP-09: a tap anywhere
+    // (`_onPointer` takes every open bubble down) and a scroll
+    // (`_handleScrollChanged`). So the route must remove the
+    // control with NEITHER. It does: hover a row's structural
+    // affordance, then call the public view command
+    // `AisetEditorController.collapseAll()` — the very command the `⊟`
+    // quick button and the `Tools…` entry run (round ui-3), with the
+    // pointer still held on the chip. The row unmounts under the hover,
+    // its `RenderBox` detaches, the entry is still in the
+    // theatre, and the next theatre pass runs the
+    // callback against an anchor that no longer exists.
+    //
+    // THE SAMPLE POINT IS THE WHOLE CASE, and this is the
+    // finding the reviewer's M-C survival was hiding. Both builds reach
+    // the same settled state, for a framework reason recorded in
+    // `memory/context.md` item 36: `OverlayEntry.remove()` inside a build
+    // phase defers the theatre rebuild to a post-frame callback
+    // (overlay.dart:237). So measuring after `pumpAndSettle`
+    // — or after any second pump — finds no `chrome-tip`
+    // in EITHER build and M-C survives, exactly as the reviewer
+    // measured. Measured at the FIRST pump after the command,
+    // the two builds differ, and they differ every run:
+    //
+    //   * shipped: the branch returns `SizedBox.shrink()`, so
+    //     the frame that still hosts the entry paints NO
+    //     `chrome-tip` key at all → 0 nodes;
+    //   * M-C: the branch is dead and the fallback anchors to
+    //     `Rect.fromLTWH(0, 0, box.width, 0)`, so that frame paints the
+    //     bubble AT THE THEATRE'S TOP-LEFT CORNER → 1 node, measured
+    //     `Rect.fromLTRB(8.0, 8.0, 330.0, 28.0)`, i.e. `x = y = spacing.edge`.
+    //
+    // That corner rect IS the user's reported defect, re-painted for
+    // exactly one frame. So the assertion below is deliberately
+    // a FIRST-FRAME assertion and must not be "tidied" into a settle: the
+    // settle version witnesses nothing, which is how the branch stayed
+    // unpinned through a whole round.
+    //
+    // THE §40 HALF, STATED HONESTLY. The brief's shape
+    // ("the control's own `Semantics` label is still published")
+    // cannot hold for the HOVERED control, and the reason is
+    // structural rather than incidental: the branch fires precisely
+    // because that control is gone (`!anchor.attached`), so it has
+    // no label left to publish. What §40/SPEC.md:1132-1135 actually
+    // requires is the hint on the hover/long-press channel AND on the
+    // accessibility channel, and the degradation this ruling chooses keeps
+    // the accessible half for every control that is still
+    // there. That is what is asserted: the surviving tree
+    // still publishes its hints (measured 11 published labels after
+    // the collapse, the root row's own toggle among them), so losing the
+    // transient surface costs a sighted user a floating line and costs an
+    // assistive-tech user nothing at all.
+    testWidgets('HLP-16i a control that vanishes under a held hover paints '
+        'NO bubble — the no-anchor branch reached through the production '
+        'route, witnessed on the frame that still mounts the entry '
+        '(UI6-02)', (tester) async {
+      final handle = tester.ensureSemantics();
+      final AisetEditorController controller =
+          await pumpEditor(tester, width: 1200, height: 1200);
+      final _Hovers h = _Hovers(tester);
+
+      // A child affordance, so collapsing its container
+      // really does remove THE hovered control and not merely move it.
+      const String hovered = 'row-action-remove:/tags/0';
+      final Finder chip = _key(hovered);
+      expect(chip, findsOneWidget,
+          reason: 'fixture: `$hovered` must be mounted to be hovered');
+      await h.at(chip);
+      expect(_bubbleFinder(), findsOneWidget,
+          reason: 'precondition: help IS open on the held pointer, or the '
+              'assertions below are about a bubble that never existed');
+      final Rect cornerCheckStage = stage(tester);
+
+      // The production command, with the pointer held and
+      // nothing else touched: no tap (HLP-09 would dismiss),
+      // no scroll (HLP-09 would dismiss), no test-only backdoor.
+      // `pumpEditor`'s own controller, i.e. the one the
+      // pumped `AisetEditor` was built with — this is the public view
+      // command the `⊟` quick button and the `Tools…` entry run.
+      controller.collapseAll();
+      await tester.pump();
+
+      // -- THE DISCRIMINATING SAMPLE: this same frame, in
+      // the retired-fallback build, paints the bubble at the
+      // theatre's top-left corner. --
+      expect(_bubbleFinder(), findsNothing,
+          reason: 'NO ANCHOR, NO BUBBLE: on the frame whose entry is still '
+              'mounted, a help surface whose control has just been '
+              'removed from the tree must paint NOTHING. A '
+              '`chrome-tip` here is the retired corner fallback '
+              '(UI6-02/M-C) — the defect the user reported as '
+              'help "appearing in the top-left corner, which makes some '
+              'elements impossible to use". Stage $cornerCheckStage.');
+
+      // And it stays down: the entry is torn out by the trigger's
+      // `dispose` on the following frames, so a bubble that
+      // outlived its control by TWO frames is also a failure.
+      for (var frame = 0; frame < 4; frame++) {
+        await tester.pump();
+        expect(_bubbleFinder(), findsNothing,
+            reason: 'the dropped anchor may not re-paint help on a later frame '
+                '(pump #${frame + 2})');
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_bubbleFinder(), findsNothing,
+          reason: 'nor after the exit grace elapses');
+
+      // §40's accessible half survives on every control that is still
+      // there — the reason dropping the transient surface is the CORRECT
+      // degradation rather than a loss of function.
+      expect(publishedHint(tester, 'row-toggle:'), isNotEmpty,
+          reason: 'the root row survives the collapse and still publishes its '
+              'own hint as its accessible name');
+      expect(announcedTexts(tester), isNotEmpty,
+          reason: 'non-vacuity: the hint census must still measure '
+              'something after the collapse');
+      expect(mentions(tester, AisetEditorStrings.hintReload), 1,
+          reason: 'a toolbar command keeps exactly one published hint with the '
+              'transient surface gone: §40 needs both channels and '
+              'the accessible one is the half this ruling preserves');
+
+      expect(tester.takeException(), isNull,
+          reason: 'losing the anchor is a silent degradation, never a throw '
+              '(M-B): no branch body may fail a held hover');
+      handle.dispose();
     });
   });
 }
