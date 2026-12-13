@@ -101,16 +101,28 @@
 /// bubble's own relative width cap is what makes "never overflows the screen
 /// at any width or text scalar" a property rather than a hope.
 ///
-/// TWO FACTS about that anchor, both bought as a defect
-/// (`proposal_ui_update1.md` §15, ui-6/D1) and both pinned by
+/// THREE FACTS about that anchor, all bought as one defect
+/// (`proposal_ui_update1.md` §15, ui-6/D1) and all pinned by
 /// `editor_chrome_tooltip_test.dart` HLP-16:
 ///
 ///  * THE STAGE IS THE [OverlayState]'S OWN BOX. The theatre box is read
-///    from `overlay.context`, never from the
-///    `OverlayEntry.builder`'s own `BuildContext`: that context belongs to an
-///    element which owns no `RenderObject`, so an anchor read through it
-///    answered null on EVERY hover and the bubble fell back to the
-///    theatre's top-left corner for every control in the editor.
+///    from `overlay.context`, never from the `OverlayEntry.builder`'s own
+///    `BuildContext`. That context is NOT geometry-less — see
+///    [_laidOutBox] for the measured mechanism, which corrects this file's
+///    first (wrong) explanation of itself — it resolves to the
+///    entry's own `LayoutBuilder` box, which is not laid out during the very
+///    pass that invokes the builder, so the read is rejected and the
+///    anchor is lost. Lost on EVERY hover, which is why the bubble fell
+///    back to the theatre's top-left corner for every control in
+///    the editor.
+///  * THE STAGE'S ORIGIN IS NOT THE WINDOW'S. Because the anchor is a
+///    GLOBAL-to-STAGE conversion (`_anchorRect`), the placement is stated in
+///    the theatre's own coordinate space and a host that offsets
+///    the editor — an embedded panel, a padded shell — moves the stage
+///    without moving the law. Pinned by HLP-16h on an inset stage; the
+///    other HLP-16 cases pump a theatre at `Offset.zero` and assert that
+///    as a visible precondition, because on an origin stage the conversion is
+///    a no-op and cannot be the evidence that it works.
 ///  * NO ANCHOR, NO BUBBLE. When the control is gone there is
 ///    nothing to place help against, and this mechanism paints
 ///    nothing rather than defaulting to the top edge. That default was
@@ -698,14 +710,32 @@ class _AisetTipBubbleHandle {
         // ui-6/D1. The stage is the THEATRE's own box, read
         // through the `OverlayState` this handle inserted the entry
         // into — NOT through `context`, the entry builder's own
-        // `BuildContext`. That context has no `RenderObject`
-        // (`OverlayEntry.builder` is invoked by an element that owns no
-        // render object of its own), so the anchor read it produced was
-        // always null and every bubble in the shipped
-        // editor was painted at the theatre's top-left corner. This is the
-        // defect the user reported as making top-left elements
-        // unusable, and 51 green tooltip cases missed it because none of
-        // them compared the bubble's rect with the control's.
+        // `BuildContext`.
+        //
+        // WHY NOT `context`, stated correctly (ui-6b, reviewer
+        // finding UI6-08 — the first version of this comment said the builder
+        // context "has no `RenderObject`", and that is FALSE):
+        // `Element.renderObject` walks DOWN through
+        // `renderObjectAttachingChild` until it reaches a
+        // `RenderObjectElement` (framework.dart:3797-3807, 3822-3830), so this
+        // context resolves to a real box — the
+        // `LayoutBuilder`'s OWN `_RenderLayoutBuilder`. The
+        // read still fails, one clause later: `_RenderLayoutBuilder.performLayout`
+        // invokes the callback BEFORE it assigns `size`
+        // (layout_builder.dart:445-452), so during the very pass
+        // that runs this builder its own box has `hasSize == false`, and
+        // `_laidOutBox` rejects it on that clause rather than on a null
+        // render object. Practical rule: never read your own
+        // `LayoutBuilder` box from inside your own builder, and reject such a
+        // read on `hasSize`, not on null.
+        //
+        // The `OverlayState`'s context is outside the entry, so its
+        // theatre box is already laid out by the time this callback
+        // runs (see [_stageBox]). Reading the theatre through
+        // `context` instead would ALSO be wrong for a second,
+        // independent reason: the theatre is the stage the anchor is
+        // converted into, and it is the same box regardless of which entry
+        // is being built.
         final Rect? anchorRect = _anchorRect(_stageBox());
         if (anchorRect == null) {
           // NO ANCHOR, NO BUBBLE. A fallback that painted the text at

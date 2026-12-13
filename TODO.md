@@ -691,10 +691,11 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       * **UI6-03:** `contentParts`/ALIGN-01 must measure the OUTER painted box
         of metadata parts (a `chip-pending` makes the law read
         11 px instead of the 6 px token: 6 + chipPadding 5 − baseline 1).
-      * **UI6-04:** AWAITING USER — cluster + two-line name column (technical
-        details open) shifts the title ~6.5 px off the value centre line; option
-        (a) accept+pin, option (b) keep first line `start`, centre only the
-        cluster in the value `Wrap`, delete `_aisetFirstLineCross`. Both move pins.
+      * **UI6-04: USER RULLED 2026-12-13 — OPTION (a).** The centred
+        reading of a cluster-bearing row is the NORM: pin "name column
+        centred on the 44 px band, title/value may differ vertically on
+        cluster rows; cluster-less rows keep the ui01 one-centre-line
+        property" (`_aisetFirstLineCross` stays; option (b) rejected).
       * **UI6-05/06/07:** bound the FIRST LINE not the row block; exercise `_y`'s
         ABOVE-only + neither-side branches (tally today: 0 above-only, 0 neither)
         and the both-fit tie; pin the census as `containsAll(expected)` +

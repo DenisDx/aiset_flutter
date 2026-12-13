@@ -321,6 +321,14 @@ void main() {
   /// `MediaQueryData(textScaler:)` REPLACES the scope, zeroes `MediaQuery.size`
   /// and caps every panel to 0 px, which would measure the artifact and not the
   /// layout.
+  ///
+  /// [inset] shifts the whole editor away from the window origin, which
+  /// moves the library's theatre with it. It exists for the placement
+  /// witness HLP-16h: every other case of this file pumps the theatre at
+  /// `topLeft == Offset.zero`, where the global↔stage conversion of
+  /// `_anchorRect` is a silent no-op (reviewer finding UI6-01). With the
+  /// default [EdgeInsets.zero] no box is inserted at all, so the existing cases
+  /// measure exactly what they measured before.
   Future<AisetEditorController> pumpEditor(
     WidgetTester tester, {
     double width = 1200,
@@ -328,16 +336,20 @@ void main() {
     double scale = 1.0,
     bool details = false,
     bool absent = false,
+    EdgeInsets inset = EdgeInsets.zero,
   }) async {
     tester.view.physicalSize = Size(width, height);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final AisetEditorController controller = await openRenderController();
+    final AisetEditor editor = AisetEditor(controller: controller);
     await tester.pumpWidget(MediaQuery(
       data: MediaQueryData.fromView(tester.view)
           .copyWith(textScaler: TextScaler.linear(scale)),
-      child: AisetEditor(controller: controller),
+      child: inset == EdgeInsets.zero
+          ? editor
+          : Padding(padding: inset, child: editor),
     ));
     await tester.pump();
     if (details) {
@@ -1642,12 +1654,38 @@ void main() {
     /// theatre (`AisetOverlayHost`) and these cases pump no host `Overlay`, so
     /// this IS the stage the law is stated against. A second theatre would make
     /// "the stage" a coin flip.
-    Rect stage(WidgetTester tester) {
+    ///
+    /// [atOrigin] states which half of the coordinate-space contract the caller
+    /// is witnessing, and it is an ASSERTION rather than a comment
+    /// (reviewer finding UI6-01): `_expectPlacementLaw` normalises BOTH rects by
+    /// `stage.topLeft`, so on a stage that starts at the window origin the
+    /// normalisation is a no-op and a build that skipped the global↔stage
+    /// conversion of `_anchorRect` would still pass. Pinning the
+    /// origin here means a future host shape that moves the theatre cannot
+    /// quietly keep passing on origin-stage evidence — it has to be
+    /// re-run with `atOrigin: false`, which is what HLP-16h does.
+    Rect stage(WidgetTester tester, {bool atOrigin = true}) {
       final Finder theatres = find.byType(Overlay);
       expect(theatres, findsOneWidget,
           reason: 'the placement law is stated in ONE theatre; a second '
               'one would make the measured stage ambiguous');
-      return tester.getRect(theatres);
+      final Rect theatre = tester.getRect(theatres);
+      if (atOrigin) {
+        expect(theatre.topLeft, Offset.zero,
+            reason: 'THIS case witnesses the law on an ORIGIN stage, where '
+                'the global↔stage conversion of `_anchorRect` is a no-op; it is '
+                'therefore NOT the evidence that the conversion '
+                'works (HLP-16h is). Measured stage $theatre — if a host shape '
+                'moved the theatre, re-run this witness with `atOrigin: false` '
+                'instead of relaxing it.');
+      } else {
+        expect(theatre.topLeft, isNot(Offset.zero),
+            reason: 'THIS case exists to witness the coordinate conversion, so '
+                'the stage must NOT start at the window origin — at the '
+                'origin the conversion is a no-op and the case proves '
+                'nothing (UI6-01). Measured stage $theatre.');
+      }
+      return theatre;
     }
 
     /// Hover [control], fail loudly if no bubble opened, and return the
@@ -1664,9 +1702,15 @@ void main() {
 
     /// Hover [control], assert the law, and require the help to be down again
     /// before the next control is measured.
+    ///
+    /// [atOrigin] is forwarded to the stage precondition: `true`
+    /// (every existing case of this group) witnesses the law where the
+    /// theatre starts at the window origin, `false` witnesses it where the
+    /// theatre does not and is therefore the coordinate-conversion evidence.
     Future<void> expectLawOn(
-        WidgetTester tester, _Hovers h, Finder control, String name) async {
-      final Rect stageRect = stage(tester);
+        WidgetTester tester, _Hovers h, Finder control, String name,
+        {bool atOrigin = true}) async {
+      final Rect stageRect = stage(tester, atOrigin: atOrigin);
       final Rect anchorRect = tester.getRect(control);
       final Rect b = await openTipOn(tester, h, control, name);
       _expectPlacementLaw(
@@ -1933,6 +1977,87 @@ void main() {
       expectRectsUnmoved(tester, before, 'opening help after the ui-6 fix');
       await h.away();
       expect(tester.takeException(), isNull);
+    });
+
+    // HLP-16h (round ui-6b, reviewer finding UI6-01) — THE COORDINATE-SPACE
+    // WITNESS THIS SUITE LACKED.
+    //
+    // Every other case of this group pumps the editor straight under the
+    // window, so `ensureHostBasics`'s theatre lands at
+    // `topLeft == Offset.zero` and the law's stage-relative normalisation, plus
+    // `_anchorRect`'s `stage.globalToLocal(anchor.localToGlobal(…))`, are both
+    // silent no-ops. The reviewer measured the consequence of that blind
+    // spot: DELETING the conversion leaves all 62 cases of this
+    // file green, while in a real shell the bubble lands exactly one stage
+    // origin away from its control — 21 px off under `AisetSettingsApp`, 200 px
+    // off under an inset theatre. That is the user's own reported symptom
+    // ("подсказки появляются в левом верхнем углу") re-introducible with
+    // nobody noticing, which is the failure class ui-6 exists to close.
+    //
+    // THE LAW IS UNCHANGED HERE, AND THAT IS THE POINT: the anchor and the
+    // bubble are two boxes in two coordinate systems and the
+    // placement contract is about their RELATIONSHIP, so the same
+    // `_expectPlacementLaw` is asserted, in stage-relative coordinates, on a
+    // stage that does not start at the origin. The precondition inside
+    // `stage(atOrigin: false)` is what makes this case the conversion evidence
+    // rather than a duplicate of HLP-16a.
+    //
+    // The host shape is a bare `Padding` (a real embedded editor is
+    // exactly this: chrome inside a host layout that offsets it). A
+    // host `Navigator` is NOT the witness for this finding:
+    // `ensureHostBasics` installs the library's own theatre
+    // INSIDE its child, so a route stack would only add a second,
+    // still-origin, theatre above it (and `stage()`'s one-theatre
+    // precondition is deliberately there to catch that ambiguity — see
+    // `chrome_presentation.dart`'s `AisetOverlayHost` doc).
+    testWidgets('HLP-16h a stage that does NOT start at the window origin '
+        'still places help at its control — the global↔stage conversion of '
+        '_anchorRect is witnessed, not assumed (UI6-01)', (tester) async {
+      // An asymmetric inset: a symmetric one would leave a
+      // horizontal-only or vertical-only error able to hide in one
+      // axis, and 200/150 is the reviewer's own measured shape.
+      const EdgeInsets hostInset = EdgeInsets.fromLTRB(200, 150, 200, 150);
+      await pumpEditor(tester, width: 1200, height: 1200, inset: hostInset);
+      final Rect stageRect = stage(tester, atOrigin: false);
+      expect(stageRect.width, lessThan(1200),
+          reason: 'precondition: the inset really shrank the stage, or this '
+              'case silently degenerated back to an origin-filling '
+              'theatre ($stageRect)');
+      expect(stageRect.topLeft, hostInset.topLeft,
+          reason: 'the stage is where the HOST put it: the placement '
+              'law must still hold inside it ($stageRect)');
+
+      final _Hovers h = _Hovers(tester);
+      // Three controls, chosen for the three ways the conversion can fail on
+      // an inset stage: the top edge of the chrome (an un-converted y lands
+      // the bubble in the middle of the tree instead of under the
+      // toolbar), a right-of-centre control (the horizontal clamp half), and a
+      // tree affordance (a control the scroller can move).
+      for (final String name in <String>[
+        'toolbar-validate',
+        'toolbar-tools',
+        'row-action-add:/tags',
+      ]) {
+        final Finder control = _key(name);
+        expect(control, findsOneWidget,
+            reason: 'fixture: `$name` must exist, or this case measures '
+                'nothing');
+        if (name.startsWith('row-')) {
+          await tester.ensureVisible(control);
+          await tester.pump();
+        }
+        final Rect anchor = tester.getRect(control);
+        expect(anchor.left, greaterThanOrEqualTo(stageRect.left),
+            reason: 'fixture: `$name` is inside the inset stage horizontally, so '
+                'the measured mismatch below is the placement and not '
+                'a control off the stage ($anchor in $stageRect)');
+        expect(anchor.right, lessThanOrEqualTo(stageRect.right),
+            reason: '…and likewise on its right edge ($anchor in $stageRect)');
+        await expectLawOn(tester, h, control, '$name (inset stage)',
+            atOrigin: false);
+      }
+      expect(tester.takeException(), isNull,
+          reason: 'no layout exception placing help on an inset stage');
     });
   });
 }
