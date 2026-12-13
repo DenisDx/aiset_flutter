@@ -1703,6 +1703,62 @@ void main() {
       return tester.getRect(_bubbleFinder());
     }
 
+    /// Every control that MUST be in HLP-16a's census, with
+    /// the case in THIS FILE that already proves the control bears
+    /// §40 help.
+    ///
+    /// WHY THE SET IS BUILT THIS WAY (reviewer finding
+    /// UI6-07, round ui-6b). The census floor used to be
+    /// `greaterThanOrEqualTo(6)` against a measured 30, so the sweep could
+    /// quietly lose an entire control FAMILY — every row
+    /// affordance, or the whole toolbar — and still read "every reachable
+    /// tip obeys the law" over a set nobody chose. A
+    /// hard-coded list of all 30 names today would be
+    /// the same mistake in the other direction: it
+    /// would be a snapshot of the running build, and the day the tree
+    /// legitimately changes it would be both wrong and
+    /// unfalsifiable (the anti-circularity rule this file's own header
+    /// states). So each entry below cites its
+    /// AUTHORITY — another case in this file that hovers that exact
+    /// control, or reads the hint it publishes. A name may be
+    /// added here only by pointing at such a case, and that is what keeps the
+    /// list a statement of intent rather than an observation.
+    ///
+    /// DELIBERATELY ABSENT: controls that need another state to
+    /// exist (`search-clear` needs a query, `row-add:/extra` needs
+    /// `showAbsent`, the export/import/LKG commands need their panel
+    /// presented). Those are witnessed by their OWN cases
+    /// (HLP-12, HLP-14, HLP-15); this census is the DEFAULT stage.
+    const Map<String, String> kMustHaveHelp = <String, String>{
+      // HLP-12's own `cases` map: the `_ToolbarButton` family,
+      // bubble text compared with the ARB golden AND with the
+      // control's published hint.
+      'toolbar-reload': 'HLP-01, HLP-05, HLP-12 (cases map)',
+      'toolbar-validate': 'HLP-05, HLP-12, HLP-16c (the top-edge control)',
+      'toolbar-tools': 'HLP-12, HLP-16d (the horizontal clamp witness)',
+      // HLP-06 hovers it to prove a DISABLED control keeps its help,
+      // and reads `publishedHint` on it.
+      'toolbar-apply': 'HLP-06, HLP-12',
+      // HLP-07 / HLP-09 hover a container toggle to prove
+      // the bubble floats and that a scroll takes it down.
+      'row-toggle:': 'HLP-16i (the surviving §40 hint)',
+      'row-toggle:/ui': 'HLP-07, HLP-09',
+      // HLP-10 is the §5 descriptor-help case: the row TITLE
+      // presents the descriptor description through this same path.
+      'row-title:/ui/voice': 'HLP-10 (§5 descriptor help)',
+      // HLP-12 addresses the `_TapArea` row-action family by this
+      // exact key, and HLP-04/HLP-16b hover it too.
+      'row-action-add:/tags': 'HLP-04, HLP-12, HLP-16b',
+      'row-action-remove:/tags/0': 'HLP-16i (the no-anchor witness)',
+      'row-action-remove:/profiles/p1': 'HLP-16e (the ABOVE branch witness)',
+      // HLP-12's standalone-`_ChipBox` case hovers the status note and
+      // reads its published hint.
+      'status-note-loaded': 'HLP-12 (standalone chip)',
+      // HLP-12's search-FIELD case: the field is its own wiring site in
+      // `editor_search.dart`.
+      'search-field': 'HLP-12 (the field, not the bar)',
+    };
+
     /// Hover [control], assert the law, and require the help to be down again
     /// before the next control is measured.
     ///
@@ -1741,10 +1797,50 @@ void main() {
       final _Hovers h = _Hovers(tester);
       final Rect stageRect = stage(tester);
       final List<_TipWitness> census = _tipTriggersOnStage(tester, stageRect);
+      final List<String> censusNames =
+          census.map((_TipWitness t) => t.name).toList();
+      // THE FLOOR IS KEPT (it is the cheap smoke test),
+      // but it is no longer the ONLY guard: a floor of 6
+      // against a measured 30 lets a whole control family lose its
+      // help without a single assertion noticing (UI6-07).
       expect(census.length, greaterThanOrEqualTo(6),
           reason: 'non-vacuity: "every tip" must address several controls of '
               'the shipped chrome, or the sweep measures an empty set '
-              '(${census.map((_TipWitness t) => t.name).toList()})');
+              '($censusNames)');
+
+      // (1) EVERY control another case of this file already proves
+      //     hint-bearing must be IN the census. This is the
+      //     half that a floor cannot express: it fails when
+      //     a known tip disappears from the surface, when a
+      //     control is un-mounted, and when
+      //     `_tipTriggersOnStage`'s own stage/hit-test filter
+      //     silently starts excluding a family.
+      expect(censusNames, containsAll(kMustHaveHelp.keys),
+          reason: 'a control this file treats as hint-bearing is missing from '
+              'the census, so its placement law is no longer being '
+              'witnessed. Missing: '
+              '${kMustHaveHelp.keys.where((String k) => !censusNames.contains(k)).toList()} '
+              '(census = $censusNames). Each expected name cites '
+              'the case that establishes it — if a name is genuinely '
+              'obsolete, remove it HERE with the reason, never by '
+              'relaxing this assertion.');
+
+      // (2) NO TIP ON THIS SURFACE GOES UNTESTED: the census is exactly
+      //     the set of installed triggers. `_tipTriggersOnStage` skips a
+      //     trigger that is off-stage, zero-sized, painted
+      //     under other chrome, or whose control carries no key;
+      //     every one of those is a reason the SWEEP would
+      //     shrink while the TREE keeps a tip nobody placed. The
+      //     equality turns "every" from a claim about a
+      //     sample into a claim about the whole surface.
+      //     Measured 30 == 30 on the shipped tree.
+      expect(census.length, tipTriggers(tester),
+          reason: 'the census addresses ${census.length} of '
+              '${tipTriggers(tester)} installed tip triggers: at least one tip '
+              'on this stage is NOT placement-witnessed. Either a control '
+              'lost its key, or the on-stage / hit-test filter in '
+              '`_tipTriggersOnStage` started rejecting a real target.');
+
       final List<String> witnessed = <String>[];
       for (final _TipWitness tip in census) {
         witnessed.add(tip.name);
@@ -2210,6 +2306,284 @@ void main() {
               '(M-B): no branch body may fail a held hover');
       handle.dispose();
     });
+
+    // HLP-16j / HLP-16k (round ui-6b, reviewer finding UI6-06) —
+    // the two `_y` branches the suite did not own, on a stage small enough
+    // to force them.
+    //
+    // WHAT THE REVIEWER SAID AND WHAT MEASUREMENT SHOWS, so
+    // nobody re-derives this twice. Instrumenting every `_y` call in this
+    // file and mutating each branch separately gives:
+    //
+    //   * ABOVE-ONLY is NOT uncovered. HLP-16e really does
+    //     reach it (instrumented: `ABOVE-ONLY clamp=none aTop=276.0
+    //     aBottom=320.0 h=20.0 H=320.0`), and the decisive proof is a
+    //     mutation, not a count: forcing `_y` to always place
+    //     BELOW kills EXACTLY HLP-16e (`+63 -1`) and nothing
+    //     else. So 16e DOES discriminate the direction it is named
+    //     for, and no new above-only case is added here — it would
+    //     duplicate a witness that is already load-bearing.
+    //   * NEITHER-SIDE is uncovered, as reported. No case reaches
+    //     it (0 hits instrumented), and replacing the three clamps with
+    //     the naive `return margin` answer survives ALL
+    //     64 cases. The clamp path — "a hint too tall for BOTH
+    //     sides still shows as much of itself as the box allows
+    //     and never a negative top" — is therefore
+    //     completely unowned. HLP-16k takes it.
+    //   * THE BOTH-FIT TIE is reached 64 times but never
+    //     PINNED AS A TIE. Every case routes through
+    //     `_expectPlacementLaw`, whose vertical branch asks
+    //     `fitsBelow` FIRST: when both sides fit it asserts the
+    //     below answer without ever recording that ABOVE was also
+    //     available. So "the tie goes below" is implied, never
+    //     stated, and a build that sent a both-fit bubble above would be
+    //     caught only by accident of which controls happen to
+    //     sit where. HLP-16j pins it directly, with the
+    //     both-fit precondition written as an assertion.
+    //
+    // THE STAGE IS HAND-BUILT ON PURPOSE, and this is the
+    // mechanism's own surface rather than the editor's: the theatre takes
+    // `constraints.biggest`, so a SHORT window gives a short stage, and a
+    // 60 px editor cannot mount the chrome at all. The idiom is
+    // HLP-16f's (a `_Ui6Subject` in an `Align` inside an
+    // `Overlay`), reused here with the geometry chosen so that
+    // each branch is FORCED. Every bound below is computed from
+    // the MEASURED boxes, so the case states the law in the same
+    // quantities `_y` uses instead of hard-coding a pixel layout.
+    Future<(Rect, Rect, Rect)> openOnStage(
+      WidgetTester tester, {
+      required double stageHeight,
+      required Size control,
+      String keyName = 'ui6-stage-box',
+    }) async {
+      tester.view.physicalSize = Size(400, stageHeight);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: <OverlayEntry>[
+            OverlayEntry(
+              builder: (BuildContext context) => Align(
+                child: _Ui6Subject(
+                  key: ValueKey<String>(keyName),
+                  tip: AisetEditorStrings.hintReload,
+                  child: SizedBox(width: control.width, height: control.height),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ));
+      await tester.pump();
+      final _Hovers h = _Hovers(tester);
+      // `stage()` keeps its own guard here: exactly ONE
+      // theatre, or "the stage" this law is measured against would be a
+      // coin flip. The hand-built Overlay is the root of this
+      // tree, so the stage is at the window origin — the case
+      // is about the VERTICAL branches, not about the coordinate
+      // conversion HLP-16h owns.
+      final Rect stageRect = stage(tester);
+      final Rect anchor = tester.getRect(_key(keyName));
+      final Rect b = await openTipOn(tester, h, _key(keyName), keyName);
+      return (stageRect, anchor, b);
+    }
+
+    testWidgets('HLP-16j a control with room on BOTH sides '
+        'takes its help BELOW — the tie is a ruled branch, not an '
+        'accident (UI6-06)', (tester) async {
+      final (Rect stageRect, Rect a, Rect b) =
+          await openOnStage(tester, stageHeight: 240, control: const Size(120, 20));
+      final double aTop = a.top - stageRect.top;
+      final double aBottom = a.bottom - stageRect.top;
+      final double bTop = b.top - stageRect.top;
+
+      // THE PRECONDITION THAT MAKES THIS A TIE WITNESS: both
+      // answers must be legal, or the case is just another
+      // below-fit measurement like the 64 that already exist.
+      expect(aBottom + gap + b.height, lessThanOrEqualTo(stageRect.height - margin),
+          reason: 'precondition: the bubble MUST fit below the control, '
+              'or there is no tie to decide ($a in $stageRect, bubble $b)');
+      expect(aTop - gap - b.height, greaterThanOrEqualTo(margin),
+          reason: 'precondition: and it MUST also fit ABOVE — this case is '
+              'about the branch where both are available '
+              '(aTop $aTop, height ${b.height}, inset $margin)');
+
+      // THE RULE ITSELF: the tie goes below, one gap under the
+      // control's own bottom edge.
+      expect(bTop, closeTo(aBottom + gap, 0.01),
+          reason: 'with room on neither side lacking, the documented '
+              'tie goes BELOW: "the line the help describes is '
+              'then above the help, which is the reading order a '
+              'caption wants". Measured bubble top '
+              '${bTop.toStringAsFixed(2)} against control bottom '
+              '${aBottom.toStringAsFixed(2)} + $gap. A bubble at '
+              '${(aTop - gap - b.height).toStringAsFixed(2)} here means the '
+              'tie preference flipped.');
+      expect(b.bottom - stageRect.top, lessThanOrEqualTo(stageRect.height - margin + 0.01),
+          reason: 'and the below answer stays inside the theatre ($b)');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('HLP-16k a hint that fits on NEITHER side is clamped inside '
+        'the theatre and never given a negative top (UI6-06)', (tester) async {
+      final (Rect stageRect, Rect a, Rect b) =
+          await openOnStage(tester, stageHeight: 40, control: const Size(120, 20));
+      final double aTop = a.top - stageRect.top;
+      final double aBottom = a.bottom - stageRect.top;
+      final double bTop = b.top - stageRect.top;
+
+      // THE PRECONDITION: neither side can host the bubble. Without
+      // this the case would silently degrade into HLP-16j.
+      expect(aBottom + gap + b.height,
+          greaterThan(stageRect.height - margin),
+          reason: 'precondition: the bubble must NOT fit below '
+              '(aBottom $aBottom + $gap + ${b.height} vs stage '
+              '${stageRect.height} − $margin), or the clamp branch is not '
+              'the one under test');
+      expect(aTop - gap - b.height, lessThan(margin),
+          reason: 'precondition: and it must NOT fit above either '
+              '(aTop $aTop − $gap − ${b.height} vs $margin) — this is the '
+              'NEITHER-SIDE branch, reached 0 times before '
+              'this case existed');
+
+      // THE BUBBLE IS STILL SHOWN (§15: "shows as much of itself as
+      // the box allows") and it is still INSIDE the stage.
+      expect(b.height, greaterThan(0),
+          reason: 'a hint that fits nowhere is still a hint: the surface '
+              'must paint, not vanish ($b)');
+      expect(bTop, greaterThanOrEqualTo(-0.01),
+          reason: 'NEVER a negative top: the retired fallback\'s sin was '
+              'parking help at the theatre origin, and an '
+              'unclamped negative y pushes the bubble off the stage '
+              'through the top edge ($b in $stageRect)');
+      expect(b.bottom - stageRect.top,
+          lessThanOrEqualTo(stageRect.height + 0.01),
+          reason: '…nor off the bottom: the clamped answer keeps the whole '
+              'bubble on the stage ($b, stage height '
+              '${stageRect.height})');
+
+      // THE CLAMP'S OWN CONTRACT: the bottom edge is pulled in
+      // to exactly one `spacing.edge` inset. This is the line the
+      // `return margin` mutation breaks (it leaves the bubble hanging past
+      // the stage's own lower inset instead of clamping it).
+      expect(stageRect.height - margin - b.height, greaterThan(margin),
+          reason: 'precondition: the stage must leave the clamp real room '
+              '(maxTop > margin), or `_y` takes its zero-fallback sub-branch '
+              'and this assertion measures a different path');
+      expect(bTop, closeTo(stageRect.height - margin - b.height, 0.01),
+          reason: 'the neither-side answer is the BOTTOM clamp: '
+              'stage − inset − bubble height, so the hint sits as low as '
+              'the theatre allows while keeping one `spacing.edge` '
+              '($margin) clear. Measured top ${bTop.toStringAsFixed(2)} '
+              'against ${(stageRect.height - margin - b.height).toStringAsFixed(2)} '
+              '($b, $stageRect).');
+      expect(tester.takeException(), isNull);
+    });
+
+    // HLP-16l (round ui-6b, reviewer finding UI6-08 residual) —
+    // THE D1 × D2 CELL NEITHER SUITE OWNED.
+    //
+    // The two sweeps stop short of each other: CHIP-04's
+    // cluster grid bottomed out at 240 px, while HLP-13's
+    // tip grid reaches 180 px but hovers `toolbar-reload`, a control with
+    // NO cluster. So "a cluster-bearing row, its help
+    // open, on a surface narrower than either suite tests"
+    // was verified by neither, and it is the one shape where
+    // the two fixes could interact: D2 moved the chips INTO the
+    // first-line flow, and D1 made the bubble anchor to a control
+    // inside that flow.
+    //
+    // MEASURED BEFORE WRITING, so the cell is not
+    // faked: at 180 and 200 px, at every scalar 1×/2×/4×,
+    // `row-action-add:/tags` really is on the stage after
+    // `ensureVisible`, a hover really does open the bubble, and
+    // the bubble really is inside the theatre (e.g. at 180 px /
+    // 4×: cluster `[64,555-164,645]`, bubble `[10,651-172,1192]`,
+    // stage 180×1200). 0 layout or paint exceptions in
+    // every cell.
+    //
+    // ONE HONEST TRAP THE PROBE FOUND, and why this case
+    // hovers a CHIP rather than the cluster box: on a row whose
+    // cluster WRAPS to two runs (e.g. `/profiles/p1`,
+    // remove + rename, box 86×90 at 180 px), the box's
+    // CENTRE falls in the `runSpacing` gap between the two
+    // runs. A hover there hits the ROW, not an
+    // affordance, so no tip opens and a `findsOneWidget`
+    // would either fail or be quietly relaxed. The
+    // per-chip key is the control the §40 hint is
+    // actually attached to, so it is what gets
+    // hovered. A sweep that addressed the cluster box
+    // would have reported this cell as "help does not open here",
+    // which is a harness artifact and not a product fact.
+    for (final double w in <double>[180, 200]) {
+      for (final double scale in <double>[1.0, 2.0, 4.0]) {
+        testWidgets('HLP-16l a cluster row’s help obeys the placement law at '
+            '${w.toInt()} px / $scale× — the cell between CHIP-04’s floor '
+            'and HLP-13’s tip sweep (UI6-08 residual)', (tester) async {
+          await pumpEditor(tester, width: w, height: 1200, scale: scale);
+          final _Hovers h = _Hovers(tester);
+          final Rect stageRect = stage(tester);
+          expect(stageRect.width, closeTo(w, 0.01),
+              reason: 'precondition: the theatre really is the narrow surface '
+                  'this cell is about ($stageRect)');
+
+          // A container row's `add` affordance: a cluster part,
+          // and a per-chip key so the hover lands ON the
+          // control rather than in a wrap gap.
+          const String name = 'row-action-add:/tags';
+          final Finder control = _key(name);
+          expect(control, findsOneWidget,
+              reason: 'fixture: `$name` must exist at ${w.toInt()} px / $scale×, '
+                  'or this cell measures nothing');
+          final Size hit = tester.getSize(control);
+          expect(hit.width, greaterThanOrEqualTo(44),
+              reason: 'precondition (§40 condition 3, T-124): the affordance keeps '
+                  'its 44 px hit box at ${w.toInt()} px / $scale×, '
+                  'measured $hit');
+          expect(hit.height, greaterThanOrEqualTo(44),
+              reason: '…in both axes, measured $hit');
+
+          await Scrollable.ensureVisible(tester.element(control),
+              alignment: 0.5);
+          await tester.pump();
+          final Rect anchor = tester.getRect(control);
+          // The hover must be a REAL hover: a control the
+          // narrow chrome pushed off the stage would make the
+          // "no bubble" outcome a harness fact (memory item 13).
+          expect(anchor.top, greaterThanOrEqualTo(stageRect.top),
+              reason: 'precondition: `$name` is on the stage after '
+                  'ensureVisible ($anchor in $stageRect)');
+          expect(anchor.bottom, lessThanOrEqualTo(stageRect.bottom),
+              reason: '…fully, not straddling the fold ($anchor in $stageRect)');
+
+          final Rect b = await openTipOn(tester, h, control, '$name @${w.toInt()}');
+          _expectPlacementLaw(
+            control: '$name @${w.toInt()} px/$scale×',
+            bubble: b,
+            anchor: anchor,
+            stage: stageRect,
+            margin: margin,
+            gap: gap,
+          );
+          // The dropped-hint symptom, restated for this
+          // cell: help must not be the thing covering
+          // the row on an already-cramped surface.
+          expect(b.top >= anchor.bottom - 0.01 || b.bottom <= anchor.top + 0.01,
+              isTrue,
+              reason: 'the bubble must not sit on the cluster it describes '
+                  '($b over $anchor at ${w.toInt()} px / $scale×)');
+          await h.away();
+          expect(_bubbleFinder(), findsNothing,
+              reason: 'the witness hands over a closed stage between '
+                  'cells (${w.toInt()} px / $scale×)');
+          expect(tester.takeException(), isNull,
+              reason: 'no layout or paint exception placing a cluster row’s '
+                  'help at ${w.toInt()} px / $scale×');
+        });
+      }
+    }
   });
 }
 

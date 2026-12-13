@@ -674,29 +674,41 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       findings on ui-6 — CODE HAS NO DEFECT, this is test/doc
       hardening + the UI6-04 product call (full disposition in
       `proposal_ui_update1.md` §15, "ui-6 REVIEW RESULT"):
-      * **UI6-01 (do first):** coordinate-space blind spot — removing
+      * **[DONE ui-6b T1 @493e08a, coord-verified: my own globalToLocal
+        mutation now dies ONLY on HLP-16h, 150 px = stage inset]
+        UI6-01:** coordinate-space blind spot — removing
         `stage.globalToLocal(...)` in `_anchorRect` leaves the suite GREEN
         (coordinator mutation M-A: 62/62) because every case pumps a theatre at
         `topLeft=(0,0)`. Add a non-origin-stage case (inset theatre / host
         `Navigator`) or assert `stage.topLeft == Offset.zero` as a visible
         precondition. Reviewer's N1/S2 probes are drop-in.
-      * **UI6-08:** rewrite the two `chrome_tooltip.dart` doc comments (~:104-121,
+      * **[DONE ui-6b T1 @493e08a/8010468, comments-only delta proven by
+        my classifier; mechanism corrected in FIVE places,
+        one-frame limit labelled "ASSERTED, NOT RE-MEASURED"]
+        UI6-08:** rewrite the two `chrome_tooltip.dart` doc comments (~:104-121,
         ~:698-708) — they assert my false "no RenderObject" mechanism; the
         real one is `hasSize=false` on the entry's own `LayoutBuilder` box
         (corrected in `memory/context.md` item 32).
-      * **UI6-02:** pin "no anchor → no bubble" via the PRODUCTION route
+      * **[DONE ui-6b T2 @8010468: HLP-16i via held-hover + `collapseAll()`;
+        branch counter 0->1 (16i drives it, 16f reaches 0); my own M-C kill
+        = only 16i red. GATE: keep the explicit pump() sampling —
+        pumpAndSettle would silently un-pin the branch (UI6B-F5)]
+        UI6-02:** pin "no anchor → no bubble" via the PRODUCTION route
         (hover a row affordance, collapse its container holding the pointer;
         assert `chrome-tip findsNothing`). Today the branch is unreachable
         in tests: M-B `throw` and M-C retired-fallback both 62/62 green.
-      * **UI6-03:** `contentParts`/ALIGN-01 must measure the OUTER painted box
+      * **[T3 dispatched] UI6-03:** `contentParts`/ALIGN-01 must measure the OUTER painted box
         of metadata parts (a `chip-pending` makes the law read
         11 px instead of the 6 px token: 6 + chipPadding 5 − baseline 1).
+      * **[DONE ui-6b T2 @8010468: CHIP-07 pins the norm; my own M-E kill
+        = ALIGN-01+CHIP-01+CHIP-07 red / ui01 stays 7/7; M-D = ui01 red + CHIP-07
+        cluster-less boundary red — guarded both directions]**
       * **UI6-04: USER RULLED 2026-12-13 — OPTION (a).** The centred
         reading of a cluster-bearing row is the NORM: pin "name column
         centred on the 44 px band, title/value may differ vertically on
         cluster rows; cluster-less rows keep the ui01 one-centre-line
         property" (`_aisetFirstLineCross` stays; option (b) rejected).
-      * **UI6-05/06/07:** bound the FIRST LINE not the row block; exercise `_y`'s
+      * **[T3 dispatched] UI6-05/06/07:** bound the FIRST LINE not the row block; exercise `_y`'s
         ABOVE-only + neither-side branches (tally today: 0 above-only, 0 neither)
         and the both-fit tie; pin the census as `containsAll(expected)` +
         `census.length == tipTriggers(tester)` (floor `>=6` vs a measured 30).

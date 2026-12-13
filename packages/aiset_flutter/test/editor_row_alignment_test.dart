@@ -104,6 +104,59 @@ void main() {
       tester.getTopLeft(key(keyName)).dx -
       tester.getTopLeft(key('aiset-editor-tree')).dx;
 
+  /// The row's FIRST LINE box: the DEEPEST `Row` that is an
+  /// ancestor of BOTH the title and the cluster.
+  ///
+  /// Why this is the right subject for the height law
+  /// (reviewer UI6-05, round ui-6b): the row block is
+  /// `node-row:` — the padded `Container` — and its height is
+  /// `2*rowVertical + firstLine + separator` (verified: 52.50
+  /// = 2×4 + 44 + 0.5 on every `kChipRows` row). A description line
+  /// or a validation chip is ANOTHER child of that `Column`, so
+  /// a row that legitimately carries one makes the BLOCK taller while
+  /// the first line is untouched. Measuring the
+  /// height law on the block therefore bounds
+  /// FIXTURE CONTENT, not the layout rule, and it
+  /// breaks the day a cluster row gains a legal
+  /// `description:`. The first line is what ui-6/D2
+  /// actually changed and what the law is about.
+  Rect firstLineBox(WidgetTester tester, String path) {
+    final List<Element> titleRows = find
+        .ancestor(of: key('row-title:$path'), matching: find.byType(Row))
+        .evaluate()
+        .toList();
+    final List<Element> actionRows = find
+        .ancestor(of: key('row-actions:$path'), matching: find.byType(Row))
+        .evaluate()
+        .toList();
+    final List<Element> common =
+        titleRows.where((Element e) => actionRows.contains(e)).toList();
+    expect(common, isNotEmpty,
+        reason: '$path: no `Row` is an ancestor of BOTH the title and the '
+            'cluster, so the first line has no box to measure — the '
+            'row shape this law is about is gone');
+    // Deepest = the line itself, not an enclosing chrome row.
+    common.sort((Element a, Element b) => b.depth.compareTo(a.depth));
+    final RenderBox line = common.first.renderObject! as RenderBox;
+    return line.localToGlobal(Offset.zero) & line.size;
+  }
+
+  /// True when [path] renders a line BELOW the first
+  /// one (a descriptor or a staged validation error).
+  ///
+  /// The block-height bound stays in force ONLY where this is false,
+  /// and this predicate makes that condition EXPLICIT instead of
+  /// an accident of the fixture.
+  bool hasExtraLines(WidgetTester tester, String path) =>
+      key('row-description:$path').evaluate().isNotEmpty ||
+      find
+          .byWidgetPredicate((Widget w) =>
+              w.key is ValueKey<String> &&
+              (w.key as ValueKey<String>).value
+                  .startsWith('row-error:$path:'))
+          .evaluate()
+          .isNotEmpty;
+
   /// Every `Semantics` LABEL published in the built tree.
   ///
   /// The ALIGN-04 census reads the WIDGET's `properties.label`, the
@@ -228,18 +281,38 @@ void main() {
                 '`spacing.chipGap` (${spacing.chipGap}). Measured '
                 '${trailing.toStringAsFixed(2)} px (cluster $actions, value '
                 '$value). ui-6/D2 measured 492 px here.');
-        // (iii) ONE ROW, ONE LINE: the row may take nothing more
-        // than the hit floor the chips bring plus its own vertical
-        // padding. The retired shape measured 70.5 px
-        // against this bound's 52.5.
+        // (iii) ONE LINE TALL — measured on the FIRST
+        // LINE (reviewer UI6-05). The row BLOCK may
+        // legitimately grow for a description line or a staged
+        // validation error, and that growth is not the defect
+        // this law exists to exclude.
         final row = tester.getRect(key('node-row:$path'));
+        final firstLine = firstLineBox(tester, path);
         expect(
-            row.height,
-            lessThanOrEqualTo(2 * density.rowVertical + kMinHit +
+            firstLine.height,
+            lessThanOrEqualTo(kMinHit +
                 AisetTheme.fallback.radii.borderWidth + 0.01),
-            reason: '$path: ${row.height} px of row for one line of content is '
-                'the "tearing the element apart by height" the user '
-                'reported (row $row)');
+            reason: '$path: the row’s FIRST LINE may take nothing more than the '
+                'hit floor the chips bring (plus the separator hairline '
+                'the box reports). Measured first line '
+                '${firstLine.height.toStringAsFixed(2)} px against a bound of '
+                '${kMinHit + AisetTheme.fallback.radii.borderWidth} '
+                '(firstLine $firstLine, block $row). The retired '
+                'shape measured 70.5 px of BLOCK for 16 px of text.');
+        // The BLOCK bound is kept, not weakened — it is
+        // simply now stated with the condition it silently relied
+        // on. A cluster row with no extra lines must
+        // still pay only padding + the line + the hairline.
+        if (!hasExtraLines(tester, path)) {
+          expect(
+              row.height,
+              lessThanOrEqualTo(2 * density.rowVertical + kMinHit +
+                  AisetTheme.fallback.radii.borderWidth + 0.01),
+              reason: '$path: ${row.height} px of row for one line of content is '
+                  'the "tearing the element apart by height" the user '
+                  'reported (row $row). Applies because this row carries '
+                  'no description or error line (hasExtraLines is false).');
+        }
       }
 
       // (ii) A multi-chip cluster keeps its chips on one
@@ -571,16 +644,42 @@ void main() {
   //
   // With `C` = the cluster box, `T`/`V` the row's title/value boxes, `g` =
   // `spacing.chipGap`, `hit` = `kMinHit`, `pad` = `density.rowVertical`,
-  // `sep` = the row separator box (the content column):
+  // `sep` = the row separator box (the content column), and `P` =
+  // the value/metadata group's OUTER PAINTED BOX: `contentParts` reads
+  // a metadata part at the pill it paints, NOT at its keyed `Text`, which
+  // sits inside that pill (`label()` keys a `Semantics(container:)` around
+  // the text). `P` is the box the value group's own `Wrap` lays out, so `P`
+  // is the edge the token gap is measured to.
   //
   //  * INLINE WHEN IT FITS: `C` overlaps `T`'s band (`C.top < T.bottom`
   //    and `C.bottom > T.top`), and the nearest content edge to its LEFT is
-  //    exactly `g` away — the inset is a token of the scale, never a fraction
-  //    of the row width, so 492 px is not merely smaller now, it is
-  //    unrepresentable.
+  //    exactly `g` away. THE EDGE THIS LAW MEASURES IS `P` — never a keyed
+  //    `Text` box, and never the title (reviewer UI6-03, round ui-6b:
+  //    read off the keyed inner box the SAME gap is
+  //    `chipGap + chipPadding − baseline` = 11.00 px against the 6.00 px
+  //    token, and that is true of `row-type` with the technical details
+  //    open just as much as of `chip-pending`). The inset is a token of
+  //    the scale, never a fraction of the row width, so 492 px is not merely
+  //    smaller now, it is unrepresentable. CHIP-08 pins `P` on a row that
+  //    carries BOTH a cluster and a pending indicator, and asserts
+  //    there that `P` and the keyed box really differ — or this law would
+  //    pass just as vacuously on a row where the two coincide.
   //  * ONE CENTRE LINE: `C.center.dy == T.center.dy ± 1`, i.e. the 44 px hit
   //    box is centred against the 16 px text instead of hanging off it.
-  //  * ONE LINE TALL: `row.height <= 2*pad + hit + borderWidth`.
+  //  * ONE LINE TALL: `L.height <= hit + borderWidth`, where
+  //    `L` is the row's FIRST-LINE box (`firstLineBox`: the deepest
+  //    `Row` that is an ancestor of both `T` and `C`).
+  //    The BLOCK bound `row.height <= 2*pad + hit + borderWidth`
+  //    is KEPT where it is valid, i.e. only while the row carries
+  //    no description or error line (`hasExtraLines`): the
+  //    block is `2*pad + L + separator + (any extra lines)`, so an
+  //    unconditional block bound bounds FIXTURE CONTENT
+  //    rather than the layout rule and breaks the day a cluster row
+  //    gains a legal `description:` (reviewer UI6-05, AB-06;
+  //    demonstrated on a copy fixture where `/tags`
+  //    grew a description: block 52.50 -> 65.50, failing
+  //    the old bound, while the first line stayed 44.00
+  //    and the new bound held).
   //  * DROPS ONLY ON GENUINE NON-FIT: where the run cannot host the cluster,
   //    `C.top >= T.bottom` — below, never beside at a distance — with
   //    every chip still >= `hit` and inside `[sep.left, sep.right]`.
@@ -605,14 +704,60 @@ void main() {
       '/profiles/p1',
     ];
 
+    /// The pill that [_metadata()] paints around the whole
+    /// indicator group: a `DecoratedBox` with a rounded `BoxDecoration`.
+    ///
+    /// This is the box the value group's outer `Wrap` lays out as ONE
+    /// PART, so it — not the keyed `Text` inside it — is the edge the
+    /// token gap is measured to (see [contentParts]).
+    ///
+    /// Identified by its ROUNDED decoration rather than by distance from
+    /// the key, deliberately: the row's own `DecoratedBox` (the
+    /// reveal-highlight box) carries a `BoxDecoration` with NO
+    /// radius, and a `Container`'s decoration is not a
+    /// `DecoratedBox` at all — measured, the row box spans the whole
+    /// content column (`180..1020` at a 1200 px form), so a
+    /// plain "nearest box of that type" climb that could reach it would
+    /// report a NEGATIVE gap. The predicate cannot match it.
+    Finder pillBox(String id, String path) => find.ancestor(
+          of: key('$id:$path'),
+          matching: find.byWidgetPredicate((Widget w) =>
+              w is DecoratedBox &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).borderRadius != null),
+        );
+
     /// The row's content parts the cluster trails: its value group and
-    /// its indicator group.
+    /// its indicator group, each as the box the flow REALLY lays out.
     ///
     /// Deliberately NOT the title: in the wide two-column shape the name
     /// column is a separate box whose slack the value column
     /// is SUPPOSED to sit behind (report2/AISET-10 A-II, ALIGN-03),
     /// so measuring an inset against the title would fail the
     /// very alignment this round must preserve.
+    ///
+    /// THE REFERENCE IS THE OUTER PAINTED BOX, and that is
+    /// the whole of reviewer finding UI6-03 (round ui-6b). A metadata
+    /// part is keyed on its INNER `Text` (`label()` puts the
+    /// `ValueKey` on a `Semantics(container:)` wrapping the text),
+    /// and that text sits INSIDE the group's `chipPadding` inside its
+    /// pill. So the inset law, read off the keyed box, measures
+    /// `chipGap + chipPadding − baseline` instead of `chipGap`:
+    /// measured **11.00 px against the 6.00 px token** on `/tags/0`.
+    /// The outer pill box measures exactly 6.00.
+    ///
+    /// This is NOT confined to `chip-pending`, which is where the
+    /// reviewer stopped: with the technical details OPEN the rightmost
+    /// part of EVERY cluster row is `row-type`, and the same 11.00-vs-6.00
+    /// error applies there (`/tags`, `/tags/0`,
+    /// `/profiles`, `/profiles/p1` all measured 11.00). The
+    /// indicator-less collapsed shape happens to read the same value
+    /// either way, because `row-value`'s keyed `Text` carries no
+    /// pill and IS its own part's painted edge.
+    ///
+    /// `row-value` is therefore NOT climbed: it has no
+    /// pill, and climbing would aim at the row box, which
+    /// `pillBox`'s rounded-decoration predicate already excludes.
     List<Rect> contentParts(WidgetTester tester, String path) {
       final ids = <String>[
         'row-value',
@@ -628,9 +773,20 @@ void main() {
       return <Rect>[
         for (final id in ids)
           if (key('$id:$path').evaluate().isNotEmpty)
-            tester.getRect(key('$id:$path')),
+            id == 'row-value'
+                ? tester.getRect(key('$id:$path'))
+                : tester.getRect(pillBox(id, path).first),
       ];
     }
+
+    /// The keyed (INNER) box of a metadata part — the reference
+    /// this file used before ui-6b. Used only as a
+    /// NON-VACUITY precondition in CHIP-08: it must
+    /// demonstrably differ from the outer box on the row the law is
+    /// measured on, or that law would pass just as well on a row where the
+    /// two coincide and could not fail when the reference regresses.
+    Rect innerPartBox(WidgetTester tester, String id, String path) =>
+        tester.getRect(key('$id:$path'));
 
     /// Where the cluster sits RELATIVE TO ITS CONTENT, in one of the two
     /// shapes the ruling allows and no third.
@@ -742,14 +898,32 @@ void main() {
                 'one centre line or the row is torn by height again '
                 '($c / $t)');
 
-        // ONE LINE TALL.
+        // ONE LINE TALL, measured on the FIRST LINE
+        // (reviewer UI6-05, AB-06): the row BLOCK may
+        // legitimately grow for a description or a staged error line,
+        // and that growth is not the defect this law
+        // excludes. The block bound is KEPT, not weakened, and is
+        // now conditional on the thing it silently
+        // assumed (no extra lines).
         expect(
-            row.height,
-            lessThanOrEqualTo(2 * density.rowVertical + kMinHit +
+            firstLineBox(tester, path).height,
+            lessThanOrEqualTo(kMinHit +
                 AisetTheme.fallback.radii.borderWidth + 0.01),
-            reason: '$path: ${row.height} px of row for one line of content is '
-                'the shape the user reported as tearing the element apart '
-                '(the retired measurement was 70.5 px)');
+            reason: '$path: the row’s FIRST LINE may take nothing more than the '
+                'hit floor the chips bring (plus the separator hairline '
+                'its box reports). The shape the user reported as tearing '
+                'the element apart measured 70.5 px of BLOCK for '
+                '16 px of text.');
+        if (!hasExtraLines(tester, path)) {
+          expect(
+              row.height,
+              lessThanOrEqualTo(2 * density.rowVertical + kMinHit +
+                  AisetTheme.fallback.radii.borderWidth + 0.01),
+              reason: '$path: ${row.height} px of row for one line of content is '
+                  'the shape the user reported as tearing the element apart '
+                  '(the retired measurement was 70.5 px). Applies because '
+                  'this row carries no description/error line.');
+        }
 
         // INSIDE the content column on both edges (§4 unchanged, A4-c).
         expect(c.left, greaterThanOrEqualTo(sep.left - 0.01),
@@ -1226,6 +1400,126 @@ void main() {
               'the ruling, not a second copy of ui01.');
       expect(tester.takeException(), isNull);
     });
+    // CHIP-08 (round ui-6b, reviewer finding UI6-03) — THE TOKEN-INSET
+    // LAW IS MEASURED TO THE PART'S OUTER PAINTED BOX.
+    //
+    // THE DEFECT. `contentParts` used to return
+    // `getRect(key('<part>:<path>'))` for every part. For a METADATA
+    // part that key sits on the `Semantics(container:)` around the
+    // `Text` — INSIDE the group's `chipPadding`, INSIDE its pill. So
+    // the "gap" the law compared against `spacing.chipGap` was
+    // actually `chipGap + chipPadding − baseline`: measured
+    // 11.00 px against the 6.00 px token. The law
+    // silently witnessed only the indicator-less subset of rows, and on
+    // a row that DID carry an indicator it would have called a
+    // correct 6 px layout an 11 px violation.
+    //
+    // BROADER THAN THE REPORTED CASE. The reviewer reached
+    // this through `chip-pending`. The same reference error
+    // applies to `row-type`, which with the technical details
+    // OPEN is the RIGHTMOST part of every cluster row —
+    // so the 11.00 px reading is reachable with nothing staged at all.
+    // Measured on `/tags`, `/tags/0`,
+    // `/profiles`, `/profiles/p1`: all 11.00.
+    //
+    // WHY NO PREVIOUS CASE CAUGHT IT, AND WHY THIS ONE
+    // DOES. In the collapsed, nothing-staged state the only part on the
+    // run is `row-value`, whose keyed box IS its painted edge, so
+    // CHIP-01/CHIP-04 read 6.00 under either reference and
+    // cannot distinguish them. Verified across the whole CHIP-04
+    // grid plus 180/200 px (21 cells): inner and outer
+    // agree on every row in every state those cases test — which is
+    // also why correcting the helper breaks none of
+    // them. A witness therefore has to put an INDICATOR on the run,
+    // and must additionally SHOW the two references differ on that row,
+    // or it passes vacuously wherever they coincide.
+    testWidgets('CHIP-08 with a cluster AND a staged indicator, the inset law '
+        'holds against the part OUTER painted box — the keyed inner '
+        'text box is not the reference (UI6-03)', (tester) async {
+      await pumpEditor(tester);
+
+      // Stage a remove on /tags/0. `_submitRemove`
+      // stages a `remove` operation directly (no form, no dialog), so
+      // the row gains `chip-pending` while KEEPING its own
+      // cluster — the coexistence the reviewer measured 11 px in,
+      // reached through the production affordance rather than by
+      // editing a fixture.
+      const path = '/tags/0';
+      const String indicator = 'chip-pending';
+      final Rect before = tester.getRect(key('row-actions:$path'));
+      await tester.tap(key('row-action-remove:$path'), warnIfMissed: false);
+      await tester.pump();
+
+      // Preconditions: the row carries BOTH a cluster and the
+      // indicator, i.e. this really is the shape the finding is about.
+      expect(key('$indicator:$path'), findsOneWidget,
+          reason: 'fixture: staging a remove must mark the row pending, or '
+              'this case measures a row with no indicator and witnesses '
+              'nothing about the indicator reference');
+      final Rect cluster = tester.getRect(key('row-actions:$path'));
+      expect(cluster, isNot(before),
+          reason: 'precondition: adding the pill changed the row flow '
+              '(cluster $before -> $cluster); unchanged, the indicator would '
+              'not be a part on the cluster run at all');
+
+      // THE TWO REFERENCES, taken explicitly so the case states
+      // which box each one is.
+      final Rect inner = innerPartBox(tester, indicator, path);
+      final Rect outer = tester.getRect(pillBox(indicator, path).first);
+
+      // THE NON-VACUITY OF THE WHOLE CASE: the two references
+      // must really differ on this row, or asserting the law against
+      // `outer` is indistinguishable from the old code.
+      expect(outer.right - inner.right, greaterThan(1.0),
+          reason: 'precondition: the pill must extend right of its keyed '
+              'text by more than rounding, or inner and outer are the same '
+              'box and this case cannot tell the two references apart '
+              '(inner $inner, outer $outer)');
+
+      // THE LAW, against the outer box: the flow charges exactly one
+      // `spacing.chipGap` between adjacent parts on a run, so the
+      // cluster's left edge sits one gap from the OUTER edge of the
+      // part it follows.
+      final double outerGap = cluster.left - outer.right;
+      expect(outerGap, closeTo(gap, 0.01),
+          reason: '$path: the content-to-cluster inset must be exactly '
+              'one `spacing.chipGap` ($gap) measured to the indicator '
+              'group OUTER painted box. Measured '
+              '${outerGap.toStringAsFixed(2)} px (cluster $cluster, outer '
+              '$outer). Reaching 11.00 here means the reference slipped '
+              'back to the keyed inner `Text`, which sits inside the '
+              'pill chipPadding — reviewer UI6-03.');
+
+      // AND THE OLD REFERENCE MUST NOT SATISFY THE LAW.
+      // Asserted as a measured fact of this shape rather than left as a
+      // comment: if the two boxes ever converge, this line says so
+      // instead of the case becoming a silent non-witness.
+      final double innerGap = cluster.left - inner.right;
+      expect(innerGap, isNot(closeTo(gap, 0.01)),
+          reason: '$path: the keyed inner text box is NOT a legal reference '
+              'for this law — it measures '
+              '${innerGap.toStringAsFixed(2)} px against a $gap token. If '
+              'this line ever fails, the two boxes have converged and this '
+              'case has stopped witnessing UI6-03 (report that rather than '
+              'deleting the line).');
+
+      // THE SHARED HELPER IS THE LOAD-BEARING PART: every
+      // other ALIGN-04 case routes through it, so a regression here is
+      // what would re-introduce the wrong law suite-wide.
+      final rel = clusterRelation(tester, path, cluster, gap);
+      expect(rel.inline, isTrue,
+          reason: '$path: an indicator pill plus a cluster must not by itself '
+              'force the cluster off the line in the capped wide form '
+              '(cluster $cluster, reference ${rel.reference})');
+      expect(rel.delta, closeTo(gap, 0.01),
+          reason: '$path: `contentParts`/`clusterRelation` must measure the '
+              'same outer edge the explicit assertion above '
+              'did (delta ${rel.delta.toStringAsFixed(2)} px against '
+              '$gap, outer right ${outer.right}). THIS is the line the '
+              'inner-`Text` reference breaks.');
+      expect(tester.takeException(), isNull);
+    });
+
   });
 
 }
