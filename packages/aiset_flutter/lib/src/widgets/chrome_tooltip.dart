@@ -101,6 +101,26 @@
 /// bubble's own relative width cap is what makes "never overflows the screen
 /// at any width or text scalar" a property rather than a hope.
 ///
+/// TWO FACTS about that anchor, both bought as a defect
+/// (`proposal_ui_update1.md` §15, ui-6/D1) and both pinned by
+/// `editor_chrome_tooltip_test.dart` HLP-16:
+///
+///  * THE STAGE IS THE [OverlayState]'S OWN BOX. The theatre box is read
+///    from `overlay.context`, never from the
+///    `OverlayEntry.builder`'s own `BuildContext`: that context belongs to an
+///    element which owns no `RenderObject`, so an anchor read through it
+///    answered null on EVERY hover and the bubble fell back to the
+///    theatre's top-left corner for every control in the editor.
+///  * NO ANCHOR, NO BUBBLE. When the control is gone there is
+///    nothing to place help against, and this mechanism paints
+///    nothing rather than defaulting to the top edge. That default was
+///    the second half of the report ("elements already in the top-left
+///    corner become unusable"): help parked on a control it does not
+///    describe hides that control. Dropping the bubble costs
+///    the transient surface only — the hint stays the control's own
+///    `Semantics` label, which is the half §40 ranks as the
+///    accessible contract.
+///
 /// ## Visibility: private by LOCATION
 ///
 /// A standalone library with PUBLIC names, deliberately absent from
@@ -661,13 +681,44 @@ class _AisetTipBubbleHandle {
     // rect is LAYOUT state, and reading it during a build would read last
     // frame's geometry. Inside a `LayoutBuilder` this subtree is being laid
     // out, the content entry it describes has already been laid out by the
-    // theatre, and `constraints.biggest` IS the theatre's box — a
-    // non-positioned entry is laid out tight to the theatre size
-    // (overlay.dart:1485).
+    // theatre (a theatre lays its children in paint order and this entry is
+    // the topmost one), and `constraints.biggest` IS the
+    // theatre's box — a non-positioned entry is laid out tight to the
+    // theatre size.
+    //
+    // The layout callback is also what makes reading the anchored
+    // control's `size` legal at all: `RenderBox.size` is only readable
+    // during a layout pass this object participates in
+    // (`RenderObject.debugActiveLayout.debugDoingThisLayoutWithCallback`),
+    // which is precisely the state `runLayoutCallback` puts the
+    // `_RenderLayoutBuilder` in.
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final Size box = constraints.biggest;
-        final RenderBox? layer = _laidOutBox(context);
+        // ui-6/D1. The stage is the THEATRE's own box, read
+        // through the `OverlayState` this handle inserted the entry
+        // into — NOT through `context`, the entry builder's own
+        // `BuildContext`. That context has no `RenderObject`
+        // (`OverlayEntry.builder` is invoked by an element that owns no
+        // render object of its own), so the anchor read it produced was
+        // always null and every bubble in the shipped
+        // editor was painted at the theatre's top-left corner. This is the
+        // defect the user reported as making top-left elements
+        // unusable, and 51 green tooltip cases missed it because none of
+        // them compared the bubble's rect with the control's.
+        final Rect? anchorRect = _anchorRect(_stageBox());
+        if (anchorRect == null) {
+          // NO ANCHOR, NO BUBBLE. A fallback that painted the text at
+          // the theatre's top edge is what this round is
+          // removing: the corner is exactly where the controls the
+          // user could no longer reach live, so a help bubble
+          // parked there is worse than no help bubble —
+          // it hides a control without explaining it. The
+          // accessible half of `SPEC.md` §40 is unaffected: the hint
+          // is still the control's own `Semantics` label
+          // whether or not this surface ever mounts.
+          return const SizedBox.shrink();
+        }
         final AisetPaint paint = this.paint;
         final double margin = paint.spacing.edge;
         final double maxWidth = box.width * _kAisetTipMaxWidthFraction;
@@ -684,7 +735,7 @@ class _AisetTipBubbleHandle {
                 // raised it.
                 child: CustomSingleChildLayout(
                   delegate: _AisetTipPlacement(
-                    anchor: _anchorRect(layer, box),
+                    anchor: anchorRect,
                     box: box,
                     margin: margin,
                     maxWidth: maxWidth,
@@ -703,15 +754,49 @@ class _AisetTipBubbleHandle {
     );
   }
 
-  /// The control's box in the bubble layer's own coordinate space, or the
-  /// theatre's own top edge when the control is gone — a fallback
-  /// that still shows the text rather than throwing.
-  Rect _anchorRect(RenderBox? layer, Size box) {
-    if (layer == null || !anchor.attached || !anchor.hasSize) {
-      return Rect.fromLTWH(0, 0, box.width, 0);
-    }
+  /// The laid-out box of the theatre this handle's entry sits in, or null when
+  /// the theatre is gone.
+  ///
+  /// `OverlayState.context` is the `Overlay`'s own element and its render
+  /// object is the theatre (`_RenderTheater`), which the framework
+  /// has already laid out by the time this entry's `LayoutBuilder` callback
+  /// runs (a theatre lays its children in insertion order and this entry is
+  /// the topmost one).
+  ///
+  /// Read PER LAYOUT and never captured: a handle that stored a
+  /// `RenderBox` would measure against a detached or re-sized theatre, which
+  /// is the same class of stale-geometry bug this round exists to fix.
+  ///
+  /// ONE MEASURED LIMIT (ui-6, probed rather than assumed). The
+  /// entry is laid out only when the THEATRE lays it out, so a
+  /// bubble is re-anchored automatically on any theatre
+  /// pass, and it is taken DOWN entirely by the two
+  /// movements a control can actually make under a pointer:
+  /// a scroll (`_handleScrollChanged`, pinned by
+  /// HLP-09) and a pointer exit (the stationary
+  /// pointer is no longer inside a control that moved away, so
+  /// `_handleExit` runs). Measured: a control moved
+  /// out from under a held pointer keeps the OLD bubble
+  /// rect for exactly one frame and the bubble is GONE
+  /// once the exit grace elapses — never a bubble stranded at the
+  /// theatre's origin, which was the reported defect.
+  /// Actively re-issuing `markNeedsBuild` from the trigger's rebuild to
+  /// close that one frame is deliberately NOT done: it is the
+  /// foreign-subtree-during-build mutation class this file's own
+  /// R2A-L2 rule forbids, and it buys one frame of a
+  /// self-correcting transient.
+  RenderBox? _stageBox() {
+    if (!overlay.mounted) return null;
+    return _laidOutBox(overlay.context);
+  }
+
+  /// The control's box in the theatre's own coordinate space, or null when the
+  /// control is no longer reachable (`ui-6/D1`: that is the point where
+  /// NOTHING is painted rather than the text drifting to the corner).
+  Rect? _anchorRect(RenderBox? stage) {
+    if (stage == null || !anchor.attached || !anchor.hasSize) return null;
     final Offset topLeft =
-        layer.globalToLocal(anchor.localToGlobal(Offset.zero));
+        stage.globalToLocal(anchor.localToGlobal(Offset.zero));
     return topLeft & anchor.size;
   }
 }

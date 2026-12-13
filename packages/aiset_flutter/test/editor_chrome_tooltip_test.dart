@@ -117,14 +117,16 @@ import 'package:aiset_flutter/aiset_flutter.dart'
     show
         AisetEditor,
         AisetEditorController,
-        AisetSinkOutcome;
+        AisetSinkOutcome,
+        AisetTheme;
 import 'package:aiset_flutter/src/widgets/import_panel.dart'
     show AisetImportSourceResult;
 import 'package:aiset_flutter/src/widgets/chrome_tooltip.dart'
     show AisetChromeTip;
 import 'package:flutter/gestures.dart'
     show kLongPressTimeout, PointerDeviceKind;
-import 'package:flutter/rendering.dart' show PipelineOwner;
+import 'package:flutter/rendering.dart'
+    show HitTestEntry, HitTestResult, PipelineOwner;
 import 'package:flutter/semantics.dart' show SemanticsData, SemanticsNode;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
@@ -1581,6 +1583,496 @@ void main() {
       }
     }
   });
+
+  // ---------------------------------------------------------------------
+  // HLP-16 (round ui-6, defect D1): the bubble is placed AT THE CONTROL it
+  // describes.
+  //
+  // WHY THIS GROUP HAD TO BE WRITTEN. HLP-01..HLP-15 witness the text, the
+  // semantics, the dwell, the dismissal, one-bubble-per-pointer and that no
+  // OTHER rect moves — and not one of them compared the BUBBLE's rect
+  // with the CONTROL's. A build that parked every bubble at the theatre's
+  // top-left corner therefore passed 51/51. That is what shipped
+  // (`proposal_ui_update1.md` §15, ui-6/D1): an `OverlayEntry.builder`'s own
+  // `BuildContext` carries no `RenderObject`, so the anchor read failed on
+  // every hover and `_anchorRect` fell back to `Rect.fromLTWH(0, 0, box.width, 0)`
+  // — x = `spacing.edge`, y = `spacing.edge`, for every control.
+  //
+  // THE LAW, DERIVED BEFORE MEASURING (the anti-circularity rule of
+  // `memory/context.md`: an expectation read off a running build protects
+  // nothing). Authorities: this file's own library doc, section "Placement"
+  // ("The bubble is anchored to the control's box IN THE THEATRE's coordinate
+  // space and placed by [_AisetTipPlacement]: below the control when it fits
+  // there, above when it does not, clamped into the theatre minus
+  // `spacing.edge` on every axis"); `SPEC.md` §40/LOC-02 (the help belongs to
+  // the control under the pointer, so a bubble somewhere else does not
+  // discharge the duty); and the user's report of 2026-12-12 recorded in §15:
+  // "подсказки появляются в левом верхнем углу, а не под или над
+  // элементом, что делает использование некоторых элементов даже
+  // невозможным".
+  //
+  // Symbols, all in the THEATRE's space: A = the control's box, B = the
+  // bubble's box, h = `spacing.chipGap` (the gap the mechanism documents
+  // keeping from the control), m = `spacing.edge` (the inset it documents
+  // clamping into), stage = the theatre's box.
+  //
+  //  * VERTICAL. If A.bottom + h + B.height <= stage.height - m the help is
+  //    BELOW: B.top == A.bottom + h. Else if A.top - h - B.height >= m it is
+  //    ABOVE: B.bottom == A.top - h. Either branch keeps B out of A's band:
+  //    help covering its own control is the "makes some elements impossible to
+  //    use" half of the complaint.
+  //  * HORIZONTAL. B.left == clamp(A.left, m, stage.width - m - B.width): tied
+  //    to the CONTROL's own left edge, clamped into the theatre. When the
+  //    theatre leaves the clamp no room (B.width > stage.width - 2m) the only
+  //    statement left is containment, and the helper says so rather than
+  //    inventing an edge.
+  //  * THE ORIGIN IS NOT A LEGAL ANSWER. For a control whose own top edge is
+  //    more than 3m below the theatre's top, B.top > m. That one line is the
+  //    witness for D1, and the reason the shipped tree cannot pass this group.
+  //
+  // The group opens no semantics handle: it is a position witness, and the
+  // announced-string census is HLP-05's job.
+  group('HLP-16 the bubble sits at the control it describes (ui-6 D1)', () {
+    final double gap = AisetTheme.fallback.spacing.chipGap;
+    final double margin = AisetTheme.fallback.spacing.edge;
+
+    /// The theatre a tip is inserted into, in global coordinates.
+    ///
+    /// Asserted to be exactly one: `ensureHostBasics` installs the editor's own
+    /// theatre (`AisetOverlayHost`) and these cases pump no host `Overlay`, so
+    /// this IS the stage the law is stated against. A second theatre would make
+    /// "the stage" a coin flip.
+    Rect stage(WidgetTester tester) {
+      final Finder theatres = find.byType(Overlay);
+      expect(theatres, findsOneWidget,
+          reason: 'the placement law is stated in ONE theatre; a second '
+              'one would make the measured stage ambiguous');
+      return tester.getRect(theatres);
+    }
+
+    /// Hover [control], fail loudly if no bubble opened, and return the
+    /// bubble's rect. An open bubble is a PRECONDITION of a placement claim:
+    /// asserting geometry about a tip that never mounted is the vacuity that
+    /// hid D1 for a whole suite.
+    Future<Rect> openTipOn(
+        WidgetTester tester, _Hovers h, Finder control, String name) async {
+      await h.at(control);
+      expect(_bubbleFinder(), findsOneWidget,
+          reason: 'precondition: hovering `$name` must present help at all');
+      return tester.getRect(_bubbleFinder());
+    }
+
+    /// Hover [control], assert the law, and require the help to be down again
+    /// before the next control is measured.
+    Future<void> expectLawOn(
+        WidgetTester tester, _Hovers h, Finder control, String name) async {
+      final Rect stageRect = stage(tester);
+      final Rect anchorRect = tester.getRect(control);
+      final Rect b = await openTipOn(tester, h, control, name);
+      _expectPlacementLaw(
+        control: name,
+        bubble: b,
+        anchor: anchorRect,
+        stage: stageRect,
+        margin: margin,
+        gap: gap,
+      );
+      await h.away();
+      expect(_bubbleFinder(), findsNothing,
+          reason: 'the witness must hand over a closed stage: help that '
+              'outlived its pointer would make the NEXT measurement '
+              'ambiguous ($name)');
+    }
+
+    testWidgets('HLP-16a EVERY reachable tip of the shipped editor obeys the '
+        'placement law — a census, not a sample', (tester) async {
+      // The census is what makes this the anti-vacuity case HLP-01..15 were
+      // not: it addresses every tip trigger the tree exposes on the stage, so
+      // a build that fixed only the couple of controls a hand-picked sample
+      // happened to name cannot pass.
+      await pumpEditor(tester);
+      final _Hovers h = _Hovers(tester);
+      final Rect stageRect = stage(tester);
+      final List<_TipWitness> census = _tipTriggersOnStage(tester, stageRect);
+      expect(census.length, greaterThanOrEqualTo(6),
+          reason: 'non-vacuity: "every tip" must address several controls of '
+              'the shipped chrome, or the sweep measures an empty set '
+              '(${census.map((_TipWitness t) => t.name).toList()})');
+      final List<String> witnessed = <String>[];
+      for (final _TipWitness tip in census) {
+        witnessed.add(tip.name);
+        await expectLawOn(tester, h, tip.finder, tip.name);
+      }
+      // The census must cover BOTH chrome families the user reported: the
+      // toolbar commands and the tree's own affordances.
+      expect(witnessed.any((String n) => n.startsWith('toolbar')), isTrue,
+          reason: 'no toolbar command was reachable on the stage: $witnessed');
+      expect(witnessed.any((String n) => n.startsWith('row-')), isTrue,
+          reason: 'no tree affordance was reachable on the stage: $witnessed');
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (double w, double hh) in <(double, double)>[
+      (1200, 1200),
+      (500, 700),
+      (360, 640),
+    ]) {
+      testWidgets('HLP-16b a row affordance keeps its help adjacent at '
+          '${w.toInt()}x${hh.toInt()} — the viewports D1 was measured on, after '
+          'the scroller moved it', (tester) async {
+        // D1 was measured by the coordinator at exactly these three surfaces,
+        // always Rect.fromLTRB(8.0, 8.0, ...), with the control up to 960 px
+        // away. The tree is the case a scroll can invalidate: the bubble is
+        // laid out against the theatre and the control is not, so
+        // stale-anchor arithmetic is precisely what this sweep catches.
+        await pumpEditor(tester, width: w, height: hh);
+        final _Hovers h = _Hovers(tester);
+        for (final String name in <String>[
+          'row-action-add:/tags',
+          'row-toggle:/ui',
+        ]) {
+          final Finder control = _key(name);
+          expect(control, findsOneWidget,
+              reason: 'fixture at ${w.toInt()}x${hh.toInt()}: `$name` must be '
+                  'mounted, or this case measures nothing');
+          await tester.ensureVisible(control);
+          await tester.pump();
+          await expectLawOn(tester, h, control, '$name @${w.toInt()}');
+        }
+        expect(tester.takeException(), isNull,
+            reason: 'no layout exception with help open at '
+                '${w.toInt()}x${hh.toInt()}');
+      });
+    }
+
+    testWidgets('HLP-16c a control against the theatre top edge opens its help '
+        'BELOW it, one gap under its own bottom edge', (tester) async {
+      // `toolbar-validate` is the top-most control of the shipped chrome: its
+      // own top edge sits ABOVE the `spacing.edge` inset, so the retired
+      // "anchor unknown, show it at the top" fallback painted its bubble ON
+      // the toolbar row the button lives in — the control the user could no
+      // longer reach.
+      await pumpEditor(tester);
+      final _Hovers h = _Hovers(tester);
+      final Rect stageRect = stage(tester);
+      final Finder control = _key('toolbar-validate');
+      final Rect anchor = tester.getRect(control);
+      expect(anchor.top - stageRect.top, lessThan(margin),
+          reason: 'fixture: this is the control at the theatre top edge '
+              '($anchor inside $stageRect)');
+
+      final Rect b = await openTipOn(tester, h, control, 'toolbar-validate');
+      expect(b.top - stageRect.top,
+          closeTo(anchor.bottom - stageRect.top + gap, 0.01),
+          reason: 'a control at the top edge takes its help UNDER it, exactly '
+              'one gap below its own bottom edge: bubble $b, control $anchor, '
+              'theatre $stageRect, gap $gap');
+      expect(b.top, greaterThanOrEqualTo(anchor.bottom - 0.01),
+          reason: 'the help may not cover the control it explains '
+              '($b over $anchor)');
+      expect(
+          b.left - stageRect.left,
+          greaterThanOrEqualTo(anchor.left - stageRect.left - 0.01),
+          reason: 'and it starts at the control own left edge, not at the '
+              'theatre top-left ($b vs $anchor)');
+      await h.away();
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final double w in <double>[1200, 500, 360]) {
+      testWidgets('HLP-16d a control right of centre is clamped INSIDE the '
+          'theatre at ${w.toInt()} px — never snapped back to the corner',
+          (tester) async {
+        // The horizontal half of the law, on `toolbar-tools`: the control's
+        // own left edge plus a wide hint is where a naive placement leaves the
+        // stage, and the retired fallback answered by going to x = m instead.
+        // Both failures are visible here — the clamp equality and the origin
+        // exclusion.
+        await pumpEditor(tester, width: w, height: 1200);
+        final _Hovers h = _Hovers(tester);
+        await expectLawOn(
+            tester, h, _key('toolbar-tools'), 'toolbar-tools @${w.toInt()}');
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('HLP-16e a control with no room below flips ABOVE it (the '
+        'other branch of the documented rule)', (tester) async {
+      // A short stage plus the row brought to the BOTTOM edge of the
+      // viewport: the control's own bottom edge is then at the stage bottom,
+      // so no bubble of any height fits below it while plenty fits above.
+      // That makes the ABOVE branch a measured necessity rather than a code
+      // path no case reaches.
+      await pumpEditor(tester, width: 1200, height: 320);
+      final _Hovers h = _Hovers(tester);
+      const String name = 'row-action-remove:/profiles/p1';
+      final Finder control = _key(name);
+      expect(control, findsOneWidget,
+          reason: 'fixture: the row affordance exists in the shipped tree');
+      await Scrollable.ensureVisible(tester.element(control), alignment: 1.0);
+      await tester.pump();
+      final Rect stageRect = stage(tester);
+      final Rect anchor = tester.getRect(control);
+      final double aTop = anchor.top - stageRect.top;
+      final double aBottom = anchor.bottom - stageRect.top;
+      expect(aBottom + gap + 1, greaterThan(stageRect.height - margin),
+          reason: 'precondition: this control must have NO room below it, not '
+              'even for a 1 px bubble, or the ABOVE branch is never exercised '
+              '($anchor in $stageRect)');
+      expect(aTop - gap - 20, greaterThanOrEqualTo(margin),
+          reason: 'precondition: and it must have room above '
+              '($anchor in $stageRect)');
+
+      final Rect b = await openTipOn(tester, h, control, name);
+      expect(b.bottom - stageRect.top, closeTo(aTop - gap, 0.01),
+          reason: 'with no room below, the help goes one gap ABOVE the '
+              'control: bubble $b, control $anchor, theatre $stageRect');
+      expect(b.bottom, lessThanOrEqualTo(anchor.top + 0.01),
+          reason: 'and it does not cover the chip it describes ($b, $anchor)');
+      expect(b.top - stageRect.top, greaterThanOrEqualTo(margin - 0.01),
+          reason: 'nor does it escape the theatre at the top ($b in $stageRect)');
+      await h.away();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('HLP-16f the law is the mechanism own and not the editor '
+        'accident, and a tip whose control is gone paints NOTHING',
+        (tester) async {
+      // Built on the mechanism's public API, on a stage where the
+      // control is deliberately NOT near the origin (it is centered), so
+      // nothing about the editor chrome can be what makes the placement
+      // assertions pass. A STATEFUL wrapper owns the tip here rather than a
+      // second `pumpWidget` of a freshly built `Overlay`: re-pumping a new
+      // theatre would leave the first one's entry mounted by the
+      // old state, which is a harness fact about
+      // `Overlay` and not a claim about this mechanism.
+      //
+      // The second half is the explicit fallback ruling of §15/ui-6: a bubble
+      // with no reachable anchor is NOT painted at all. The retired
+      // "show it at the top edge" fallback IS the reported symptom, so
+      // the correct end state of a control that disappears under a
+      // live bubble is NO `chrome-tip` anywhere.
+      tester.view.physicalSize = const Size(900, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: <OverlayEntry>[
+            OverlayEntry(
+              builder: (BuildContext context) => Align(
+                child: const _Ui6Subject(
+                  key: ValueKey<String>('ui6-anchor-box'),
+                  tip: AisetEditorStrings.hintReload,
+                  child: SizedBox(width: 160, height: 20),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ));
+      await tester.pump();
+      final _Hovers h = _Hovers(tester);
+      final Rect stageRect = stage(tester);
+      final Finder control = _key('ui6-anchor-box');
+      final Rect anchor = tester.getRect(control);
+      expect(anchor.left - stageRect.left, greaterThan(3 * margin),
+          reason: 'fixture: this control is nowhere near the origin, so a '
+              'corner-parked bubble cannot slip through ($anchor in $stageRect)');
+
+      final Rect b = await openTipOn(tester, h, control, 'ui6-anchor-box');
+      _expectPlacementLaw(
+        control: 'ui6-anchor-box',
+        bubble: b,
+        anchor: anchor,
+        stage: stageRect,
+        margin: margin,
+        gap: gap,
+      );
+
+      // Now destroy the CONTROL while its bubble is live: the trigger's
+      // `dispose` owns the entry's teardown (R2A-L1), so the settled state
+      // is no bubble at all — not a bubble stranded at (m, m).
+      tester.state<_Ui6SubjectState>(control).detachTip();
+      expect(control, findsOneWidget,
+          reason: 'the wrapper kept painting its child and dropped only the '
+              'tip trigger, so the assertion below is about a trigger that '
+              'went away and not about an empty stage');
+      // The theatre takes the entry down on the frame after the
+      // removal is reported (`OverlayEntry.remove` defers to a post-frame
+      // callback when it runs inside a build phase, overlay.dart:237), so
+      // the witness settles rather than asserting a same-frame claim.
+      for (var frame = 0; frame < 4 && _bubbleFinder().evaluate().isNotEmpty; frame++) {
+        await tester.pump();
+      }
+      expect(_bubbleFinder(), findsNothing,
+          reason: 'help whose control is gone must not stay painted, and '
+              'above all not at the theatre origin — that fallback is the '
+              'reported defect');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('HLP-16g the fixed placement still floats: it moves no existing '
+        'rect (HLP-07 survives the anchor read)', (tester) async {
+      // The guard against the fix's own most likely cost: making the delegate
+      // read the theatre geometry must not turn the bubble into an in-flow box
+      // (which would push content down, §2) nor let it size the theatre.
+      await pumpEditor(tester);
+      final _Hovers h = _Hovers(tester);
+      final Map<String, Rect> before = witnessRects(tester);
+      final Rect stageRect = stage(tester);
+      final Rect anchor = tester.getRect(_key('toolbar-reload'));
+      await h.at(_key('toolbar-reload'));
+      final Rect b = tester.getRect(_bubbleFinder());
+      expect(b.top - stageRect.top,
+          closeTo(anchor.bottom - stageRect.top + gap, 0.01),
+          reason: 'precondition: the placement under test is the fixed one '
+              'and not the corner fallback ($b, $anchor)');
+      expectRectsUnmoved(tester, before, 'opening help after the ui-6 fix');
+      await h.away();
+      expect(tester.takeException(), isNull);
+    });
+  });
+}
+
+/// One reachable tip of the shipped tree for the HLP-16 census.
+typedef _TipWitness = ({String name, Finder finder});
+
+/// Every tip trigger of the built tree whose own box is on
+/// [stage] AND actually answers the pointer there.
+///
+/// The trigger IS the control's box: `AisetChromeTip.attach` wraps the
+/// control in a `MouseRegion` and a `GestureDetector`, both
+/// `RenderProxyBox`es that pass their child's size through unchanged, so
+/// measuring the trigger measures the anchor the placement law is stated
+/// against, and hovering its centre is a real hover on the control.
+///
+/// [name] is the first `ValueKey<String>` below the trigger — the stable key
+/// of the control itself (`_TapArea` puts it on the hit box,
+/// `_ToolbarButton`/`_FlatButton`/`_ChipBox` on their `Semantics` node), which
+/// is the same name every other case in this file addresses.
+///
+/// The hit-test filter is not decoration: a control the shipped
+/// tree paints UNDER other chrome would silently produce a case
+/// about "no bubble", and the census is exactly the place
+/// where one vacuous entry could hide the defect.
+List<_TipWitness> _tipTriggersOnStage(WidgetTester tester, Rect stage) {
+  final List<_TipWitness> out = <_TipWitness>[];
+  final Set<String> seen = <String>{};
+  for (final Element el in find
+      .byWidgetPredicate(
+          (Widget w) => w is GestureDetector && w.onLongPress != null)
+      .evaluate()) {
+    final Finder trigger = find.byWidget(el.widget);
+    final Rect box = tester.getRect(trigger);
+    if (box.isEmpty ||
+        box.left < stage.left ||
+        box.right > stage.right ||
+        box.top < stage.top ||
+        box.bottom > stage.bottom) {
+      continue; // not on the stage: a hover there is not a real hover.
+    }
+    final Object? target = el.renderObject;
+    final HitTestResult hit = tester.hitTestOnBinding(box.center);
+    if (!hit.path.any((HitTestEntry e) => identical(e.target, target))) {
+      continue; // painted under something else.
+    }
+    final String? key = _firstKeyBelow(el);
+    if (key == null || !seen.add(key)) continue;
+    out.add((name: key, finder: trigger));
+  }
+  return out;
+}
+
+/// The first non-empty `ValueKey<String>` in [root]'s own subtree,
+/// depth-first in paint order — the control's stable key.
+String? _firstKeyBelow(Element root) {
+  String? found;
+  void down(Element e) {
+    if (found != null) return;
+    final Object? key = e.widget.key;
+    if (key is ValueKey<String> && key.value.isNotEmpty) {
+      found = key.value;
+      return;
+    }
+    e.visitChildren(down);
+  }
+
+  root.visitChildren(down);
+  return found;
+}
+
+/// The HLP-16 placement law for one measured triple, stated in the
+/// theatre's coordinate space.
+///
+/// [margin] is `spacing.edge` (the inset the bubble is clamped inside) and
+/// [gap] `spacing.chipGap` (the distance it keeps from the control). The
+/// caller reads both from the shipped tokens, so a re-scaled theme
+/// moves the law with the paint instead of failing a hard-coded pixel.
+void _expectPlacementLaw({
+  required String control,
+  required Rect bubble,
+  required Rect anchor,
+  required Rect stage,
+  required double margin,
+  required double gap,
+}) {
+  final double aTop = anchor.top - stage.top;
+  final double aBottom = anchor.bottom - stage.top;
+  final double aLeft = anchor.left - stage.left;
+  final double bTop = bubble.top - stage.top;
+  final double bLeft = bubble.left - stage.left;
+  final bool fitsBelow = aBottom + gap + bubble.height <= stage.height - margin;
+  final bool fitsAbove = aTop - gap - bubble.height >= margin;
+  final String where = '$control: bubble $bubble, control $anchor, '
+      'theatre $stage (gap $gap, inset $margin)';
+
+  // THE ORIGIN IS NOT A LEGAL ANSWER — the one-line witness for ui-6/D1.
+  if (aTop > 3 * margin) {
+    expect(bTop, greaterThan(margin),
+        reason: 'THE ui-6/D1 DEFECT: the help is parked at the theatre '
+            'top-left while its control sits ${aTop.toStringAsFixed(1)} px '
+            'below the top edge. $where');
+  }
+
+  // -- vertical --
+  if (fitsBelow) {
+    expect(bTop, closeTo(aBottom + gap, 0.01),
+        reason: 'with room below, the help sits one gap UNDER its '
+            'control. $where');
+  } else if (fitsAbove) {
+    expect(bTop + bubble.height, closeTo(aTop - gap, 0.01),
+        reason: 'with no room below, the help sits one gap ABOVE its '
+            'control. $where');
+  } else {
+    expect(bTop, greaterThanOrEqualTo(margin - 0.01),
+        reason: 'a control with room on neither side still keeps the theatre '
+            'inset. $where');
+    expect(
+        bTop + bubble.height, lessThanOrEqualTo(stage.height - margin + 0.01),
+        reason: '…and does not escape the bottom. $where');
+  }
+  // Help must never sit on top of the control it explains.
+  expect(bTop >= aBottom - 0.01 || bTop + bubble.height <= aTop + 0.01, isTrue,
+      reason: 'the bubble must not overlap its own control — help that covers '
+          'the element makes it unusable, which is the reported '
+          'symptom. $where');
+
+  // -- horizontal --
+  final double maxLeft = stage.width - margin - bubble.width;
+  if (maxLeft >= margin) {
+    final double expected =
+        aLeft < margin ? margin : (aLeft > maxLeft ? maxLeft : aLeft);
+    expect(bLeft, closeTo(expected, 0.01),
+        reason: 'the help is tied to the control own left edge, clamped into '
+            'the theatre. $where');
+  }
+  expect(bLeft, greaterThanOrEqualTo(-0.01),
+      reason: 'nothing hangs off the theatre left edge. $where');
+  expect(bubble.right - stage.right, lessThanOrEqualTo(0.01),
+      reason: '…nor past its right edge. $where');
 }
 
 /// The last-known-good-capable adapter of the HLP-15 cases.
@@ -1634,4 +2126,37 @@ final class _TipLkgStorage implements AisetStorage {
   @override
   Future<AisetCommitResult> createIfAbsent(String sourceText) =>
       inner.createIfAbsent(sourceText);
+}
+
+/// The HLP-16f witness subject: a control whose §40 tip wrapper can be
+/// dropped while the theatre and the control itself stay
+/// mounted.
+///
+/// A `StatefulWidget` owns the switch because the property under test is
+/// "the control is gone", and that must happen to a live
+/// trigger, not by rebuilding a whole new `Overlay` (whose entry list the
+/// old state would still hold).
+class _Ui6Subject extends StatefulWidget {
+  const _Ui6Subject({super.key, required this.tip, required this.child});
+
+  /// The hint the tip presents, and the label the control publishes.
+  final String tip;
+
+  /// The control's own box.
+  final Widget child;
+
+  @override
+  State<_Ui6Subject> createState() => _Ui6SubjectState();
+}
+
+class _Ui6SubjectState extends State<_Ui6Subject> {
+  bool _attached = true;
+
+  /// Detach the help trigger, leaving the child exactly where it was.
+  void detachTip() => setState(() => _attached = false);
+
+  @override
+  Widget build(BuildContext context) => _attached
+      ? AisetChromeTip.attach(context, tip: widget.tip, child: widget.child)
+      : widget.child;
 }

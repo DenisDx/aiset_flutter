@@ -54,6 +54,13 @@ void main() {
   /// from `_kAisetValueColumnGap`.
   const double kValueColumnGap = 12;
 
+  /// The minimum HIT box of every row affordance, mirrored from
+  /// `_kAisetMinTouchTarget` (`SPEC.md` §40 condition 3,
+  /// report2/AISET-8). ALIGN-04 bounds a row's height by it: one line of
+  /// content is the padding plus this floor, and
+  /// the floor is NOT tradeable (T-124).
+  const double kMinHit = 44;
+
   Future<void> pumpEditor(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1200, 4000);
     tester.view.devicePixelRatio = 1.0;
@@ -97,6 +104,26 @@ void main() {
       tester.getTopLeft(key(keyName)).dx -
       tester.getTopLeft(key('aiset-editor-tree')).dx;
 
+  /// Every `Semantics` LABEL published in the built tree.
+  ///
+  /// The ALIGN-04 census reads the WIDGET's `properties.label`, the
+  /// shipped idiom of this package (`publishedHint` in
+  /// `editor_chrome_tooltip_test.dart`, `entrySemantics` in
+  /// `test_utils/tools_menu.dart`): it is the string the control
+  /// declares, it survives merging and clipping differences, and
+  /// it needs no deprecated API (`SemanticsData.hasFlag` and
+  /// `RendererBinding.pipelineOwner` are both `@Deprecated`
+  /// in this SDK and the 26-issue analyze budget has no room for
+  /// either).
+  List<String> publishedLabels(WidgetTester tester) {
+    final labels = <String>[];
+    for (final Element el in find.byType(Semantics).evaluate()) {
+      final String? label = (el.widget as Semantics).properties.label;
+      if (label != null && label.isNotEmpty) labels.add(label);
+    }
+    return labels;
+  }
+
   // -- ALIGN-01: one depth indent for the whole row block ---------------------
 
   group('ALIGN-01: the depth indent covers every line of the row', () {
@@ -121,63 +148,102 @@ void main() {
           closeTo(contentLeft(2) + spacing.toggleSlot, 0.01));
     });
 
-    // TEST RETARGETED by `proposal_ui_update1.md` §4 (ui-r1c, user
-    // decision 2026-12-08: "прижимаются направо, чтобы визуально не
-    // ломать дерево"). The OLD case asserted that the action line
-    // sat on the row's LEFT content edge (one indent step per depth).
-    // The new contract moves the chip cluster to the RIGHT edge of
-    // the content box, while the value column (ALIGN-03) keeps its
-    // single depth-independent x. This is a deliberate design
-    // change the user asked for, not an assertion loosened to pass: the
-    // test still pins an EXACT geometric invariant (chips'
-    // right edge == the row's content right edge, i.e. the
-    // separator's right edge) at multiple depths, and the new
-    // HT-01..03 in editor_row_hit_targets_test.dart still pin the
-    // ≥44 hit floor on the same chips.
-    testWidgets("the action line of every row with affordances hugs the "
-        "RIGHT content edge at every depth (report §4)", (tester) async {
+    // TEST RETARGETED TWICE, and the second retarget is the
+    // user narrowing his own earlier ruling.
+    //
+    //  * ui-r1c (§4, 2026-12-08, "прижимаются направо, чтобы
+    //    визуально не ломать дерево"): replaced the original
+    //    LEFT-content-edge claim with "the cluster hugs
+    //    the RIGHT edge of the content box", asserted as
+    //    `row-actions:<path>.right == row-separator:<path>.right`.
+    //  * ui-6/D2 (§15, the user on 2026-12-12, NARROWING §4): "надо
+    //    переносить их вниз только если они не влезают, и без огромного
+    //    отступа". The right-edge law is what MADE the defect: to
+    //    satisfy it the cluster was an always-separate
+    //    `Align(centerRight)` band, so one 44 px `add` chip sat 492 px
+    //    to the right of the 64 px of text it acts on, on a second
+    //    line, and the row measured 71 px for 16 px of content. The
+    //    coordinator verified neither `SPEC.md` nor `SPEC_.md` fixes
+    //    chip placement, so this is a proposal-level narrowing,
+    //    not a specification change.
+    //
+    // WHAT THE CASE STILL WITNESSES, and it is not less
+    // than before: (i) the cluster stays INSIDE the content column on
+    // BOTH edges at every depth — the "nothing sticks past the
+    // screen" half of §4, unchanged and still exact;
+    // (ii) the chips of one cluster are contiguous at exactly one
+    // `spacing.chipGap` and share one centre line, so the
+    // cluster is one object and not scattered; and (iii) NEW, the
+    // property whose absence let D1/D2 through 677 green cases: the
+    // cluster's distance to the row's own text is the token
+    // gap, and the row is one line tall. The retired right-edge
+    // equality is deliberately NOT kept as a weakened
+    // "somewhere on the right" assertion: it is false now,
+    // and a false-but-loose expectation witnesses nothing.
+    testWidgets("the affordance cluster trails the row content INSIDE the "
+        "content column at every depth (§4 as narrowed by ui-6/D2)",
+        (tester) async {
       await pumpEditor(tester);
 
-      // The row content box's RIGHT edge == the inset hairline
-      // separator's right edge (both sit inside the constant
-      // `inset` the ui-2 grid applies to both sides). Depth must not
-      // move the right edge — the depth indent lives on the
-      // LEFT content lines only.
-      double contentRight(String rowPath) =>
-          tester.getRect(key('row-separator:$rowPath')).right;
-
-      // /tags is the depth-1 array container (its ADD chip
-      // was the old measured defect at the page edge); /tags/0 and
+      // /tags is the depth-1 array container; /tags/0 and
       // /profiles/p1 are depth-2 rows with remove/rename.
-      for (final (path, rowPath) in <(String, String)>[
-        ('/tags', '/tags'),
-        ('/tags/0', '/tags/0'),
-        ('/profiles/p1', '/profiles/p1'),
-      ]) {
+      const List<String> chipRows = <String>[
+        '/tags',
+        '/tags/0',
+        '/profiles/p1',
+      ];
+
+      for (final path in chipRows) {
         final actions = tester.getRect(key('row-actions:$path'));
-        expect(actions.right, closeTo(contentRight(rowPath), 0.01),
-            reason: 'the chip cluster hugs the row content right edge '
-                'for $path (deep rows are NOT shifted left by their '
-                'depth indent)');
+        final content = tester.getRect(key('row-separator:$path'));
+        // (i) containment, at every depth. The old claim
+        // (right edge == content right edge) implied this;
+        // it has to be stated now that the right edge is
+        // no longer pinned to anything.
+        expect(actions.left, greaterThanOrEqualTo(content.left - 0.01),
+            reason: '$path: the cluster escapes the content LEFT edge '
+                '($actions vs $content)');
+        expect(actions.right, lessThanOrEqualTo(content.right + 0.01),
+            reason: '$path: the cluster escapes the content RIGHT edge — the '
+                '"nothing sticks past the screen" half of §4 ($actions '
+                'vs $content)');
+        // (iii) INLINE: the cluster shares the title's line rather
+        // than being a band below it. This is the exact
+        // property the always-separate band destroyed, and it is
+        // what the row-height bound below expresses too.
+        final title = tester.getRect(key('row-title:$path'));
+        expect(actions.top, lessThan(title.bottom),
+            reason: '$path: the cluster is on a line of its own BELOW the '
+                'title at a width where the line has room — the '
+                'retired band shape. cluster $actions, title $title');
+        expect(actions.bottom, greaterThan(title.top),
+            reason: '$path: the cluster is ABOVE the title line. '
+                'cluster $actions, title $title');
+        // (iii) THE INSET IS THE TOKEN, not a fraction of the row: the
+        // measured defect was 492 px of void here.
+        final value = tester.getRect(key('row-value:$path'));
+        final trailing = actions.left - value.right;
+        expect(trailing, closeTo(spacing.chipGap, 0.01),
+            reason: '$path: the content-to-cluster distance must be exactly one '
+                '`spacing.chipGap` (${spacing.chipGap}). Measured '
+                '${trailing.toStringAsFixed(2)} px (cluster $actions, value '
+                '$value). ui-6/D2 measured 492 px here.');
+        // (iii) ONE ROW, ONE LINE: the row may take nothing more
+        // than the hit floor the chips bring plus its own vertical
+        // padding. The retired shape measured 70.5 px
+        // against this bound's 52.5.
+        final row = tester.getRect(key('node-row:$path'));
+        expect(
+            row.height,
+            lessThanOrEqualTo(2 * density.rowVertical + kMinHit +
+                AisetTheme.fallback.radii.borderWidth + 0.01),
+            reason: '$path: ${row.height} px of row for one line of content is '
+                'the "tearing the element apart by height" the user '
+                'reported (row $row)');
       }
 
-      // The whole cluster stays INSIDE the content box on both
-      // edges — the "nothing sticks past the screen" half
-      // of §4. Under a naive fixed-`Row` the chips would push
-      // past the right edge; under the old left-pinned
-      // Wrap the right edge would sit far inside.
-      final contentL = tester.getRect(key('row-separator:/profiles/p1')).left;
-      final contentR = tester.getRect(key('row-separator:/profiles/p1')).right;
-      for (final path in ['/tags', '/tags/0', '/profiles/p1']) {
-        final a = tester.getRect(key('row-actions:$path'));
-        expect(a.left, greaterThanOrEqualTo(contentL - 0.01),
-            reason: '$path cluster does not escape the content LEFT edge');
-        expect(a.right, lessThanOrEqualTo(contentR + 0.01),
-            reason: '$path cluster does not escape the content RIGHT edge');
-      }
-
-      // A multi-chip cluster keeps its chips on one
-      // right-biased run (same center line, adjacent with the
+      // (ii) A multi-chip cluster keeps its chips on one
+      // run (same center line, adjacent with the
       // chip gap) rather than scattering.
       final removeBox =
           tester.getRect(key('row-action-remove:/profiles/p1'));
@@ -191,8 +257,15 @@ void main() {
           closeTo(spacing.chipGap, 0.01),
           reason: 'adjacent chips in the run are separated by exactly one '
               'chip gap (the cluster is contiguous, not spread)');
+      // And the cluster's centre line is the TITLE's centre line: the
+      // 44 px hit box is centred against the 16 px of text, not hung
+      // below it.
+      final titleOfPair =
+          tester.getRect(key('row-title:/profiles/p1'));
+      expect(removeBox.center.dy, closeTo(titleOfPair.center.dy, 1),
+          reason: 'the first line is ONE centre line for text and chips '
+              '(chip $removeBox, title $titleOfPair)');
     });
-
 
     testWidgets('types and constraints form one non-interactive group after the value',
         (tester) async {
@@ -472,4 +545,544 @@ void main() {
               'inner padding token');
     });
   });
+
+  // -- ALIGN-04 (round ui-6, defect D2): the affordance cluster is a TRAILING
+  //    PART OF THE ROW'S FIRST LINE, and drops to a line of its own ONLY when
+  //    it cannot fit.
+  //
+  // WHY THIS GROUP EXISTS. `_actionLine` was, until this round, one more child
+  // of the row's `Column` wrapped in `Align(centerRight)`: an
+  // ALWAYS-SEPARATE band. Measured by the coordinator on the shared
+  // render fixture at 900 px, the `/tags` title sat at `[86,500-150,516]`
+  // while its single `add` chip sat at `[818,518-862,562]` — 492 px of dead
+  // space and a 71 px row for 16 px of text. No shipped case compared a
+  // chip's rect with the text it acts on, so 677 green cases passed it.
+  //
+  // THE LAW, DERIVED BEFORE MEASURING (the anti-circularity rule of
+  // `memory/context.md`). Authorities: the user's §4 ruling as he NARROWED it
+  // on 2026-12-12 ("надо переносить их вниз только если они не влезают, и
+  // без огромного отступа"); `SPEC.md` §40 condition 3 / report2 AISET-8 (the
+  // `_kAisetMinTouchTarget` hit floor, not tradeable — T-124); report2
+  // AISET-10 A-II (one depth-independent value column x); report2 AISET-11
+  // B (full-bleed reveal highlight, separator inside the content column, i.e.
+  // the row's padding contract is untouched); `proposal_1.md` 106-115
+  // (the content-aware flow rule this file already implements: a part that
+  // does not fit moves to the next line WHOLE and controls are never shrunk).
+  //
+  // With `C` = the cluster box, `T`/`V` the row's title/value boxes, `g` =
+  // `spacing.chipGap`, `hit` = `kMinHit`, `pad` = `density.rowVertical`,
+  // `sep` = the row separator box (the content column):
+  //
+  //  * INLINE WHEN IT FITS: `C` overlaps `T`'s band (`C.top < T.bottom`
+  //    and `C.bottom > T.top`), and the nearest content edge to its LEFT is
+  //    exactly `g` away — the inset is a token of the scale, never a fraction
+  //    of the row width, so 492 px is not merely smaller now, it is
+  //    unrepresentable.
+  //  * ONE CENTRE LINE: `C.center.dy == T.center.dy ± 1`, i.e. the 44 px hit
+  //    box is centred against the 16 px text instead of hanging off it.
+  //  * ONE LINE TALL: `row.height <= 2*pad + hit + borderWidth`.
+  //  * DROPS ONLY ON GENUINE NON-FIT: where the run cannot host the cluster,
+  //    `C.top >= T.bottom` — below, never beside at a distance — with
+  //    every chip still >= `hit` and inside `[sep.left, sep.right]`.
+  //  * THE VALUE COLUMN DOES NOT MOVE: a row with a cluster and a
+  //    cluster-less row share one `row-value` x.
+  //
+  // Deliberately NOT asserted: any chip width, a control count per line,
+  // or an exact row height. The test font advances every glyph at exactly
+  // `fontSize`, so those numbers would be test-font artifacts; every
+  // bound above is a theme token or the §40 floor.
+  group('ALIGN-04: the cluster trails the first line and drops only on non-fit '
+      '(ui-6 D2)', () {
+    final gap = spacing.chipGap;
+
+    /// The fixture rows that carry affordances: two containers
+    /// (`add`) and two items (`remove`, plus `rename` on the dynamic
+    /// key).
+    const List<String> kChipRows = <String>[
+      '/tags',
+      '/tags/0',
+      '/profiles',
+      '/profiles/p1',
+    ];
+
+    /// The row's content parts the cluster trails: its value group and
+    /// its indicator group.
+    ///
+    /// Deliberately NOT the title: in the wide two-column shape the name
+    /// column is a separate box whose slack the value column
+    /// is SUPPOSED to sit behind (report2/AISET-10 A-II, ALIGN-03),
+    /// so measuring an inset against the title would fail the
+    /// very alignment this round must preserve.
+    List<Rect> contentParts(WidgetTester tester, String path) {
+      final ids = <String>[
+        'row-value',
+        'row-type',
+        'chip-required',
+        'chip-const',
+        'chip-readonly',
+        'chip-secret',
+        'chip-noteditable',
+        'chip-pending',
+        'chip-invalid',
+      ];
+      return <Rect>[
+        for (final id in ids)
+          if (key('$id:$path').evaluate().isNotEmpty)
+            tester.getRect(key('$id:$path')),
+      ];
+    }
+
+    /// Where the cluster sits RELATIVE TO ITS CONTENT, in one of the two
+    /// shapes the ruling allows and no third.
+    ///
+    ///  * INLINE — some content part shares the cluster's run (its
+    ///    centre line falls inside the cluster's vertical band and it ends at
+    ///    or before the cluster's left edge). Then the gap
+    ///    between them must be EXACTLY `spacing.chipGap`: a `Wrap`
+    ///    charges its `spacing` once per adjacent pair on a
+    ///    run, so the correct answer is the token itself. This
+    ///    is the claim the 492 px void violated.
+    ///  * DROPPED — no content part is on the cluster's run. Then the
+    ///    cluster took a run of its own, and two things
+    ///    must hold: it is BELOW the content it follows
+    ///    (`cluster.top >= that part's bottom`), and it starts at
+    ///    that run's LEFT edge, i.e. not further right than the content
+    ///    above it (`cluster.left <= that part's left + gap`).
+    ///    The right-shift bound is the decisive half: an
+    ///    `Align(centerRight)` band ends up 500 px right of its own
+    ///    content and fails here even though it is
+    ///    legitimately "below".
+    ///
+    /// Returns the measured inset (INLINE) or the measured right-shift
+    /// beyond the content edge (DROPPED), together with the branch taken, so
+    /// the caller's failure text names the geometry it expected.
+    ({bool inline, double delta, Rect reference}) clusterRelation(
+        WidgetTester tester, String path, Rect cluster, double gap) {
+      final parts = contentParts(tester, path);
+      final onRun = <Rect>[
+        for (final r in parts)
+          if (r.center.dy >= cluster.top &&
+              r.center.dy <= cluster.bottom &&
+              r.right <= cluster.left + 0.01)
+            r,
+      ];
+      if (onRun.isNotEmpty) {
+        final right =
+            onRun.map((Rect r) => r.right).reduce((a, b) => a > b ? a : b);
+        return (
+          inline: true,
+          delta: cluster.left - right,
+          reference: onRun.firstWhere((Rect r) => r.right == right)
+        );
+      }
+      final above = <Rect>[
+        for (final r in parts) //
+          if (r.bottom <= cluster.top + 0.01) r
+      ];
+      expect(above, isNotEmpty,
+          reason: '$path: the cluster is on a run of its own, so some content '
+              'part must be ABOVE it — a cluster floating in an empty '
+              'row witnesses nothing ($cluster, parts $parts)');
+      final ref = above.reduce((a, b) => a.bottom >= b.bottom ? a : b);
+      return (
+        inline: false,
+        delta: cluster.left - ref.left,
+        reference: ref,
+      );
+    }
+
+    testWidgets('CHIP-01 a wide form puts every cluster INLINE, one token gap '
+        'from its own content, on the title’s centre line, in one line of '
+        'row height', (tester) async {
+      await pumpEditor(tester);
+      final tree = tester.getRect(key('aiset-editor-tree'));
+      expect(tree.width, closeTo(840, 0.01),
+          reason: 'precondition: the capped wide form — exactly the shape where '
+              'the retired band threw the chips to the far right');
+
+      // A cluster-LESS row supplies the value-column x the
+      // chips must not disturb (report2/AISET-10 A-II, §15 A4-a).
+      expect(key('row-actions:/api'), findsNothing,
+          reason: 'fixture: /api really carries no affordance, so the '
+              'comparison below is chip-row vs cluster-less row');
+      final valueXNoChips = leftOf(tester, 'row-value:/api');
+
+      for (final path in kChipRows) {
+        final actions = key('row-actions:$path');
+        expect(actions, findsOneWidget, reason: '$path must render a cluster');
+        final c = tester.getRect(actions);
+        final t = tester.getRect(key('row-title:$path'));
+        final row = tester.getRect(key('node-row:$path'));
+        final sep = tester.getRect(key('row-separator:$path'));
+
+        // INLINE: shares the title's band.
+        expect(c.top, lessThan(t.bottom),
+            reason: '$path: the cluster sits BELOW its title at a width where '
+                'the line has room — the retired always-separate band. '
+                'cluster $c, title $t');
+        expect(c.bottom, greaterThan(t.top),
+            reason: '$path: the cluster sits ABOVE the title line. $c / $t');
+
+        // INLINE, AND THE INSET IS THE TOKEN.
+        final rel = clusterRelation(tester, path, c, gap);
+        expect(rel.inline, isTrue,
+            reason: '$path: in the capped wide shape the cluster must '
+                'share a run with the value group, not take a line of '
+                'its own (cluster $c, reference ${rel.reference})');
+        expect(rel.delta, closeTo(gap, 0.01),
+            reason: '$path: the content-to-cluster distance must be exactly one '
+                '`spacing.chipGap` ($gap); measured '
+                '${rel.delta.toStringAsFixed(2)} px (cluster $c, content '
+                'edge ${rel.reference.right}). ui-6/D2 measured 492 px '
+                'here, so a width-driven inset fails this line.');
+
+        // ONE CENTRE LINE for text and chips alike.
+        expect(c.center.dy, closeTo(t.center.dy, 1),
+            reason: '$path: the 44 px chip box and the 16 px title must share '
+                'one centre line or the row is torn by height again '
+                '($c / $t)');
+
+        // ONE LINE TALL.
+        expect(
+            row.height,
+            lessThanOrEqualTo(2 * density.rowVertical + kMinHit +
+                AisetTheme.fallback.radii.borderWidth + 0.01),
+            reason: '$path: ${row.height} px of row for one line of content is '
+                'the shape the user reported as tearing the element apart '
+                '(the retired measurement was 70.5 px)');
+
+        // INSIDE the content column on both edges (§4 unchanged, A4-c).
+        expect(c.left, greaterThanOrEqualTo(sep.left - 0.01),
+            reason: '$path: the cluster escapes the content LEFT edge');
+        expect(c.right, lessThanOrEqualTo(sep.right + 0.01),
+            reason: '$path: the cluster escapes the content RIGHT edge');
+
+        // THE VALUE COLUMN DID NOT MOVE.
+        expect(leftOf(tester, 'row-value:$path'),
+            closeTo(valueXNoChips, 0.01),
+            reason: '$path: a trailing cluster must not move the value column x '
+                '(report2/AISET-10 A-II): got '
+                '${leftOf(tester, 'row-value:$path')} against the '
+                'cluster-less $valueXNoChips');
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('CHIP-02 the two-chip cluster is one contiguous inline run '
+        'that ends at its own last chip, not at the row edge',
+        (tester) async {
+      await pumpEditor(tester);
+      final cluster = tester.getRect(key('row-actions:/profiles/p1'));
+      final remove = tester.getRect(key('row-action-remove:/profiles/p1'));
+      final rename = tester.getRect(key('row-action-rename:/profiles/p1'));
+      expect(remove.center.dy, closeTo(rename.center.dy, 1),
+          reason: 'the two chips share one run: $remove / $rename');
+      final earlier = remove.left <= rename.left ? remove : rename;
+      final later = earlier == remove ? rename : remove;
+      expect(later.left - earlier.right, closeTo(gap, 0.01),
+          reason: 'adjacent chips are exactly one chip gap apart (the cluster '
+              'is contiguous, not spread)');
+      expect(cluster.left, closeTo(earlier.left, 0.01),
+          reason: 'the keyed box IS the cluster: $cluster vs $earlier');
+      expect(cluster.right, closeTo(later.right, 0.01),
+          reason: 'and it ends at its last chip. Had the cluster still been an '
+              '`Align`ed band it would end at the content right edge '
+              '($cluster)');
+      final title = tester.getRect(key('row-title:/profiles/p1'));
+      expect(cluster.top, lessThan(title.bottom),
+          reason: 'a two-chip cluster is inline at this width: $cluster / $title');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('CHIP-03 at 240 px the cluster that cannot fit goes '
+        'BELOW its line, keeps every 44 px hit floor, and '
+        'overflows nothing (§15 A4-c)', (tester) async {
+      // The other half of the user's sentence. An
+      // always-inline build fails the `dropped > 0` claim; an
+      // always-band build fails the "never beside at a
+      // distance" and token-inset claims. Both are asserted here on
+      // the narrowest surface the brief names.
+      tester.view.physicalSize = const Size(240, 4000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final reported = <String>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = (FlutterErrorDetails details) {
+        reported.add(details.exceptionAsString());
+        previous?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = previous);
+
+      final controller = await openRenderController();
+      await tester.pumpWidget(AisetEditor(controller: controller));
+      await tester.pump();
+      expect(reported, isEmpty,
+          reason: 'the fixture lays out at 240 px before this case asks '
+              'anything of it: ${reported.join(' | ')}');
+
+      var dropped = 0;
+      for (final path in kChipRows) {
+        final actions = key('row-actions:$path');
+        expect(actions, findsOneWidget,
+            reason: '$path must still render its cluster at 240 px');
+        final c = tester.getRect(actions);
+        final t = tester.getRect(key('row-title:$path'));
+        final sep = tester.getRect(key('row-separator:$path'));
+
+        final inline = c.top < t.bottom && c.bottom > t.top;
+        if (!inline) {
+          dropped++;
+          expect(c.top, greaterThanOrEqualTo(t.bottom - 0.01),
+              reason: '$path: a cluster that does not fit goes BELOW the '
+                  'title line, as a whole part (A-III) — never beside it '
+                  'at a distance. cluster $c, title $t');
+        }
+        // The floor survives in BOTH branches: no chip is squeezed to
+        // make the run fit (T-124: the floor is not a tradeable option).
+        for (final id in <String>['add', 'remove', 'rename', 'up', 'down']) {
+          final chip = key('row-action-$id:$path');
+          if (chip.evaluate().isEmpty) continue;
+          final size = tester.getSize(chip);
+          expect(size.width, greaterThanOrEqualTo(kMinHit),
+              reason: '$path/$id hit width ${size.width} < $kMinHit at 240 px: '
+                  'the floor was traded for the inline run');
+          expect(size.height, greaterThanOrEqualTo(kMinHit),
+              reason: '$path/$id hit height ${size.height} < $kMinHit at 240 px');
+        }
+        // Nothing escapes the content column, in either branch.
+        expect(c.left, greaterThanOrEqualTo(sep.left - 0.01),
+            reason: '$path: the cluster escapes the content LEFT edge at 240 px '
+                '($c vs $sep)');
+        expect(c.right, lessThanOrEqualTo(sep.right + 0.01),
+            reason: '$path: the cluster escapes the content RIGHT edge at 240 px '
+                '($c vs $sep)');
+      }
+      expect(dropped, greaterThan(0),
+          reason: 'non-vacuity: at 240 px at least one cluster must genuinely '
+              'not fit inline, or this case does not exercise the drop it '
+              'exists for');
+      expect(reported, isEmpty,
+          reason: '0 layout/paint exceptions with clusters inline or dropped at '
+              '240 px: ${reported.join(' | ')}');
+    });
+
+    for (final double w in <double>[240, 360, 500, 840, 1200]) {
+      for (final double scale in <double>[1.0, 2.0, 4.0]) {
+        testWidgets('CHIP-04 the grid with clusters present overflows nothing '
+            'and never leaves a cluster beside its text at a distance: '
+            '${w.toInt()} px / $scale×', (tester) async {
+          // The absent-keys view is ON: it is what adds the
+          // disabled `add` affordance, i.e. the widest
+          // cluster this fixture can produce, so the sweep measures the
+          // worst case of the new inline run.
+          tester.view.physicalSize = Size(w, 4000);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final reported = <String>[];
+          final previous = FlutterError.onError;
+          FlutterError.onError = (FlutterErrorDetails details) {
+            reported.add(details.exceptionAsString());
+            previous?.call(details);
+          };
+          addTearDown(() => FlutterError.onError = previous);
+
+          final controller = await openRenderController();
+          await tester.pumpWidget(MediaQuery(
+            data: MediaQueryData.fromView(tester.view)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: AisetEditor(controller: controller),
+          ));
+          await tester.pump();
+          controller.showAbsent = true;
+          await tester.pump();
+
+          var witnessed = 0;
+          for (final path in kChipRows) {
+            final actions = key('row-actions:$path');
+            if (actions.evaluate().isEmpty) continue;
+            witnessed++;
+            final c = tester.getRect(actions);
+            final sep = tester.getRect(key('row-separator:$path'));
+            expect(c.left, greaterThanOrEqualTo(sep.left - 0.01),
+                reason: '$path at ${w.toInt()} px/$scale×: the cluster escapes '
+                    'the content LEFT edge ($c vs $sep)');
+            expect(c.right, lessThanOrEqualTo(sep.right + 0.01),
+                reason: '$path at ${w.toInt()} px/$scale×: the cluster escapes '
+                    'the content RIGHT edge ($c vs $sep)');
+            // THE RULING, in whichever branch the width forces
+            // (the title is deliberately NOT the reference:
+            // see `clusterRelation`).
+            final rel = clusterRelation(tester, path, c, gap);
+            if (rel.inline) {
+              expect(rel.delta, closeTo(gap, 0.01),
+                  reason: '$path at ${w.toInt()} px/$scale×: the cluster shares a '
+                      'run with its content but sits '
+                      '${rel.delta.toStringAsFixed(1)} px from it instead of '
+                      'one chip gap — the huge inset again ($c, content edge '
+                      '${rel.reference.right})');
+            } else {
+              // Dropped: below, and never shoved to the right.
+              expect(c.top, greaterThanOrEqualTo(rel.reference.bottom - 0.01),
+                  reason: '$path at ${w.toInt()} px/$scale×: a cluster on a run '
+                      'of its own must be BELOW the content it follows '
+                      '($c, ${rel.reference})');
+              expect(rel.delta, lessThanOrEqualTo(gap + 0.01),
+                  reason: '$path at ${w.toInt()} px/$scale×: a dropped cluster '
+                      'starts at its run\'s LEFT edge, '
+                      '${rel.delta.toStringAsFixed(1)} px right of the content '
+                      'above it — an `Align(centerRight)` band is the '
+                      'shape this excludes ($c, ${rel.reference})');
+            }
+            for (final id in <String>[
+              'add',
+              'remove',
+              'rename',
+              'up',
+              'down'
+            ]) {
+              final chip = key('row-action-$id:$path');
+              if (chip.evaluate().isEmpty) continue;
+              final size = tester.getSize(chip);
+              expect(size.width, greaterThanOrEqualTo(kMinHit),
+                  reason: '$path/$id at ${w.toInt()} px/$scale×: hit width '
+                      '${size.width} < $kMinHit');
+              expect(size.height, greaterThanOrEqualTo(kMinHit),
+                  reason: '$path/$id at ${w.toInt()} px/$scale×: hit height '
+                      '${size.height} < $kMinHit');
+            }
+          }
+          expect(witnessed, greaterThan(0),
+              reason: 'non-vacuity at ${w.toInt()} px/$scale×: no cluster was '
+                  'mounted, so the sweep measured nothing');
+          expect(reported, isEmpty,
+              reason: '0 layout/paint exceptions at ${w.toInt()} px / $scale× '
+                  'with clusters present: ${reported.join(' | ')}');
+        });
+      }
+    }
+
+    testWidgets('CHIP-05 a row with an open form renders NO cluster, and the '
+        'inline placement does not steal the tap (§15 A4-e)',
+        (tester) async {
+      await pumpEditor(tester);
+      expect(key('row-actions:/profiles/p1'), findsOneWidget,
+          reason: 'precondition: the row has a cluster to lose');
+      expect(key('row-action-rename:/profiles/p1'), findsOneWidget);
+
+      // The tap still reaches the chip now that it lives
+      // inside the value flow: this is the hit-test half of the
+      // relocation, and a cluster that had merely been painted
+      // somewhere would pass a pure-geometry case.
+      await tester.tap(key('row-action-rename:/profiles/p1'),
+          warnIfMissed: false);
+      await tester.pump();
+      expect(key('form-key:/profiles/p1'), findsOneWidget,
+          reason: 'precondition: the rename form really opened from the '
+              'inline chip');
+      expect(key('row-actions:/profiles/p1'), findsNothing,
+          reason: 'one affordance in flight at a time: opening a form takes the '
+              'WHOLE cluster down; the relocation must not change that');
+      expect(key('row-action-remove:/profiles/p1'), findsNothing,
+          reason: 'and the sibling chip of the same cluster is gone too');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('CHIP-06 the relocation adds no semantics node: every '
+        'affordance publishes its hint exactly once per control (§15 A4-f)',
+        (tester) async {
+      // The ui-r2c harness fact this pins: re-parenting a
+      // `Semantics` subtree CAN add a node, so the census is
+      // compared, not assumed. The comparison is
+      // STRUCTURAL rather than a flat count: for each hint
+      // string, the number of `Semantics` labels published by the tree must
+      // equal the number of affordance controls that
+      // legitimately publish it. Two containers share
+      // `hintAddChild`, so "exactly 1 per string" is simply
+      // false; "exactly one publication per publishing control" is the
+      // property, and it fails loudly the moment the new place in the tree
+      // duplicates or drops a node.
+      final handle = tester.ensureSemantics();
+      await pumpEditor(tester);
+
+      const List<String> chips = <String>[
+        'row-action-add:/tags',
+        'row-action-remove:/tags/0',
+        'row-action-add:/profiles',
+        'row-action-remove:/profiles/p1',
+        'row-action-rename:/profiles/p1',
+      ];
+      final List<String> hints = <String>[];
+      for (final chipKey in chips) {
+        final chip = key(chipKey);
+        expect(chip, findsOneWidget, reason: '$chipKey must render');
+        final String hint = tester
+            .widget<Semantics>(
+                find.ancestor(of: chip, matching: find.byType(Semantics)).first)
+            .properties
+            .label!;
+        expect(hint, isNotEmpty,
+            reason: '$chipKey publishes its hint as its accessible name (§40)');
+        hints.add(hint);
+        // The chip's own TWO-node shape is the
+        // shipped design and not something this round may
+        // change: the outer `_TapArea` carries the
+        // DESCRIPTIVE hint (asserted above) and the inner
+        // `_ChipBox` carries its bare visible token — the pair
+        // `memory/context.md` records as T-104. So the witness
+        // here is that the relocation neither added a third
+        // labelled node under the control nor lost one.
+        final inner = find.descendant(
+            of: chip,
+            matching: find.byWidgetPredicate((Widget w) =>
+                w is Semantics && w.properties.label != null));
+        expect(inner, findsOneWidget,
+            reason: '$chipKey: exactly ONE labelled node below the affordance '
+                '(the `_ChipBox` token). Two would mean moving the cluster '
+                'into the value flow added a node; none would mean it lost '
+                'one');
+        expect(tester.widget<Semantics>(inner).properties.label,
+            isNot(hint),
+            reason: '$chipKey: the inner node is the bare action word, never a '
+                "second copy of the wrapper's hint");
+      }
+
+      // THE CENSUS: every hint appears in the published
+      // label set exactly as many times as there are affordances
+      // that publish it — no more (a duplicated node), no
+      // fewer (a dropped one).
+      final published = publishedLabels(tester);
+      for (final String hint in hints.toSet()) {
+        final int expected = hints.where((String h) => h == hint).length;
+        expect(published.where((String l) => l == hint).length, expected,
+            reason: '“$hint” is published by $expected affordance control(s) of '
+                'this tree; a different count means the relocated cluster '
+                'duplicated or dropped a semantics node');
+      }
+      // Non-vacuity: three DISTINCT hints were witnessed (add,
+      // remove, rename), so the loop above is not one string
+      // compared with itself.
+      expect(hints.toSet().length, 3, reason: 'add, remove, rename: $hints');
+
+      // The row's OWN accessible name is untouched: the container row is
+      // still the single §5 header, with a chip cluster riding its
+      // line.
+      expect(
+          tester
+              .widget<Semantics>(find
+                  .ancestor(
+                      of: key('row-title:/tags'),
+                      matching: find.byType(Semantics))
+                  .first)
+              .properties
+              .header,
+          isTrue,
+          reason: '§5 keeps the header landmark on the container row while '
+              'ui-6/D2 moves its chips');
+      handle.dispose();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
 }

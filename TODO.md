@@ -655,3 +655,56 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       (costs fallbacks in the compact cells); (c) keep the always-pinned
       row count frozen at what ui-3 shipped. **The 44 px hit floor is not a
       tradeable option** — it is §40 amendment condition 3, pinned by mutation MUT-i.
+- [ ] **T-125 (dispatched as round `ui-6`)** Two user-reported presentation defects,
+      measured and root-caused by the coordinator 2026-12-12 on `aa47b6c`;
+      full spec in `proposal_ui_update1.md` §15 (ui-6 entry).
+      **D1** the §40 help bubble is permanently painted at the theatre's top-left
+      `(8, 8)`: `OverlayEntry.builder`'s own `BuildContext` has no `RenderObject`
+      (probe `K0 entryCtx render=Null`), so `_laidOutBox` returns null and
+      `_anchorRect` always takes the `Rect.fromLTWH(0, 0, …)` fallback. Verified
+      route: `OverlayState.context` → `_RenderTheater` with `globalTopLeft=(0,0)`
+      (`K3`). **No existing tooltip case compares the bubble rect with the
+      anchor rect** — the 51 green cases never witnessed placement.
+      **D2** the row affordance chips are always a separate trailing band
+      (492 px void, 71 px row for 16 px of text); §4's ruling is narrowed by the
+      user to inline-first, own line only when they do not fit. Must keep
+      the value-column x, the 44 px hit floor, the full-bleed highlight and
+      the semantic name census.
+- [ ] **T-126 (round `ui-6b`, after the user commits ui-6)** Reviewer
+      findings on ui-6 — CODE HAS NO DEFECT, this is test/doc
+      hardening + the UI6-04 product call (full disposition in
+      `proposal_ui_update1.md` §15, "ui-6 REVIEW RESULT"):
+      * **UI6-01 (do first):** coordinate-space blind spot — removing
+        `stage.globalToLocal(...)` in `_anchorRect` leaves the suite GREEN
+        (coordinator mutation M-A: 62/62) because every case pumps a theatre at
+        `topLeft=(0,0)`. Add a non-origin-stage case (inset theatre / host
+        `Navigator`) or assert `stage.topLeft == Offset.zero` as a visible
+        precondition. Reviewer's N1/S2 probes are drop-in.
+      * **UI6-08:** rewrite the two `chrome_tooltip.dart` doc comments (~:104-121,
+        ~:698-708) — they assert my false "no RenderObject" mechanism; the
+        real one is `hasSize=false` on the entry's own `LayoutBuilder` box
+        (corrected in `memory/context.md` item 32).
+      * **UI6-02:** pin "no anchor → no bubble" via the PRODUCTION route
+        (hover a row affordance, collapse its container holding the pointer;
+        assert `chrome-tip findsNothing`). Today the branch is unreachable
+        in tests: M-B `throw` and M-C retired-fallback both 62/62 green.
+      * **UI6-03:** `contentParts`/ALIGN-01 must measure the OUTER painted box
+        of metadata parts (a `chip-pending` makes the law read
+        11 px instead of the 6 px token: 6 + chipPadding 5 − baseline 1).
+      * **UI6-04:** AWAITING USER — cluster + two-line name column (technical
+        details open) shifts the title ~6.5 px off the value centre line; option
+        (a) accept+pin, option (b) keep first line `start`, centre only the
+        cluster in the value `Wrap`, delete `_aisetFirstLineCross`. Both move pins.
+      * **UI6-05/06/07:** bound the FIRST LINE not the row block; exercise `_y`'s
+        ABOVE-only + neither-side branches (tally today: 0 above-only, 0 neither)
+        and the both-fit tie; pin the census as `containsAll(expected)` +
+        `census.length == tipTriggers(tester)` (floor `>=6` vs a measured 30).
+      * **UI6-08 residual:** no case with a cluster row's help OPEN
+        (D1×D2), and no cluster sweep below 240 px (HLP-13 reaches 180 px).
+- [ ] **Standing gate (new, from the reviewer incident):** whoever runs
+      last before a commit must check
+      `git status --porcelain -- packages/aiset_flutter/lib/l10n` = empty.
+      Tracked `app_localizations*.dart` were found deleted once during ui-6 review
+      (restored byte-identical with bare `flutter gen-l10n`). Concurrent
+      `flutter test` from a COPY of the package is not fully isolated, because
+      gen-l10n writes a tracked repo file.

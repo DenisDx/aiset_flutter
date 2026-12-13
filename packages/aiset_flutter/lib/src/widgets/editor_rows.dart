@@ -131,6 +131,50 @@ const double _kAisetValueColumnGap = 12.0;
 /// and the round's report).
 const double _kAisetMinTouchTarget = 44.0;
 
+/// The cross-axis alignment of a row's first line: `center` when the
+/// line carries the structural affordance cluster, `start` when it
+/// does not ([ui-6/D2](proposal_ui_update1.md) §15).
+///
+/// WHY IT DEPENDS ON THE CLUSTER, and why that is not a taste
+/// call but the only way two already-pinned properties can
+/// both hold:
+///
+///  * A chip's hit box is [_kAisetMinTouchTarget] tall, so an
+///    inline cluster makes the first line 44 px tall while its text is
+///    16. TOP-aligned, the name column paints at the top of that band
+///    while the value group and the chips sit in its middle
+///    (`WrapCrossAlignment.center`) — the row reads as two unaligned
+///    fragments, i.e. the "tearing the element apart by height" the
+///    user reported, re-opened one level down. So a row
+///    WITH chips must centre.
+///  * `ui01_breakpoint_test.dart` pins that with the technical
+///    details OPEN (a TWO-line name column: title + stored
+///    key) the title, the value and the type chip share
+///    ONE centre line, within 1 px. That is true only under
+///    TOP alignment, where the title's first line and the value
+///    group's first line start together; centring a two-line
+///    name column on the band moves the title ~6 px below the
+///    value and fails that pin. So a row WITHOUT chips
+///    must keep `start`.
+///
+/// The two sets of rows are DISJOINT, which is what makes the
+/// rule exact rather than a compromise: the affordance
+/// cluster exists only on a container with an `add`
+/// affordance and on an item with remove/rename/move
+/// (`_actionLine`), and every row the
+/// centre-line pins measure — `/ui/voice`, the fixture's
+/// part-complete leaf with the description and the stored key —
+/// renders no cluster at all. A cluster-less row is therefore
+/// laid out byte-identically to the pre-ui-6 shape.
+///
+/// A function rather than an inline ternary because BOTH
+/// rows of the first line need it: [_NodeRow._firstLine] and the
+/// two-column row inside [_NodeRow._titleAndValue], which must agree
+/// or the name column and the value group drift apart within
+/// the same line.
+CrossAxisAlignment _aisetFirstLineCross(Widget? actions) =>
+    actions == null ? CrossAxisAlignment.start : CrossAxisAlignment.center;
+
 /// The alpha of the expand/collapse button's fill circle
 /// (`proposal_ui_update1.md` §6). The circle is `paint.accent` at this
 /// low alpha so it reads as a soft button behind the AA-readable
@@ -273,6 +317,11 @@ class _NodeRow extends StatelessWidget {
     final grid = _AisetRowGrid.maybeOf(context);
     final inset = grid?.contentInset ?? paint.density.rowHorizontal;
     final nameCell = _nameCell(paint, grid?.sharedNameColumnWidth);
+    // ui-6/D2: the affordance cluster is ONE TRAILING PART OF THE
+    // FIRST LINE, so it is threaded into the line that owns it rather
+    // than appended to this `Column`. Read once here:
+    // both the wide and the compact shape need the same widget.
+    final actions = _actionLine(chrome, paint);
     // The row's depth slot: one `spacing.indent` step per tree
     // level. s4p-align ALIGN-01 keeps it as the ONE left edge every
     // line of the row shares — report2/AISET-11 (B) moved it OUT of
@@ -308,7 +357,7 @@ class _NodeRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _firstLine(chrome, paint, depthSlot, nameCell),
+          _firstLine(chrome, paint, depthSlot, nameCell, actions),
           if (_resolvedDescription(controller, binding) case final String help)
             Padding(
               // ALIGN-01: the description line shares the row's depth
@@ -322,30 +371,28 @@ class _NodeRow extends StatelessWidget {
                     .merge(TextStyle(color: paint.secondaryText)),
               ),
             ),
-          // ALIGN-01: the error chips and the structural affordance line
-          // belong to the row's depth edge too.
+          // ALIGN-01: the error chips belong to the row's depth
+          // edge too. (The structural affordances no longer
+          // appear in this list at all: ui-6/D2 moved them into
+          // [_firstLine]'s flow, where the content-aware
+          // shape can decide inline-vs-own-run. See
+          // the note below the description line.)
           for (final issue in errors)
             Padding(
               padding: EdgeInsets.only(left: depthSlot),
               child: _errorChip(issue, paint),
             ),
-          // `proposal_ui_update1.md` §4 (user decision 2026-12-08):
-          // the row's structural affordances hug the
-          // RIGHT edge of the content box, not its depth-left edge
-          // — that is what makes them read as one trailing
-          // cluster across the whole tree, so the tree does
-          // not visually break when some rows have actions and
-          // other rows do not. When a chip cluster cannot fit
-          // horizontally the `Wrap` drops extra chips to their
-          // own runs, and each run is end-aligned
-          // too (`WrapAlignment.end`), so every run
-          // hugs the right edge — nothing sticks past the
-          // screen's content inset.
-          // The old `Padding(left: depthSlot)` and its
-          // start-aligned Wrap retired — those two together are
-          // the exact shape of the report's complaint
-          // ("прижимаются направо, чтобы визуально не ломать дерево как сейчас").
-          if (_actionLine(chrome, paint) case final Widget actions) actions,
+          // `proposal_ui_update1.md` §4, as NARROWED by the user on
+          // 2026-12-12 (§15, ui-6/D2): the structural affordances are
+          // a TRAILING PART OF THE ROW'S FIRST LINE, never a band of
+          // their own. They are therefore handed to
+          // [_titleAndValue]/[_flow] and appended to the value
+          // group there; nothing is added to this
+          // `Column`. The retired shape here was an
+          // always-separate `Align`+`Wrap` line, and that is the
+          // measured defect: 492 px of dead space between the row's
+          // text and its one chip, and a 71 px row for 16 px of
+          // text.
           _separator(paint),
         ],
       ),
@@ -430,7 +477,7 @@ class _NodeRow extends StatelessWidget {
     );
   }
 
-  /// The structural affordance line (slice 3c): add (a
+  /// The structural affordance cluster (slice 3c): add (a
   /// container row), remove, rename, and the move
   /// up/down pair — each rendered ONLY where the
   /// editor offers it (the controller's `canAdd`/`canRemove`/
@@ -440,6 +487,22 @@ class _NodeRow extends StatelessWidget {
   /// the batch (`SPEC.md` amendment 8). A row with a
   /// form already open renders no line (one affordance
   /// in flight at a time).
+  ///
+  /// The result is a TRAILING PART OF THE ROW'S FIRST LINE, handed up to
+  /// [_titleAndValue]/[_flow] and never a line of the row's
+  /// `Column`: `proposal_ui_update1.md` §4 as NARROWED by the user on
+  /// 2026-12-12 (§15, ui-6/D2) — "надо переносить их вниз только если они
+  /// не влезают, и без огромного отступа".
+  ///
+  /// The name is kept although it is no longer a LINE of its own:
+  /// §4, the ui-r1c ledger and `local_aiset_bug_report2.md` all
+  /// name `_actionLine`, and its cluster key
+  /// `row-actions:<path>` plus the per-chip keys
+  /// `row-action-<verb>:<path>` (which this method still mints
+  /// unchanged) are what ALIGN-01/04, HT-01..03, the structural
+  /// command/search suites and the tooltip suite address. A
+  /// rename here would be churn that breaks that audit trail for no
+  /// behavior change.
   Widget? _actionLine(AppLocalizations chrome, AisetPaint paint) {
     if (isAdding || isRenaming || isEditing) return null;
     // AISET-8: every affordance on this line is a THUMB target, so
@@ -515,45 +578,47 @@ class _NodeRow extends StatelessWidget {
         ),
     ];
     if (buttons.isEmpty) return null;
-    // `proposal_ui_update1.md` §4 (user 2026-12-08): the chip
-    // cluster hugs the RIGHT edge of the row's content box, and
-    // a `Wrap` run that overflows the width wraps to
-    // the NEXT run while still keeping every run right-aligned
-    // (so nothing ever sticks past the content inset).
+    // ui-6/D2 (`proposal_ui_update1.md` §4 as NARROWED by the user
+    // on 2026-12-12): the cluster is ONE PART of the row's
+    // content flow, appended after the value group, and the
+    // content flow is what decides whether it fits.
     //
-    // The mechanism is deliberately an `Align` AROUND the `Wrap`, not
-    // an `alignment: WrapAlignment.end` on the Wrap alone: the outer
-    // `Column` carries `crossAxisAlignment.start`, so a bare Wrap
-    // gets a LOOSE cross-axis constraint and shrink-wraps to the
-    // width of its widest single run — at that size, `end` and
-    // `start` collapse to the same right edge, and the chips
-    // would visually stay on the LEFT of the content box. `Align`
-    // (with the default `widthFactor: null`) fills the incoming
-    // `maxWidth` unconditionally, and then places the shrink-
-    // wrapped Wrap at its own right edge — exactly the
-    // "trailing, right-biased" behaviour the report asks for.
+    // WHY A `Wrap` AND NOT AN `Align`+`Wrap`, and why that is the
+    // whole defect: an `Align` with the default `widthFactor: null`
+    // FILLS the incoming `maxWidth` unconditionally. That is exactly
+    // right for a band, where filling the row and then placing
+    // the chips at the band's own right edge IS the
+    // "hug the right edge" behaviour. It is wrong for a trailing
+    // part of a line: the filled box becomes
+    // the row's dead space, and the chips — one `add`,
+    // 44 px of hit box — land 400+ px from the text they act on, on a
+    // line of their own. The measured pair this
+    // replaces: 492 px void, 71 px row for 16 px of text.
     //
-    // For the multi-run case (`Wrap` fills `maxWidth` when a
-    // second run is required), the Wrap's own `alignment:
-    // WrapAlignment.end` right-aligns each run inside the already-
-    // right-shifted Wrap box, so every line of chips still ends at
-    // the same right edge as the painted row separator's right edge.
-    return Padding(
-      padding: EdgeInsets.only(top: paint.spacing.formGap),
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: Wrap(
-            key: ValueKey<String>('row-actions:${binding.path}'),
-            alignment: WrapAlignment.end,
-            spacing: paint.spacing.chipGap,
-            runSpacing: paint.spacing.formGap,
-            children: buttons),
-      ),
+    // A shrink-wrapping `Wrap` (loose cross-axis inside the outer
+    // flow) keeps the cluster at its OWN width, so the
+    // content-to-cluster distance is the flow's own
+    // `spacing.chipGap` and never a fraction of the row width.
+    //
+    // A chip that does not fit in the run drops to a run of its
+    // own INSIDE this Wrap (`runSpacing: formGap`, the shipped
+    // intra-cluster rhythm), which is the "move down only if
+    // they do not fit" half of the ruling; the cluster as a whole
+    // moves to a run of its own in the OUTER flow when it cannot fit
+    // the line at all. Either way nothing crosses the content inset,
+    // and no `Align` is needed to make it so.
+    return Wrap(
+      key: ValueKey<String>('row-actions:${binding.path}'),
+      spacing: paint.spacing.chipGap,
+      runSpacing: paint.spacing.formGap,
+      children: buttons,
     );
   }
 
-  /// The row's first line: the depth slot, the leading toggle slot and the
-  /// name/value flow.
+  /// The row's first line: the depth slot, the leading toggle slot, the
+  /// name/value flow and — when the editor offers them — the row's
+  /// structural affordances as a trailing part of that same
+  /// flow ([actions], ui-6/D2).
   ///
   /// s4p-align ALIGN-01's one left edge per depth survives — the box pads
   /// its content at a CONSTANT inset now (report2/AISET-11), so the
@@ -563,14 +628,17 @@ class _NodeRow extends StatelessWidget {
   /// this line: [_titleAndValue] hands the name cell the shared
   /// column MINUS this slot, so the value group starts at one
   /// depth-independent x (report2/AISET-10, A-II).
-  Widget _firstLine(
-      AppLocalizations chrome, AisetPaint paint, double depthInset, double nameCell) {
+  Widget _firstLine(AppLocalizations chrome, AisetPaint paint,
+      double depthInset, double nameCell, Widget? actions) {
+    // The cross-axis alignment depends on the cluster: see
+    // [_aisetFirstLineCross], which records the two pinned
+    // properties that forced the choice.
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: _aisetFirstLineCross(actions),
       children: [
         if (depthInset > 0) SizedBox(width: depthInset),
         _toggleSlot(chrome, paint),
-        Expanded(child: _titleAndValue(chrome, paint, nameCell)),
+        Expanded(child: _titleAndValue(chrome, paint, nameCell, actions)),
       ],
     );
   }
@@ -640,8 +708,10 @@ class _NodeRow extends StatelessWidget {
   }
 
   /// The row's content flow: the name column (title plus, while
-  /// the technical details are shown, the stored key) and the value
-  /// group (value plus the state/type indicator chips).
+  /// the technical details are shown, the stored key), the value
+  /// group (value plus the state/type indicator chips) and, when the
+  /// editor offers them, the structural affordance cluster
+  /// ([actions], ui-6/D2) as the LAST part of that flow.
   ///
   /// `proposal_1.md` VISUAL row 2 asks for BOTH a columnar
   /// form and a compact screen that "stacks within a section
@@ -678,6 +748,16 @@ class _NodeRow extends StatelessWidget {
   /// that no longer matched the column it gates would be a new
   /// defect, so the fixed-260 arithmetic is gone with the fixed column.
   ///
+  /// THE AFFORDANCES DO NOT ENTER THAT GATE, and two
+  /// invariants are why (§15/ui-6 A4): (a) the value-column x, pinned by
+  /// ALIGN-03/UI2-AII, must not move when chips are
+  /// present — so [actions] is appended to the value group's
+  /// own `Wrap`, AFTER `_valueColumn`, and the gate above
+  /// keeps measuring the value column alone; and (c) no
+  /// horizontal overflow at any width, which is why the
+  /// cluster is a shrink-wrapping part that wraps to its own run
+  /// instead of a row that must be wide enough for it.
+  ///
   /// Because the cell absorbs the depth slot, this gate is
   /// DEPTH-INDEPENDENT: substituting `flow = content − slot − toggleSlot`
   /// and `cell = shared − slot` cancels the slot on both sides, so every
@@ -687,8 +767,8 @@ class _NodeRow extends StatelessWidget {
   /// ALIGN-01 survives: the depth still moves every line of the row, and
   /// the row block's highlight box is still full-bleed. Only the
   /// value column stops moving with it.
-  Widget _titleAndValue(
-      AppLocalizations chrome, AisetPaint paint, double cell) {
+  Widget _titleAndValue(AppLocalizations chrome, AisetPaint paint, double cell,
+      Widget? actions) {
     final title = _resolvedTitle(controller, binding, chrome);
     final valueFloor = paint.spacing.fieldWidth;
     return LayoutBuilder(
@@ -696,9 +776,14 @@ class _NodeRow extends StatelessWidget {
         final columnsFit = constraints.maxWidth.isFinite &&
             cell >= _kAisetNameColumnUsableMinWidth &&
             constraints.maxWidth >= cell + _kAisetValueColumnGap + valueFloor;
-        if (!columnsFit) return _flow(title, chrome, paint);
+        if (!columnsFit) return _flow(title, chrome, paint, actions);
         return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          // The same rule as [_firstLine] (see
+          // [_aisetFirstLineCross] for why it depends on the
+          // cluster). It cannot move the VALUE COLUMN's x either way:
+          // cross-axis alignment of a horizontal row is
+          // vertical only (A4-a, pinned by ALIGN-03 and UI2-AII).
+          crossAxisAlignment: _aisetFirstLineCross(actions),
           children: [
             SizedBox(
               width: cell,
@@ -719,7 +804,15 @@ class _NodeRow extends StatelessWidget {
                 runSpacing: paint.spacing.formGap,
                 children: [
                   _valueColumn(chrome, paint),
-                  _metadata(chrome, paint),
+                  if (_metadata(chrome, paint) case final Widget meta) meta,
+                  // ui-6/D2: the affordances trail the value group on
+                  // the SAME line, one `chipGap` away. `WrapCrossAlignment
+                  // .center` is what keeps the 44 px hit box of a chip
+                  // vertically centred against a 16 px text line instead of
+                  // hanging below it, and the cluster is
+                  // LAST so the value column stays at the flow's
+                  // own left edge (A4-a).
+                  if (actions case final Widget cluster) cluster,
                 ],
               ),
             ),
@@ -730,10 +823,12 @@ class _NodeRow extends StatelessWidget {
   }
 
   /// The pre-row-2 content-aware flow: title, then the stored key, then
-  /// the value group, then the indicator group, each part
-  /// at its natural width, a part that does not fit moving to the
-  /// next run. Used at compact widths (`_titleAndValue`).
-  Widget _flow(String title, AppLocalizations chrome, AisetPaint paint) {
+  /// the value group, then the indicator group, then the structural
+  /// affordance cluster, each part at its natural width, a part that does
+  /// not fit moving to the next run. Used at compact widths
+  /// ([_titleAndValue]).
+  Widget _flow(String title, AppLocalizations chrome, AisetPaint paint,
+      Widget? actions) {
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: paint.spacing.chipGap,
@@ -747,7 +842,16 @@ class _NodeRow extends StatelessWidget {
         _titleText(title, paint),
         if (_keyText(chrome, paint) case final Widget keyText) keyText,
         _valueColumn(chrome, paint),
-        _metadata(chrome, paint),
+        if (_metadata(chrome, paint) case final Widget meta) meta,
+        // ui-6/D2, the COMPACT shape: the cluster is the last
+        // part of the same content-aware flow, so it trails the value
+        // group on its line and moves to a run of its own
+        // WHEN AND ONLY WHEN the run cannot fit it at the 44 px hit
+        // floor — which is exactly the `Wrap` rule
+        // `proposal_1.md` 106-115 already states for every other
+        // part of the row. No `Align`: a filled box here is the
+        // dead space this round exists to remove.
+        if (actions case final Widget cluster) cluster,
       ],
     );
   }
@@ -1093,10 +1197,17 @@ class _NodeRow extends StatelessWidget {
   ///    key or a type, it may not hide that a value is secret,
   ///    read-only, pending or invalid.
   ///
-  /// With nothing left to show the group renders no box at all
-  /// (an empty "quiet chip group" would be a stray painted
-  /// surface).
-  Widget _metadata(AppLocalizations chrome, AisetPaint paint) {
+  /// With nothing left to show the group renders NO CHILD AT
+  /// ALL rather than a `SizedBox.shrink()`, and the reason is now
+  /// load-bearing twice over: an empty "quiet chip group" would be
+  /// a stray painted surface, and — since ui-6/D2 made the
+  /// content-to-cluster inset an asserted token — a zero-size
+  /// PLACEHOLDER is still a part of the value group's `Wrap`,
+  /// which charges its `spacing` once per adjacent pair on a
+  /// run. Keeping it made the gap between a row's text and its
+  /// affordances two chip gaps (measured 12 px against the
+  /// 6 px token), so the group has to be absent, not empty.
+  Widget? _metadata(AppLocalizations chrome, AisetPaint paint) {
     final node = binding.node;
     Widget label(String id, String text, [Color? color]) => Semantics(
           key: ValueKey<String>('$id:${binding.path}'),
@@ -1123,7 +1234,14 @@ class _NodeRow extends StatelessWidget {
       if (structuralStaged) label('chip-pending', chrome.badgePending),
       if (binding.invalidOnDisk) label('chip-invalid', chrome.indicatorInvalid, paint.error),
     ];
-    if (labels.isEmpty) return const SizedBox.shrink();
+    // NO LABELS, NO CHILD. A `SizedBox.shrink()` here would
+    // still be a PART of the value group's `Wrap`, and a `Wrap`
+    // charges its `spacing` for every pair of parts on a run — so an
+    // invisible placeholder silently turns the ONE
+    // `spacing.chipGap` between the row's text and its affordance
+    // cluster into two (measured 12 px where the token is 6).
+    // ui-6/D2 makes that gap an asserted token, so it has to be exact.
+    if (labels.isEmpty) return null;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: paint.scheme.surfaceContainerHigh,
