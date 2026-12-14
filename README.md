@@ -9,8 +9,10 @@ comments and formatting intact). It builds the editor UI for you, validates ever
 against the descriptor, keeps an offline draft, writes through a revision-checked
 compare-and-swap, and never loses the bytes it did not touch.
 
-Nothing in the library opens a file, a browser dialog or a socket by itself: storage and
-import/export destinations are chosen and provided by **you**, the host.
+Nothing in the library opens a file, resolves a path or touches a socket by itself: storage and
+import/export destinations are chosen and provided by **you**, the host. The one built-in
+default is for **web** builds that wire no seam, where Export uses the browser's own download
+and Import uses its file picker — a host seam always overrides it.
 
 ## What is here
 
@@ -38,9 +40,10 @@ import/export destinations are chosen and provided by **you**, the host.
   is pure Dart and needs no Flutter at all.
 - The library packages' dependency set is deliberately tiny:
   `aiset_core` depends on nothing; `aiset_flutter` depends only on Flutter,
-  `flutter_localizations` (from the SDK) and `intl` (the gen-l10n placeholder
-  formatter), plus `aiset_core`; the adapters add only `package:web`
-  (browser bindings). Plugins such as `path_provider` exist in the
+  `flutter_localizations` (from the SDK), `intl` (the gen-l10n placeholder
+  formatter) and `package:web` (the browser bindings of its optional web
+  Export/Import default, see Usage), plus `aiset_core`; the adapters add only
+  `package:web` too (browser bindings). Plugins such as `path_provider` exist in the
   **examples only**, never in the library.
 - No network, no browser, no emulator and no Python are needed to **build or run**
   a host app. Python is needed **only** to regenerate `fixtures/python_compat/`.
@@ -178,8 +181,13 @@ and inline edit / add / rename / move commands. Each row starts with the setting
 value; the quieter group beside them shows the type and flags such as *read-only* or
 *protected*, and the raw key and type live under a **technical details** toggle —
 security and error states are never hidden by it. A plain `bool` or `enum` is a
-labeled switch or selector rather than a text field, and every tap control — row
-chips and toolbar commands alike — also has an ENTER/SPACE keyboard path.
+labeled switch or selector rather than a text field. Every control is keyboard-operable
+(ENTER or SPACE, with a focus ring drawn from your own theme), and every interactive
+control shows its localized hint as a help bubble on hover and on long press and publishes
+that same string as its accessible name (the two inline text fields publish the name and are
+the one documented exception, pending decision). Small controls that must not
+dominate their row carry a text glyph instead of a word — `⧉` copy, the `+`/`−` row
+toggles, and the two `⊞` / `⊟` quick buttons — and their word lives in exactly that hint.
 These labels are informational. **Every command goes back through the
 service pipeline** — the UI advises with permission and capability checks, and the service
 decides.
@@ -189,10 +197,20 @@ candidate → **Apply changes (N)** commits the whole batch as one conditional w
 all. A `REVISION_CONFLICT` preserves your draft untouched so you can re-read and
 rebase; an edit you stage while a write is in flight is not swept up by that write.
 
-The overflow **operations** menu holds the four document operations. Their availability
-is honest (§ "no seam, no command"):
+The **`Tools…`** overflow holds the five document commands (Source, Export,
+Import, Doctor, Last known good) plus the four view commands. Their availability is honest
+(§ "no seam, no command"), and the
+entries exist only while the menu is open (it is a floating surface, not an inline
+list):
 
-- **Import JSON5** — enabled only when you pass `importReader`. Reads a source through
+- **Source** — shows the document's stored source text, and its descriptor.
+  `Edit` turns the same panel into a raw editor: `Validate` runs the real dry-run
+  pipeline and `Save` replays that reviewed candidate as a
+  `ImportMode.replaceDocument` commit — the same conditional, revision-checked
+  write gate as any other commit, never a new one. Raw editing is refused while a
+  draft is staged, because a raw save replaces the whole document.
+- **Import JSON5** — enabled by your `importReader`, or by the browser default on a web
+  build. Reads a source through
   your seam, runs a real dry run, and reviews it in the order a reader needs: the file,
   what will change, what happens to local secrets, the merge options, the resulting
   candidate under **Show details**. The commit is bound to the candidate that was
@@ -202,7 +220,8 @@ is honest (§ "no seam, no command"):
   and, in either mode, two optional import policies for a headless host — what to do with a key
   the descriptor does not declare, and a host map of values for declared nodes the candidate
   omits. See [`docs/integration.md`](docs/integration.md).
-- **Export JSON5** — enabled only when you pass `exportSink`. Exports the saved version through
+- **Export JSON5** — enabled by your `exportSink`, or by the browser default
+  on a web build. Exports the saved version through
   `exportDocument`; secret values are omitted unless you explicitly turn
   secret export on, which needs both secret permissions plus a separate confirmation tick.
 - **Doctor** — reports the document's problems, lists the three repair classes with the reasons

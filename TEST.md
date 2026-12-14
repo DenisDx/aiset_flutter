@@ -6,8 +6,10 @@ This document describes the checks that exist today and what they cover. It
 deliberately contains no execution results: those are recorded in project
 history. The normative requirements behind what is tested
 are `SPEC.md` (amendment 25 is the test matrix); the former `SPEC_.md`
-overlay was consolidated into it by the user, and the overlay file now holds the two
-approved import-policy amendments pending the next consolidation. The stage plans are in
+overlay was consolidated into it by the user, and the overlay file now holds the later
+approved amendments pending the next consolidation — the two import-policy amendments and
+the UI-chrome / theming amendments of `proposal_ui_update1.md` (three of them marked
+**PROVISIONAL**, i.e. not yet ratified by the user). The stage plans are in
 `proposal_stage2_core_pipeline.md`,
 `proposal_stage3_editor_vertical_slice.md`, `proposal_stage4_service_operations.md`
 and `proposal_array_merge.md`.
@@ -23,7 +25,8 @@ and `proposal_array_merge.md`.
   behaviorally by `packages/aiset_core/test/package_rules_test.dart`.
   `aiset_core` itself has no dependencies at all; the adapter packages depend on
   `aiset_core` by path, and the one external pub dependency in the tree is
-  `package:web` (the browser bindings of `aiset_storage_web`). Test-only
+  `package:web` (the browser bindings of `aiset_storage_web`, and of the optional
+  web default Export sink / Import reader in `aiset_flutter`). Test-only
   dependencies are `test` and `lints`.
 * **Dependencies.** In each package: `dart pub get` — `flutter pub get` in
   `packages/aiset_flutter` and in both examples (once per checkout, and again after a
@@ -75,49 +78,66 @@ and runs with `dart test`. The `aiset_storage_io` multi-process CAS tests
 **must** run under `dart test`: under `flutter test` the VM-service banner
 pollutes the worker's stdout and those cases false-fail.
 
-The expected green count of each suite (see §1 for why two of
-the `aiset_core` rows differ by one skip):
+The expected green count of each suite (counts measured at `1b10cd3`
+by this document's own run; the two `aiset_core` rows are **not** green —
+see the note under the table):
 
 | Suite | Command | Expected |
 |---|---|---|
-| `packages/aiset_core` | `dart test`, baseline unset | `+2260 ~1` |
-| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2260 -1` — see the note below |
-| `packages/aiset_core/test/functional` | `dart test test/functional` | `+688` |
+| `packages/aiset_core` | `dart test`, baseline unset | `+2204 ~1 -117` — NOT green, see the note |
+| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2204 -118` — NOT green, see the note |
+| `packages/aiset_core/test/functional` | `dart test test/functional` | `+699 -42` — NOT green, all 42 are the corpus-parity class below |
 | `packages/aiset_functional` | `dart test` | `+92` |
 | `packages/aiset_storage_io` | `dart test` | `+92` |
 | `packages/aiset_storage_web` | `dart test` | `+73` |
 | `packages/aiset_storage_host` | `dart test` | `+50` |
 | `packages/aiset_remote` | `dart test` | `+141` |
-| `packages/aiset_flutter` | `flutter test` | `+407` |
+| `packages/aiset_flutter` | `flutter test` | `+720` |
 | `examples/basic_editor` | `flutter test` | `+47` |
 | `examples/showcase` | `flutter test` | `+9` |
 
 A run is green only at these counts with zero failures and no
 unexplained skip. A count that moved because a test was added is fine and belongs in
 this table; a count that moved because a test was weakened, skipped or deleted is a
-finding. The one expected non-green cell is the with-baseline
-`aiset_core` row, and its cause is recorded, not open:
+finding. The `aiset_core` failures are recorded causes (measured after
+p0-2c + the LIB-04 comment cleanup), not open mysteries:
 
-* The failing test is `corpus_generator_test.dart`
-  "regenerating the corpus reproduces the committed fixtures byte-for-byte".
-  It compares `fixtures/` against a corpus **regenerated from the
-  reference clone**, and the local clone was moved `d4adb45` → `8876041` while
-  `fixtures/BASELINE` still pins `d4adb45` (a re-pin/regeneration is a separate
-  authorized change, not part of a feature gate). **24 paths** are reported different:
-  the `fixtures/BASELINE` record itself plus **23** case files — 19 under
+* **All of them are corpus-parity replays against the stale
+  baseline.** The committed `fixtures/python_compat/` expectations and
+  `fixtures/BASELINE` still pin the Python clone at `d4adb45`, while the
+  engine now implements the ratified aiset-0.1.1 adoptions and the local
+  clone stands at `294f3db`. The failures are confined to the corpus-replay
+  files — `pipeline_corpus_test.dart`,
+  `functional/corpus_sweep_test.dart`, `compat_corpus_test.dart`,
+  `validator_corpus_test.dart`, `resolver_corpus_test.dart`,
+  `descriptor_corpus_test.dart`, `merge_corpus_test.dart` — and re-pinning the
+  corpus (`TODO.md` T-115, P0-c) is a separate authorized change, never part of
+  a feature gate. Do not "fix" it by relaxing an expectation, and never
+  regenerate `fixtures/` from a doc or feature pass.
+* **The one non-corpus failure T-116 recorded is CLOSED.**
+  `repository_hygiene_test.dart` "author-neutrality scan (LIB-04)" was red
+  because two tracked `packages/aiset_flutter/test/` files named the local
+  agent-memory directory inside code comments; those five comments were reworded
+  to cite the authoritative documents instead (comment-only, zero
+  non-comment lines changed, zero tests added or removed). The scan
+  is green again, which is why the default-run failure count fell to 117.
+* **With the baseline set, one further failure is expected and
+  recorded:** `corpus_generator_test.dart` "regenerating the corpus
+  reproduces the committed fixtures byte-for-byte". **24 paths** are reported
+  different: the `fixtures/BASELINE` record itself plus **23** case files — 19 under
   `fixtures/python_compat/resolver_effective/` and 4 under
   `fixtures/python_compat/pipeline_callbacks/` —
   the upstream fixes for the items this project reported (A22–A29
   provenance / union / governed-key / underscore / unicode-digit, A38–A41
   probe / secret / authorization).
-* Consequence for the gate: the corpus run **with** the baseline
-  must be judged on everything **except** that one test. The parity the
-  suite is responsible for — Dart behavior against the **committed**
-  expectations — is green there: `compat_corpus_test.dart` answers `+303` with the
-  baseline set. Every other test in `aiset_core` passes with the baseline set, and
-  the whole suite passes with it unset (`+2260 ~1`).
-* A NEW corpus-file difference outside those 24 paths, or any second failing test with
-  the baseline set, is a regression and a finding.
+* Consequence for the gate: an `aiset_core` run must be judged on
+  everything **except** the corpus-parity class and (with the baseline set) that
+  one regeneration test. Everything not named above — the rest of the functional
+  set, every adapter package, both examples and the entire
+  `aiset_flutter` widget suite — is green at the counts in the table.
+* A NEW corpus-file difference outside those 24 paths, a corpus-parity
+  failure in a file not named above, or any failure outside these two
+  classes is a regression and a finding.
 
 Single file or single case:
 
@@ -163,18 +183,43 @@ dart test test/compat_corpus_test.dart --name "operations produce the expected s
 |---|---|
 | Headless controller: the draft, epochs and validation stamping; conflicts and permission queries; the raw-source surfaces; search and reveal; the UI-1b `getTree` capability map and its compiled-descriptor fallback. The `proposal_1.md` item-2 batch boundary: Apply retires only the **submitted** batch (by operation occurrence, with multiplicity), so an edit staged while a write is in flight survives, and an uncertain or refused write retires nothing | `controller_draft_test.dart`, `controller_conflict_permissions_test.dart`, `controller_raw_source_test.dart`, `controller_search_reveal_test.dart`, `controller_ui1b_capability_map_test.dart`, `controller_apply_retire_test.dart`, `controller_apply_retire_multiplicity_test.dart` |
 | The tree rendering, the six leaf states, indicator chips, the absent-keys view, row alignment, structural commands and their form accessibility, the UI-01 breakpoint behavior | `editor_tree_rendering_test.dart`, `editor_row_alignment_test.dart`, `editor_structural_commands_test.dart`, `editor_structural_form_a11y_test.dart`, `ui01_breakpoint_test.dart` |
-| The shipped form layout (`proposal_1.md` visual rows 2a/2b): the tree centered under the form width cap, one heading per top-level container in document order, the two-column name/value alignment at wide widths with the content-aware fallback at narrow ones, and the cap boundary itself | `editor_form_layout_test.dart`, `editor_form_layout_tb_test.dart` |
-| The technical-details disclosure: the single labeled toggle at the top of the tree body, the collapsed default that hides only the raw key and the type chip, the rule that a security / read-only / required / const / pending / invalid indicator is never hidden, and that opening details resets neither the draft nor the focus | `editor_details_disclosure_test.dart` |
+| The shipped form layout (`proposal_1.md` visual rows 2a/2b): the tree centered under the form width cap, one section header per top-level container in document order — since `proposal_ui_update1.md` §5 that header IS the container's own row title (`row-title:<path>`, `Semantics(header: true)`, painted exactly once), never a separate heading widget, so the suites also prove the retired `section-heading:` key matches nothing — the two-column name/value alignment at wide widths with the content-aware fallback at narrow ones, and the cap boundary itself | `editor_form_layout_test.dart`, `editor_form_layout_tb_test.dart` |
+| The technical-details disclosure: the single labeled toggle (a control of the toolbar command run since §7, not a row of the tree body), the collapsed default that hides only the raw key and the type chip, the rule that a security / read-only / required / const / pending / invalid indicator is never hidden, and that opening details resets neither the draft nor the focus | `editor_details_disclosure_test.dart` |
 | Closed-set bool and enum presentation (visual row 1a): the labeled chip switch/selector, the hidden raw input for a closed set only, and the edge shapes — an explicit-null leaf, a read-only or const row that opens nothing, numeric enum chips, a union alternative that resolves to a bool/enum | `editor_row_bool_enum_visual_test.dart`, `editor_row_bool_enum_edge_tb_test.dart`, `editor_row_union_enum_tb_test.dart` |
 | The keyboard path and the theme/focus contracts of every tap affordance (visual rows 1b/2b): ENTER/SPACE activation of a chip, the disclosure and a toolbar command, tab traversal across row boundaries, the focus ring painted from the host accent, role resolution in light/dark and at 2× text scale | `editor_row_keyboard_test.dart`, `editor_row_focus_theme_test.dart`, `editor_toolbar_keyboard_tb_test.dart` |
+| The pinned-chrome geometry of AISET-1 and the UI-1 contract grid: the command run and the search field pinned above a self-scrolling tree, the chrome reserve ladder over the whole 63-cell rung × text-scalar grid (no clipped `RenderFlex`, no rung moving un-measured; the open `Tools…` menu asserted to move the form's and the tree's tops by zero), the disclosure-pinned-before-the-field law, the search field's accessible name and traversal position | `editor_pinned_chrome_ui1_test.dart`, `editor_chrome_reserve_ui1_test.dart`, `editor_chrome_contract_ui1_test.dart`, `editor_search_accessibility_ui1_test.dart` |
+| The ui-2 row grid and the hit-target law: the ONE content-sized shared name column, the value/metadata group starting at one depth-independent x, the wide/compact gate reading the same measured cell, and the ≥44×44 minimum HIT box for every affordance chip — including the anti-tautology case (HT-03) that taps the transparent CORNER, which a grown box with `deferToChild` hits would pass | `editor_row_layout_ui2_test.dart`, `editor_row_hit_targets_test.dart`, and the alignment/cluster laws in `editor_row_alignment_test.dart` |
+| The adaptive presentation seam (`proposal_ui_update1.md` §2): the three runtime paths and the `modeOf` probe (its detection is by the `MaterialLocalizations` delegate TYPE, and the false-positive case is a lookalike delegate), the declarative mount, the `chrome-*` key table, the scrim/barrier dismissal routes, the geometry pass-through of the `AisetOverlayHost` theatre, and the ui-r2b-c keyboard wall — focus enters on open, the enabled rows are the only traversal stops, ENTER/SPACE activate, `Escape` dismisses, focus returns to the opener, and the ring moves no measured pixel | `chrome_presentation_seam_test.dart` |
+| The §7 `Tools…` menu as the toolbar's ONE overflow: the six equal-width primary controls in order with the two retired keys absent, their shared measured width, the compact-width wrap with the right bias and no overflow, the open menu pushing nothing down, emphasis carried by colour at one identical width, the nine entries with their §D0 labels/hints/enablement, `Reload` NOT among them, and a menu row addressed by its STABLE `:name:` key | `editor_toolbar_tools_menu_test.dart`, and (in `editor_toolbar_keyboard_tb_test.dart`) the mounted-chrome census proving exactly one surface and none stale after each dismissal path |
+| The four §15 view commands and the two quick buttons: `expandAll` / `collapseAll` / `showAbsent` / `valuesAsText` reached from the menu and always enabled (a pure view command has no permission to gate), `showAbsent` and `valuesAsText` actually changing what the tree paints, the `⊞` / `⊟` duplicates driving the SAME controller call, the §40 quick-button conditions (the glyph is the only visible content, one ARB resource serving menu hint + semantics label + tooltip, the 44 px hit floor), the text census that reads `TextSpan` rather than `Text.data`, and the no-Overlay bare-host shape | `editor_ui3_view_commands_test.dart` |
+| The §40 help bubble (ui-r2c + ui-6/D1): hover-and-dwell and long-press show the SAME string the control publishes to semantics and that the ARB golden records, a null tip leaves the child UNWRAPPED, one bubble per pointer on nested affordances, a disabled control keeps `enabled: false` AND its help, opening a bubble moves no rect in the tree, the bare host with no theatre installs nothing and throws nothing, every dismissal route, and the placement law (`HLP-16…`: the bubble sits at the control it describes, on an INSET stage as well as at the origin, and NO bubble at all when the anchor is gone) | `editor_chrome_tooltip_test.dart` |
+| The three operation panels as seam-presented BODIES (ui-r4b, ruling `UIR4-F1`): the inline path byte-identical to the pre-seam panel (same `panel-title` / `panel-close`, the body keeps its own key), the floating paths presenting the same body on a route or in the theatre, a phase change surviving the presentation frames, and the §D4 LKG→Import hand-off in one frame not dismissing the surface it just opened (the `KeyedSubtree('presentation:…')` guard) | `editor_r4b_seam_panels_test.dart` |
+| The web default Export sink / Import reader (ui-r4a): the VM stub's contract, the decision logic over an injectable channel (`WEB_IO_UNAVAILABLE`, `WEB_DOWNLOAD_FAILED_<type>`, the `null`-picker IO-06 cancel, verbatim text + the file's own name, a read failure that PROPAGATES as a refusal), and the engagement rule — a host seam always wins, a VM with no seam stays the disabled §D0 entry, and the §D4 LKG hand-off beats an engaged reader. The `package:web` layer itself is proven by `dart compile js` of `packages/aiset_flutter/web/compile_smoke.dart`, NOT by a VM test | `editor_r4a_web_io_test.dart` |
 | Search and status chrome, including the withheld-secret-root posture | `editor_search_status_test.dart` |
-| The scaffold and the operations menu: the §D0 enablement rule (no seam ⇒ a disabled entry with the honest hint), the entry order, the resource/goldens parity gate (UI1-ARB-01/02), and the toolbar emphasis of `proposal_1.md` visual row 1b — `Apply changes (N)` as the one PRIMARY action (the `(N)` count is data appended to the chrome label), `Discard` SECONDARY, everything else NEUTRAL, and the new `Document tools` overflow that carries `Source` and `Reload` under their existing `toolbar-source` / `toolbar-reload` keys | `editor_ui1_scaffold_test.dart` |
+| The scaffold and the operations menu: the §D0 enablement rule (no seam ⇒ a disabled entry with the honest hint), the entry order, the resource/goldens parity gate (**UI1-ARB-01/02**, the 261-key pin), and the toolbar emphasis of `proposal_1.md` visual row 1b — `Apply changes (N)` as the one PRIMARY action (the `(N)` count is data appended to the chrome label), `Discard` SECONDARY, everything else NEUTRAL — now restated for §7's ONE `Tools…` overflow: `Source` is a menu entry under its unchanged `toolbar-source` key and `Reload` is a primary control of the run (`toolbar-reload`); the retired `toolbar-document` / `toolbar-operations` buttons are asserted ABSENT | `editor_ui1_scaffold_test.dart` |
 | The four document-operation panels: Doctor report and repair (UI-2a/2b) including the §D3 delegated-write `REVISION_CONFLICT` rung and its "Reload & re-diagnose" recovery (UI2b-05, finding T4-02), Export with its secret ladder and sink outcomes (UI-3), Import with its dry-run review, merge flags, stale-review rung and validation-issue rendering (UI-4a), Last-known-good with its five distinct outcomes and the Import hand-off (UI-5) | `editor_ui2a_doctor_test.dart`, `editor_ui2b_doctor_test.dart`, `editor_ui2b_doctor_conflict_test.dart`, `editor_ui3_export_test.dart`, `editor_ui4a_import_test.dart`, `editor_ui5_lkg_test.dart` |
 | The Import review's shipped order and its review-token replay (`proposal_1.md` item 1 + visual row 3b): source → the explicit "Merge into the saved document" action indicator → what changes → what happens to local secrets → the merge flags next to their labels → the raw candidate collapsed behind **Show details** → the active `(arrayMode, preserveLocalSecrets)` recap → commit; and the commit passing the settled preview's `AisetImportReview` back so a base move cannot be silently committed | `editor_ui4a_import_review_order_test.dart`, `editor_ui4a_import_review_binding_test.dart`, `editor_import_and_details_tb_test.dart` |
 | The 4f live subscription: the dirty-editor isolation, the handle disposal, the SEC-01 mixed-batch suppression, and the T4-01 panel re-preview on a base move | `editor_ui4f_subscriptions_test.dart` |
-| The raw-source view | `editor_raw_source_test.dart` |
+| The raw-source view: the source and descriptor buffers, the withheld-source posture for a principal without `read_source`, the `⧉` copy affordance on the two large raw bodies (`copy-source-body`, `copy-descriptor-body`, with its ≥44 hit box proven by a CORNER tap and its absence asserted on the withheld panel), and the ui-r3 editable raw source — `source-edit` on the SAME panel, the §8 dirty-draft guard, `Validate` as a real dry run that holds the `AisetImportReview` token, `Save` replaying THAT token through `importDocument(mode: ImportMode.replaceDocument)` (a base move is `REVISION_CONFLICT`, a refused save keeps the buffer, Cancel restores the read view) | `editor_raw_source_test.dart` |
 | Localization: the chrome resources, the injected scope and the locale handling | `l10n_app_localizations_test.dart` |
 | The shells and their dependency limits, and the theme/style layers (token parsing, the Material projection, the resolver, painted text, host propagation) | `shells_test.dart`, `shell_theme_test.dart`, `style_tokens_test.dart`, `theme_aiset_test.dart`, `theme_painted_text_test.dart`, `theme_projection_test.dart`, `theme_resolver_test.dart` |
+
+**The suites `proposal_ui_update1.md` added, and their isolated counts.**
+A new agent looking for the coverage of one round should start here; each
+count is one `flutter test -j1 test/<file>.dart` run at this revision, and the
+loop-generated matrices mean a file's `testWidgets` declarations can be fewer than
+the cases it executes:
+`chrome_presentation_seam_test.dart` 56, `editor_chrome_tooltip_test.dart` 72,
+`editor_toolbar_tools_menu_test.dart` 19, `editor_ui3_view_commands_test.dart` 27,
+`editor_r4b_seam_panels_test.dart` 18, `editor_r4a_web_io_test.dart` 18,
+`editor_row_layout_ui2_test.dart` 9, `editor_row_hit_targets_test.dart` 3.
+`editor_row_alignment_test.dart` (30) and `editor_raw_source_test.dart` (20) are older
+files the same series extended, and the pre-existing suites that assert on
+chrome (`editor_ui1_scaffold_test.dart` 18, `editor_chrome_contract_ui1_test.dart` 11,
+`editor_chrome_reserve_ui1_test.dart` 4, `editor_pinned_chrome_ui1_test.dart` 19,
+`editor_search_accessibility_ui1_test.dart` 9, `editor_toolbar_keyboard_tb_test.dart` 14,
+`editor_details_disclosure_test.dart` 23, `ui01_breakpoint_test.dart` 7)
+were re-pinned by it, so their counts belong to this series too.
 
 ### What the example suites cover
 
@@ -198,16 +243,40 @@ Report the actual outcome; never record an unchecked one as passing.
   No test asserts this today, so a run of `dart test` is not evidence for it.
   A proposed automated guard is tracked in `TODO.md` (T-40/T-41 class).
 * **The chrome-resource parity — an automated gate: the ARB file, the generated
-  getters and the golden table must be the SAME 239 keys.** Run
+  getters and the golden table must be the SAME 261 keys.** Run
   `cd packages/aiset_flutter && flutter test test/editor_ui1_scaffold_test.dart`
-  (test UI1-ARB-01 derives all three sets from the files themselves and
-  asserts the count and the set equality; UI1-ARB-02 additionally
+  (test **UI1-ARB-01** derives all three sets from the files themselves and
+  asserts the count and the set equality; **UI1-ARB-02** additionally
   requires every operation-panel key to carry its `@`-description).
-  The current pinned count is **239**. Because `flutter test` does **not**
+  The current pinned count is **261** — the pin lives in
+  `UI1-ARB-01`'s own name, reason string and three `expect`s, so
+  that is the file to update together with this table when the number
+  legitimately moves. Because `flutter test` does **not**
   invoke `flutter gen-l10n`, the generated `app_localizations*.dart` files are
   tracked build input: after editing any `.arb`, run `flutter gen-l10n`
   first, then this gate, and update the count here and in the
   `UI1-ARB-01` reason string when the number legitimately moves.
+* **The `gen-l10n` hazard on every `aiset_flutter` run.** A
+  `flutter test` invocation transiently DELETES the tracked
+  `lib/l10n/app_localizations.dart` and `app_localizations_en.dart`
+  (the generator owns them), so a run interrupted at the wrong
+  frame leaves the tree dirty in a way that looks like lost work. After ANY
+  flutter test, check `git status --porcelain -- packages/aiset_flutter/lib/l10n`
+  and, if the two files are missing, restore with a bare
+  `flutter gen-l10n` — **never** `git checkout`, which would also discard the
+  legitimate `.arb` edits that live in the same directory.
+* **The analyze budget is a gate too.**
+  `cd packages/aiset_flutter && dart analyze` must answer **26**
+  issues, every one of them `deprecated_member_use` (zero errors, zero
+  warnings). The census at this revision is 4 in `lib/src/` (one per
+  `package:flutter/material.dart` import), 2 in the generated
+  `lib/l10n/app_localizations.dart` (`GlobalMaterialLocalizations` /
+  `GlobalCupertinoLocalizations`), and 20 across `test/`
+  (`shells_test.dart` contributes two). Adding such an import — a new test
+  for a `ColorScheme`, a `ThemeData`, an `Icons.*` symbol — makes
+  27 and reads as a lint regression, so EXTEND an existing
+  material-importing test file instead; `// ignore_for_file`
+  is not an option because it hides the budget itself.
 
 ## 3. Functional tests
 
@@ -244,15 +313,20 @@ dart test test/functional     # cross-adapter suite; passes with
 | Audit-sink isolation (item 3): a host `audit` sink that throws after the CAS has landed still yields `stored: true` with the correct revision and application state, one write and one subscriber notification, and subscription delivery continues; a genuine pre-commit refusal stays a refusal | `packages/aiset_core/test/functional/audit_sink_isolation_test.dart` |
 | The `AuditSinkFailureListener` diagnostic that closes item 3's second half: the host hook receives the event **name** and the exception, never the payload, is not routed back to the failing sink, and a throwing listener itself cannot break the write result | `packages/aiset_core/test/functional/audit_sink_failure_diagnostic_test.dart` |
 
-Every functional test passes. The two full-`aiset_core` results
-differ by exactly one case: `corpus_generator_test.dart`'s regeneration
-guard skips with an explicit reason when `AISET_PYTHON_BASELINE` is unset
-(§1, §5) and runs — currently failing on the recorded clone
-re-baseline — when it is set (§2). Expect `aiset_core test/functional` to end
-`+688` and `aiset_functional` to end `+92` with no failures, and the
-full `cd packages/aiset_core && dart test` to end
-`+2260 ~1` with the baseline unset; with the baseline set it ends
-`+2260 -1` on that one recorded case alone (§2).
+Functional scenarios that are **not** corpus replays still pass. The
+`aiset_core` totals measured at `1b10cd3` are not green, and the cause is recorded in
+§2: the corpus-replay areas still compare against expectations generated from the retired
+baseline `d4adb45`, while the engine implements the ratified aiset-0.1.1 adoptions and the
+local reference clone stands at `294f3db` (the re-pin is `TODO.md` T-115 / P0-c, never a
+test weakening). Expect `cd packages/aiset_core && dart test test/functional` to end
+`+699 -42`, all 42 in `corpus_sweep_test.dart`; `aiset_functional` to end `+92` with
+no failures (it is hermetic and replays no baseline expectation); and the full
+`cd packages/aiset_core && dart test` to end `+2204 ~1 -117` with the baseline unset — all
+117 are corpus replays (the former hygiene failure is closed, see §2) —
+and `+2204 -118` with it set, the
+extra failure being the regeneration guard's own recorded diff against the stale
+pin (§2). Every other package, both examples and the whole `aiset_flutter` suite are green
+at the §2 counts.
 
 The functional directory is described in
 `packages/aiset_core/test/functional/README.md`. The cross-adapter suite
@@ -615,7 +689,12 @@ Protocol:
    off-screen or clipped, and that the console shows no `RenderFlex overflowed`
    message.
 5. **The four operation panels, one by one** (the stage-4 addition). Open
-   each through the `operations-*` overflow entries and verify its distinctive content renders and nothing clips:
+   each through the `operations-*` entries of the **`Tools…`** menu (`toolbar-tools`):
+   the menu is a floating surface, so its entries exist ONLY while it is open —
+   tap `Tools…`, then the entry. Under a Material host (`basic_editor`,
+   `showcase`) the panel itself opens as a route/surface, not as a strip
+   pushing the tree down; dismiss it with its Close affordance or `Escape`.
+   Verify its distinctive content renders and nothing clips:
    * **Export** — the secrets checkbox, the array/secret caveat note, the commit
      command, and on success the honest "copy written" line plus the
      secret-stripped-ABSENT note.
@@ -633,9 +712,25 @@ Protocol:
    * **Last known good** — on `web_local_storage` the honest
      "does not support last-known-good" line and the "nothing was changed" line; on a native build with a real `.back`
      chain, the recovered/absent/all-invalid/storage-error outcomes.
-   * The **§D0 disabled state** in `basic_editor`: with no host seam, Import and
-     Export must be `[disabled]` and carry their honest hint strings,
-     while Doctor and Last known good stay enabled.
+   * The **§D0 disabled state** in `basic_editor`: on a **native/desktop** build,
+     with no host seam, Import and Export must be `[disabled]` and carry their honest
+     hint strings, while Doctor and Last known good stay enabled. On a **web**
+     build of the same seam-less host, Import and Export are now
+     ENABLED: the browser default sink/reader stands in behind the seam, so Export
+     must produce a real download and Import must open the platform picker
+     (the picker/download round trip itself is NOT yet verified in a
+     live browser — `TODO.md` T-122).
+   * The **`Tools…` nine entries** — `Source · Export JSON5 · Import JSON5 ·
+     Doctor · Last known good · Expand all · Collapse all · Show/Hide absent keys ·
+     Show values as text/fields`; the four view commands are always enabled, and
+     the two `⊞` / `⊟` quick buttons under the command run duplicate the
+     expand/collapse pair. The raw **Source** panel is editable: `Edit` →
+     `Validate` → `Save` must go through the same reviewed replace-mode commit,
+     and `Edit` must be refused with the dirty guard while a draft is staged.
+   * The **§40 help bubble** — hover or long-press any control and the bubble
+     must appear AT that control (not parked at the surface's top-left),
+     carry the same text as its accessible name, and add no layout shift;
+     dismiss on any other pointer-down, a scroll, or `Escape`.
    * A **live base move** (the subscription path): an open panel must
      re-preview or close, and must never commit a candidate that
      describes the superseded base.

@@ -1613,9 +1613,12 @@ void main() {
   // every hover and `_anchorRect` fell back to `Rect.fromLTWH(0, 0, box.width, 0)`
   // — x = `spacing.edge`, y = `spacing.edge`, for every control.
   //
-  // THE LAW, DERIVED BEFORE MEASURING (the anti-circularity rule of
-  // `memory/context.md`: an expectation read off a running build protects
-  // nothing). Authorities: this file's own library doc, section "Placement"
+  // THE LAW, DERIVED BEFORE MEASURING (the anti-circularity rule the project
+  // records in `proposal_ui_update1.md` §15, the round ui-r2b ledger entry for
+  // `chrome_contract` FO-01: "Setting expectations by watching what the code
+  // prints would have turned the contract into a screenshot" — an expectation
+  // read off a running build protects nothing).
+  // Authorities: this file's own library doc, section "Placement"
   // ("The bubble is anchored to the control's box IN THE THEATRE's coordinate
   // space and placed by [_AisetTipPlacement]: below the control when it fits
   // there, above when it does not, clamped into the theatre minus
@@ -2195,8 +2198,8 @@ void main() {
     //
     // THE SAMPLE POINT IS THE WHOLE CASE, and this is the
     // finding the reviewer's M-C survival was hiding. Both builds reach
-    // the same settled state, for a framework reason recorded in
-    // `memory/context.md` item 36: `OverlayEntry.remove()` inside a build
+    // the same settled state, for a framework reason stated by the SDK
+    // source itself: `OverlayEntry.remove()` inside a build
     // phase defers the theatre rebuild to a post-frame callback
     // (overlay.dart:237). So measuring after `pumpAndSettle`
     // — or after any second pump — finds no `chrome-tip`

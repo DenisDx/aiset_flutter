@@ -28,6 +28,10 @@
 /// * **C7d a union that admits no null reports the rule NAME `union`.** The
 ///   accept/reject answer for a null is unchanged from the corrected behavior
 ///   the validator already had; only the stable rule name moved.
+/// * **UNION-NULL a union that declares `nullable: true` admits null itself.**
+///   The ratified companion of C7d (`SPEC_.md` "Union null governance: the
+///   union's own `nullable` flag is honored"): the union's own flag is checked
+///   BEFORE the alternatives, so it admits a null no alternative admits.
 /// * **C7h provenance records every contributing reference.**
 ///
 /// Hermetic: no fixture file, no Python clone, no `AISET_PYTHON_BASELINE`.
@@ -457,6 +461,125 @@ void main() {
       final outcome = validateDocument({'u': 'text'}, compiled.root);
       expect(outcome.valid, isFalse);
       expect(outcome.issues.single.rule, equals('union'));
+    });
+  });
+
+  group('UNION-NULL: the union\'s own nullable flag governs a null', () {
+    // `SPEC_.md` "Union null governance: the union's own `nullable` flag is
+    // honored" (user decision 2026-12-07, Python-0.1.1 parity, after
+    // reviewer finding P02A-02): a null at a union is admitted when the union
+    // node itself declares `nullable: true`, whatever the alternatives admit,
+    // and the flag is consulted BEFORE them.
+    const noNullAlternative =
+        'type: "union", nullable: true, children_options: '
+        '[ { type: "int" }, { type: "string" } ]';
+
+    test('a null at a nullable union is admitted with no null-admitting '
+        'alternative', () {
+      final compiled = compileDescriptor(oneChild('u', noNullAlternative));
+      final outcome = validateDocument({'u': null}, compiled.root);
+      expect(outcome.valid, isTrue,
+          reason: 'the union\'s own flag admits the null');
+      expect(outcome.issues, isEmpty,
+          reason: 'and no `union` or `nullable` issue is left behind');
+    });
+
+    test('a non-null value at a nullable union is still decided by the '
+        'alternatives', () {
+      final compiled = compileDescriptor(oneChild('u', noNullAlternative));
+      expect(validateDocument({'u': 7}, compiled.root).valid, isTrue,
+          reason: 'an alternative matches: ordinary acceptance');
+      final miss = validateDocument({'u': true}, compiled.root);
+      expect(miss.valid, isFalse,
+          reason: 'the flag governs null only; it never turns the union opaque');
+      expect(miss.issues.map((i) => '${i.rule}@${i.path}'),
+          equals(['union@/u']),
+          reason: 'a non-null miss keeps the aggregated `union` name (C7d)');
+    });
+
+    test('a union WITHOUT its own flag keeps refusing null under the '
+        'union name', () {
+      final compiled = compileDescriptor(oneChild(
+          'u', 'type: "union", children_options: [ { type: "int" } ]'));
+      final outcome = validateDocument({'u': null}, compiled.root);
+      expect(outcome.valid, isFalse);
+      expect(outcome.issues.map((i) => '${i.rule}@${i.path}'),
+          equals(['union@/u']),
+          reason: 'the C7d name rule survives the flag short-circuit');
+    });
+
+    test('a NON-union node keeps the plain null rule and its message', () {
+      // The short-circuit is confined to the union branch: a
+      // scalar that declares `nullable: true` already admitted a null
+      // and still does, and one that does not still answers the
+      // `nullable` rule with its own message — never the
+      // union's aggregated name.
+      final admitting = compileDescriptor(oneChild('a',
+          'type: "string", nullable: true, min_length: 3'));
+      final admitted = validateDocument({'a': null}, admitting.root);
+      expect(admitted.valid, isTrue);
+      expect(admitted.issues, isEmpty);
+
+      final refusing = compileDescriptor(oneChild('a', 'type: "string"'));
+      final refused = validateDocument({'a': null}, refusing.root);
+      expect(refused.valid, isFalse);
+      expect(refused.issues.single.rule, equals('nullable'),
+          reason: 'the rule name is unchanged for a non-union node');
+      expect(refused.issues.single.message, equals('Value must not be null'),
+          reason: 'and so is the message');
+      expect(refused.issues.single.path, equals('/a'));
+
+      // A `null`-typed node admits null without declaring the flag.
+      expect(
+          validateDocument({'a': null},
+                  compileDescriptor(oneChild('a', 'type: "null"')).root)
+              .valid,
+          isTrue);
+    });
+
+    test('an array governed by alternatives reports the union miss at '
+        'the item, exactly as the reference does', () {
+      // This is the one place the Dart order differs from the Python
+      // order (`validate_value` consults the flag before dispatching a
+      // union), and the pin records WHY the difference is inert:
+      // `_validateArray` calls `_validateUnion` directly, so the
+      // `union` item issue is unreachable from the node's own
+      // null rule — which is also what the reference's `_validate_union`
+      // answers (it never consults the array's flag either; verified
+      // against `src/aiset/validator.py` at `294f3db`).
+      final compiled = compileDescriptor(oneChild(
+          'u',
+          'type: "array", nullable: true, children_options: '
+          '[ { type: "int" }, { type: "string" } ]'));
+      final outcome = validateDocument({'u': [null]}, compiled.root);
+      expect(outcome.valid, isFalse);
+      expect(outcome.issues.map((i) => '${i.rule}@${i.path}'),
+          equals(['union@/u/0']),
+          reason: 'the flag governs the array value, never its items');
+      expect(validateDocument({'u': null}, compiled.root).valid, isTrue,
+          reason: 'the flag still admits a null AT the array node itself');
+    });
+
+    test('the compile→validate pair is self-consistent for a '
+        'nullable union with a null default', () {
+      // The self-contradiction the requirement removes: the
+      // descriptor-default check (`compile.dart` `_defaultSatisfies`) honors the
+      // union's flag, so this descriptor COMPILES — while its own default used
+      // to fail validation, both through the explicit stored null and
+      // through the effective view that materializes the default.
+      final compiled = compileDescriptor(oneChild(
+          'u', 'type: "union", nullable: true, default: null, '
+              'children_options: [ { type: "int" }, { type: "string" } ]'));
+      expect(compiled.nodeAt('/u')!.hasDefault, isTrue);
+      expect(compiled.nodeAt('/u')!.defaultValue, isNull);
+      expect(validateDocument({'u': null}, compiled.root).valid, isTrue,
+          reason: 'the stored form of the descriptor\'s own default');
+      final effective =
+          buildEffective(<String, Object?>{}, compiled.root, const Resolver());
+      expect(effective.value, equals({'u': null}),
+          reason: 'the default materializes into the effective tree');
+      expect(validateDocument(effective.value, compiled.root).valid, isTrue,
+          reason: 'and that effective view validates: the contradiction is gone');
     });
   });
 

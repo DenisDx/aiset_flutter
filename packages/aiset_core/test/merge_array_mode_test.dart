@@ -751,11 +751,15 @@ void main() {
       // which the ratified adoption removes: a type-distinct
       // pair is a conflict and `preference` decides (`SPEC.md` §7,
       // `SPEC_.md` "adopted engine semantics" — the C3/D-6
-      // merge-equality adoption). `1` and `1.0` stay ONE value: this is the
-      // retained Dart numeric equality, not engine parity — Python 0.1.1
-      // `_merge` has no equality test in that leaf branch and would return
-      // the preferred side (`SPEC_.md` "adopted engine semantics", C3: a
-      // divergence pending a product decision).
+      // merge-equality adoption). The numeric-SPELLING half of
+      // the same decision (`SPEC_.md` C3, `TODO.md` T-114) landed later:
+      // `1` against `1.0` is a conflict too, so the preferred side's
+      // own representation survives. This branch is where that
+      // rule is tested against the array-merge key: §49.3
+      // calls `1` and `1.0` ONE canonical key, so a
+      // conflict branch that consulted the key would see no conflict
+      // and drop the preferred double. §49.3 forbids that reuse,
+      // and the assertion below is the guard.
       for (final mode in [ArrayMergeMode.both, ArrayMergeMode.object]) {
         expect(merge(1, true, arrayMode: mode), equals(1),
             reason: '$mode applied the array-merge key to a conflict');
@@ -768,6 +772,16 @@ void main() {
           merge(1, '1', preference: MergePreference.update, arrayMode: mode),
           equals('1'),
         );
+        expect(
+            merge(1, 1.0,
+                preference: MergePreference.update, arrayMode: mode),
+            isA<double>(),
+            reason: '$mode read the §49.3 canonical key inside a scalar '
+                'conflict: `1` and `1.0` are one key there, but a '
+                'spelling pair is a CONFLICT here (`SPEC_.md`, C3)');
+        expect(merge(1, 1.0, arrayMode: mode), isA<int>(),
+            reason: 'and the base preference keeps the base int under '
+                'every mode');
       }
     });
 

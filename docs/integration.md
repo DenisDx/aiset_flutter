@@ -423,8 +423,11 @@ AisetEditor(
 This is what `examples/showcase` does, and it is **the only way to use the two host
 seams**: `AisetSettingsApp` and `AisetSettingsPage` intentionally do not thread
 `exportSink` / `importReader`. So: pick (a) or (b) for a plain editor, and (c) when you
-want Import and Export to be live commands. `AisetEditor(controller: controller)`
-on its own creates no `MaterialApp`, router or theme and renders bare.
+want to control Import and Export yourself. `AisetEditor(controller: controller)`
+on its own creates no `MaterialApp`, router or theme and renders bare; on a **web**
+build it still gets working Import and Export from the browser default behind
+those same seams (§7), while on native builds the two entries stay disabled until you
+pass a seam.
 
 `rowDecorator` wraps a node row's default content without copying the row
 implementation — currently the single open content slot. Typed bindings, custom
@@ -436,10 +439,13 @@ supply, and what you may address from a test):
 
 - The tree is **centered in a width-capped column** (840 px), so on a wide desktop the
   controls do not strand at the left edge while the dividers stretch across the viewport.
-- Every **top-level container** renders a visible **section heading** — the
-  descriptor's own resolved title for that node, published as
-  `Semantics(header: true)`. The root is not a section and gets no heading, and a
-  heading never appears twice for one container.
+- Every **top-level container** has its OWN row as the section header: the
+  descriptor's resolved title for that node paints once, on the row title
+  (`row-title:<path>`), wrapped in `Semantics(header: true)` so the a11y
+  landmark survives. The root is not a section and gets no header, and a bare
+  root-level leaf gets none either. There is no separate heading widget or
+  heading key any more — the duplicate heading was removed in
+  `proposal_ui_update1.md` §5.
 - At wider widths a row is **two columns**: a name column and an expanded value/metadata
   group, so sibling values line up on one edge. That column is **shared and content-sized** —
   one width per rendering, taken from the widest name the visible rows actually paint at the
@@ -454,14 +460,16 @@ supply, and what you may address from a test):
   leave the value column as much room as the inline editor's own field (`spacing.fieldWidth`)
   takes, falls back to the content-aware wrap flow rather than a blanket stack, and there
   the value follows its own title.
-- The tree sits behind one **content inset**, and the section headings follow it: at a form
+- The tree sits behind one **content inset**, and each container's header row follows
+  it (its toggle sits at `inset + indent`, its title one toggle slot further in): at a form
   width of 480 px or less it is `spacing.gutter` (16 by default, never less than the row's own
   `density.rowHorizontal`), so on a phone the tree reads as one column beside the host's own
   inset cards; above that width `density.rowHorizontal` (8 by default) applies. The row
   separator (`row-separator:<path>`) is drawn inside that content column instead of spanning
   the viewport, while the row box and its reveal-highlight decoration deliberately stay
   full-bleed.
-- A **technical-details disclosure** at the top of the tree (collapsed by default) reveals
+- A **technical-details disclosure** (`details-technical-toggle`) is one of the
+  toolbar's primary controls (collapsed by default) and reveals
   the raw key token and the type chip. Security, read-only, required, const, pending and
   invalid badges **always** render, collapsed or not. Opening or closing it resets
   neither the draft nor the focus.
@@ -469,25 +477,93 @@ supply, and what you may address from a test):
   selector, and the raw text input is not offered for it; a template,
   union or any other open-ended node keeps the raw JSON5 field. Choosing a chip and
   pressing **Stage** only ever stages an operation — nothing is saved until Apply.
-- **Every tap affordance is keyboard-operable**: the row chips, the flat buttons and the
-  toolbar commands are focusable controls activated by ENTER or SPACE, each drawing a
-  focus ring in the **host theme's accent**. A disabled command is not a tab stop. No new palette
-  color and no icon-only control is introduced anywhere in this layout.
+- **Every tap affordance is keyboard-operable**: the row chips, the flat buttons,
+  the toolbar commands and the seam's own menu rows and panel close affordance are
+  focusable controls activated by ENTER or SPACE, each drawing a focus ring in the
+  **host theme's accent**; an open floating surface takes the keyboard, keeps
+  traversal inside itself, dismisses on `Escape` and returns focus to the control
+  that opened it. Two boundaries of that promise are open rather than hidden: a menu
+  whose entries are ALL disabled takes no keyboard, so `Escape` is then yours, not
+  the library's; and on the host-route path a panel body that settles asynchronously
+  can lose that autofocus, so the surface no longer holds the keyboard
+  while its barrier is still live (finding UIR4B-F2, `TODO.md` T-121). A disabled command is not a tab stop. No new palette color is
+  introduced anywhere in this layout, and the only icon-only controls are the two
+  quick buttons named below, whose word is reachable on hover/long-press and
+  in semantics (`SPEC_.md`'s §40 quick-button amendment).
 - The toolbar gives **`Apply changes (N)`** the one primary treatment (accent outline, bold
   label; `N` is the staged count appended to the localized label), **`Discard`** the
-  secondary treatment, and `Validate` / `Document tools` / `More` a neutral one. The
-  new **`Document tools`** overflow holds the `Source` and `Reload` commands under their
-  existing `toolbar-source` / `toolbar-reload` keys, so a host or a test that addresses them
-  still can; the revert button keeps its `toolbar-revert` key.
+  secondary treatment, and the rest of the six equal-width primary controls —
+  `Validate · Apply changes (N) · Discard · Reload · Details · Tools…` — a neutral
+  one. Their shared width is the widest label in the group, so emphasis is carried
+  by color alone; the run **wraps right-biased** rather than overflowing
+  when the localized labels do not fit, so nothing here pins a row count.
+  `Tools…` (`toolbar-tools`) is the ONE overflow: it opens nine entries —
+  `Source · Export JSON5 · Import JSON5 · Doctor · Last known good` plus the four view
+  commands `Expand all · Collapse all · Show/Hide absent keys · Show values as text/fields`
+  (`view-expand-all`, `view-collapse-all`, `view-show-absent`, `view-values-as-text`).
+  The two inline overflows this file used to describe (`Document tools`, `More`)
+  are retired; the `toolbar-source` / `toolbar-reload` keys are unchanged (Reload is a
+  primary button, Source a menu entry) and the revert button keeps its `toolbar-revert` key.
+  Under the run sits one extra line of two **square text-glyph quick buttons**,
+  `⊞` expand-all and `⊟` collapse-all (`toolbar-expand-all` /
+  `toolbar-collapse-all`, the row key `toolbar-quick-commands`). They deliberately carry no
+  visible word and are NOT part of the equal-width measurement; they duplicate
+  the two `Tools…` commands through the same controller call, so the two surfaces cannot
+  diverge. A **web** host that wires no seam gets a working Export/Import default (see §7);
+  on desktop and Android those two entries stay disabled until you pass one.
 
 **Panel rules you inherit** (worth knowing when you build your own chrome around
 the editor):
 
 - An operation with no host seam renders **disabled with a hint naming what
   is missing** — never enabled-and-dead, never simulated. That is why
-  `basic_editor` shows Import/Export greyed out and `showcase` does not.
+  `basic_editor` on a native build shows Import/Export greyed out and
+  `showcase` does not; a **web** build of `basic_editor` gets the
+  browser default instead (§7).
+- An operation panel or menu is presented through the **adaptive presentation
+  seam** (`lib/src/widgets/chrome_presentation.dart`, `AisetChrome.presentPanel` /
+  `presentMenu`), which picks one of three paths from what your tree actually
+  offers: a route on YOUR `Navigator` when a `Navigator` and a
+  `MaterialLocalizations`-typed chrome both resolve, a floating slide-out
+  in the library's own `AisetOverlayHost` theatre when only an `Overlay` is reachable,
+  and an inline in-flow panel otherwise (the shape a bare widget tree
+  always had). Two consequences a host must expect: a presented surface takes **no**
+  layout space of its own on the two floating paths, and **its content exists only
+  while it is open** — it is a floating surface, torn down on dismissal, so the
+  `operations-*` / `view-*` commands are absent from the tree while the menu is closed.
+  A host or a test that expected the old always-in-flow `Column` reads that
+  as a missing widget; it is the contract. Dismissal has exactly one hook: the
+  `onClose` the owner passed, whether the user tapped the close affordance, the
+  scrim or the barrier, pressed `Escape`, or used the system back gesture.
+  Measured path selection, so you know what you actually get: under a Material host
+  (a `Navigator` plus a `MaterialLocalizations` chrome) the panels and the
+  menu take the **host route**; a bare `AisetEditor` gets the **inline**
+  in-flow panel for the operation panels and the **floating slide-out** for the
+  `Tools…` menu, because the editor's own theatre sits below the point where its panels are
+  presented (finding UIR4B-PATH-SELECTION).
+- The three operation panels (Export, Import, Last-known-good) are **bodies**
+  under the seam-owned scaffold: the title, the hint line and the close
+  affordance come from the presentation, so the inline path renders byte-identical
+  pixels to the pre-seam panel and a host gets the same panel content on
+  a route. Their bodies keep their own keys (`export-panel`, `import-panel`, `lkg-panel`).
+  The raw **Source** panel deliberately keeps its own shape and is not seam-scaffolded
+  (what the seam does present for it is the §8 dirty-guard message, a one-line
+  panel of its own).
 - Each panel holds its buffers **only in its own widget state**, and closing drops
   them; no document copy outlives a closed panel.
+- The **Source** panel is the one body slot that is also an
+  editor. It opens read-only; `source-edit` turns the same panel into a raw
+  text editor, `source-validate` runs a real `importDocument(mode:
+  ImportMode.replaceDocument, dryRun: true)` and `source-save` commits **the
+  review token that preview produced** — so the raw save goes through the same
+  permission, §12 boundary, probe and revision-checked CAS checks as any other write,
+  adds no second write path, and refuses with `REVISION_CONFLICT` rather than
+  clobbering a document that moved underneath you. A refused save keeps your edited
+  text. Reaching the editor at all requires an empty draft: with staged operations the
+  attempt is refused with a localized reason, because a raw save
+  replaces the whole document and would silently drop them. (`SPEC_.md`
+  "Raw-save of the editable source reuses the existing import commit pipeline",
+  user-approved and implemented; `proposal_ui_update1.md` §8.)
 - Refusals arrive as **values with a stable code**, and are painted, never thrown
   into your widget tree.
 - Doctor and Last-known-good have **no seam**: Doctor is a service call, and
@@ -496,8 +572,14 @@ the editor):
 
 ## 7. The import and export seams
 
-Export and Import are **not** built-in I/O: the library never opens a file, a share
-sheet, a clipboard or a browser download. You provide a callback each way.
+Export and Import are host **seams**: you provide a callback each way and the library
+writes nothing outside it — it resolves no path, keeps no copy, and never touches
+`dart:io`. The one thing the library does for you: a **web** build that supplies no
+seam gets the browser's own default (a download for Export, a file-picker read for
+Import), because that needs no plugin and no third-party dependency. A host-supplied
+seam always wins, and on every other platform "no seam" stays a disabled command with
+its honest hint. See "The web default" below for what that default does and
+what is proven about it.
 The four contract types plus `AisetSinkOutcome` are exported from the
 barrel (`package:aiset_flutter/aiset_flutter.dart`), so you never import an
 implementation path.
@@ -667,6 +749,59 @@ panel: which of the two modes is the default, and whether the UI offers the choi
 §12-level product decision that is still open (see `proposal_1.md`), not something a
 host should infer from library code. Hosts that build their own UI can call
 `importDocument` with `mode: ImportMode.replaceDocument` today.
+
+### The web default (a browser build that wires no seam)
+
+On a **web** build the library supplies its own implementation of both seams,
+so `AisetEditor(controller: controller)` with no arguments still gets a working
+Export and Import. This is not a change of posture: the default IS a seam
+implementation, written against the same `AisetExportSink` /
+`AisetImportSourceReader` contract, and it lives behind the same
+conditional-import split the web storage adapter uses
+(`packages/aiset_flutter/lib/src/io/`).
+
+What it actually does:
+
+- **Export** builds an in-memory `Blob`, creates an object URL for it and
+  clicks a detached `<a download>`. That is the browser's own save path, so the
+  **platform** decides the destination (a Downloads folder, or the browser's
+  own prompt); the library resolves no path and keeps no copy of the text
+  beyond that click. `suggestedName` becomes the download name.
+- **Import** opens the browser's file picker through a hidden
+  `<input type="file">`, reads the chosen file as UTF-8 text and answers
+  `AisetImportSourceResult(text: …, displayName: <the file's own name>)`.
+  Dismissing the picker is the IO-06 cancel (`null`), never a failure; a file
+  that cannot be read **throws**, so the panel paints its refusal rung rather
+  than inventing a cancel the user never performed.
+
+Engagement rule, in one sentence: **a seam you pass always wins** — the
+browser default is used only where your host supplied none and the
+build really is a browser build. On the VM (desktop, Android, a test
+run) the default is not installed at all, so "no seam" stays what §6 says it
+is: a disabled command with an honest hint. A native file dialog would need a
+plugin, and the library owns no host IO.
+
+Two things to know before you rely on it:
+
+- When the browser reports no file name, the reader answers **no `displayName`
+  at all** and the review omits its source row rather than synthesizing a
+  label (§D1: the library never invents a path).
+- The picker's dismissal signal (`oncancel`) is not universal across
+  browsers. Where it never fires, the reader stays pending: the panel keeps
+  its "reading" line, your Close affordance still works, and the panel's
+  generation guard makes a late reply harmless. The failure mode is a busy
+  panel, never a wrong outcome.
+
+**What is proven here and what is not.** The decision logic — unavailable, success,
+a platform throw, a cancel, a chosen file, and the seam-wins engagement rule —
+is pinned by VM tests against an injectable channel
+(`packages/aiset_flutter/test/editor_r4a_web_io_test.dart`). The `package:web` call layer
+itself is type-check-proven by a `dart compile js` of the committed
+`packages/aiset_flutter/web/compile_smoke.dart`. **A real browser run of the download
+and the picker has NOT been performed in this environment** — no browser is
+installed in the container, and the Playwright pass over this default is a separate,
+unauthorized task (`TODO.md` T-122). So "the web default works in a browser" is a
+reasonable expectation, not a verified claim.
 
 ### Your own UI instead of the panel
 
@@ -973,8 +1108,16 @@ where a `description` field and a source comment both exist, the field wins.
 Two obligations to keep in mind for controls **you** add: every interactive
 control exposes a hint (long-press on touch, hover on pointer, and published to accessibility),
 and a hint is never the only carrier of meaning — the control also has a visible label and a
-semantics value. The library's own per-control tooltip presentation is a later-stage
-polish item.
+semantics value. **The library's own controls already meet that bar**: every
+interactive chrome control shows its localized hint as a help bubble on hover and on
+long press, and the bubble text IS the control's published semantics label because both read one
+expression at the call site (`AisetChromeTip.attach`, `lib/src/widgets/chrome_tooltip.dart`). The
+hint resources existed long before the presentation; the presentation shipped, so
+there is no deferred tooltip slice. The one open interpretation is the two
+**inline text-input fields** (the row's scalar editor and the structural mini-form), which publish
+their hint to accessibility but are deliberately not tip-wired because a long-press help
+gesture competes with caret and selection dragging there — a pending product decision
+(`TODO.md` T-118), not a silent gap.
 
 ## 12. Visual style: the token file format
 
@@ -1015,14 +1158,48 @@ MaterialApp(
 `toThemeData()` projects the common tokens into a standard Material 3 `ColorScheme`
 and `TextTheme` (`toColorScheme()` and `toTextTheme()` are public for a host that wants one
 or the other), and it registers the `AisetTheme` facets on the resulting
-`ThemeData` for you. Your app bar, scaffold and buttons then take the same look as the
-generated tree, because the tree reads `Theme.of(context).colorScheme` / `.textTheme` first and
-falls back to `AisetTheme.of(context)` only for the semantic roles Material does not have
-(secret mask, validation states, tree indentation, density, reveal highlight).
-If you build your **own** `ThemeData` instead, merge the facets into it with
-`AisetTheme.themeDataWith(myThemeData, theme: resolved)` — it adds only the
-extensions and touches no other field of your theme (see
-`packages/aiset_flutter/test/shell_theme_test.dart` for the shape).
+`ThemeData` for you. What the generated tree actually reads is asymmetric, and
+worth stating precisely so you know what your theme has to supply:
+
+- the **color** of every standard element comes live from
+  `Theme.of(context).colorScheme` — the six roles `AisetPaint` reads from it: text,
+  secondary text, error, accent, border and disabled
+  (`AisetPaint`, `lib/src/widgets/theme_resolve.dart`), plus the
+  help bubble's own `inverseSurface`/`surface` pair.
+  So passing your own `ThemeData` recolors the editor **for free**: no registration,
+  no `AisetTheme` object, no glue on your side.
+- the **shapes** — font sizes and weights, spacing, radius, density, motion — come
+  from the `AisetTheme` extension facets, together with the aiset-only semantics (the
+  secret mask, the reveal highlight, the shell page fill, the validation and
+  indent roles). The tree does not read `Theme.of(context).textTheme`:
+  `AisetPaint.typography` is the extension's, which is what keeps text
+  metrics identical under any host palette. Drive those from configuration with
+  the token document above, or register a facet yourself with
+  `AisetTheme.themeDataWith(myThemeData, theme: resolved)` — it adds only the
+  extensions and touches no other field of your theme (see
+  `packages/aiset_flutter/test/shell_theme_test.dart` for the shape).
+- the reverse direction exists too: `AisetTheme.fromColorScheme(scheme)`
+  and `AisetTheme.fromThemeData(data)` (`lib/src/theme/aiset_theme.dart`) build the
+  library's own theme **from** your Material theme, mapping exactly the seven
+  roles the outward projection publishes. The other roles — the transient reveal
+  highlight in particular — keep the brightness-selected shipped default rather
+  than a guessed analogue, which is what makes the round trip through
+  `toColorScheme()` exact. You need it only if you construct or diff an
+  `AisetTheme` directly, or read `AisetTheme.of(context).colors.*` for a widget of
+  your own; the editor's painted pixels do not route through it.
+
+One narrowing to know about: the library's own **transient surfaces** — the floating
+panel or menu the seam installs — take their border, radius and inset padding from the
+library theme, never from your Material dialog geometry, because the package stays
+Material-free by design (`SPEC.md` §17). That is recorded as a **PROVISIONAL**
+amendment in `SPEC_.md` ("Host Material theme governs color and typography, not the
+library's own surface shape"): implemented, but not yet ratified by the project owner,
+so on its own it does not override §48.1. If you want your own dialog geometry, host
+the editor inside your own dialog. Note the same honest caveat about typography: §48.1
+names `TextTheme` as a governing source, while the shipped code reads the ambient
+`ColorScheme` for color and keeps the library's own `AisetTypography` shapes — register
+the facet (`AisetTheme.themeDataWith`) to change them. That wording gap is recorded here
+rather than smoothed over.
 
 `AisetTheme` also ships `defaultDark` (`AisetTheme(colors: AisetColors.dark())`).
 One design rule the examples follow and that a host should copy

@@ -632,7 +632,10 @@ void main() {
   // chip's rect with the text it acts on, so 677 green cases passed it.
   //
   // THE LAW, DERIVED BEFORE MEASURING (the anti-circularity rule of
-  // `memory/context.md`). Authorities: the user's §4 ruling as he NARROWED it
+  // `proposal_ui_update1.md` §15, the round ui-r2b ledger entry for
+  // `chrome_contract` FO-01: an expectation read off a running build is a
+  // screenshot and protects nothing). Authorities: the user's §4 ruling as he
+  // NARROWED it
   // on 2026-12-12 ("надо переносить их вниз только если они не влезают, и
   // без огромного отступа"); `SPEC.md` §40 condition 3 / report2 AISET-8 (the
   // `_kAisetMinTouchTarget` hit floor, not tradeable — T-124); report2
@@ -1203,8 +1206,9 @@ void main() {
         // shipped design and not something this round may
         // change: the outer `_TapArea` carries the
         // DESCRIPTIVE hint (asserted above) and the inner
-        // `_ChipBox` carries its bare visible token — the pair
-        // `memory/context.md` records as T-104. So the witness
+        // `_ChipBox` carries its bare visible token — the pair the
+        // T-110 entry (A11Y-LEAF-ICON-DUP-LABEL) of `TODO.md`'s stage-3
+        // residuals records. So the witness
         // here is that the relocation neither added a third
         // labelled node under the control nor lost one.
         final inner = find.descendant(
@@ -1288,9 +1292,10 @@ void main() {
     //    at most the amount the band absorbs, so
     //    `|T.center.dy − V.center.dy| <= hit/2`. The exact figure is
     //    deliberately NOT pinned: at 6.5 px today it is the
-    //    product of the two-line column's Ahem metrics (every glyph
-    //    advances at exactly `fontSize`, `memory/context.md` item 8), and a
-    //    magic pixel there would be a test-font artifact wearing the
+    //    product of the two-line column's Ahem metrics — `flutter test` forces
+    //    the Ahem test font, whose every glyph is a square whose size equals
+    //    `fontSize` (`flutter_test`'s own binding doc, binding.dart:2776-2780)
+    //    — and a magic pixel there would be a test-font artifact wearing the
     //    costume of a design decision.
     //  * THE CLUSTER-LESS HALF IS NOT DUPLICATED HERE. A row with no cluster
     //    keeps `ui01_breakpoint_test.dart`'s one-centre-line property (title,

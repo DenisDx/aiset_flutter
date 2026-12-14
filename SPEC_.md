@@ -319,7 +319,9 @@ above (decision C7d), SPEC.md §5 (nullable constraint and union alternatives).
 Approval: user decision 2026-12-07 — variant A (Python-0.1.1 parity), confirmed
 on the coordinator's recommendation after reviewer finding P02A-02.
 
-State: confirmed requirement (not yet implemented).
+State: implemented (p0-2c, 2026-12-13; `validate.dart` union branch, pinned by
+`packages/aiset_core/test/functional/adopted_engine_semantics_test.dart` UNION-NULL group —
+A1/A2/A3/A4/A5 + the array-item boundary case).
 
 Change: a `null` value at a `union` node is admitted when the union node itself
 declares `nullable: true`, regardless of whether any alternative admits null;
@@ -494,8 +496,11 @@ Approval: user instruction 2026-12-12, verbatim intent — "иконки
 текст должен быть доступен в tooltip (при лонг тап или hover в зависимости от
 платформы)."
 
-State: confirmed requirement (not yet implemented — recorded before the
-ui-3 code that uses it, as the round rule requires).
+State: implemented (ui-3, committed `aa47b6c`). Recorded first as a
+confirmed requirement before the ui-3 code that uses it, per the round rule;
+the shipped branch is the plain text-glyph fallback (`⊞`/`⊟`), so
+condition 2's optional Material-icon path is permitted but unused (the user's
+explicit analyzer-budget and §17 choice — see `proposal_ui_update1.md` §15 ui-3 ledger).
 
 Change: a small class of controls — **quick buttons ("tool buttons") inside a
 panel or the command chrome, whose meaning is a single common verb and

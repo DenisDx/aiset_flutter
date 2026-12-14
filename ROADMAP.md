@@ -29,7 +29,9 @@ The three MVP requirements, per the user's 2026-11-27 decision:
 3. **Documentation complete:** `README.md`, `docs/` trio (overview/build-from-source/integration), `TEST.md`
    updated, `LICENSE` files in place, attribution added.
 
-Non-blocking enhancements (localization beyond `en`, tooltips on every control, accessibility polish,
+Non-blocking enhancements (localization beyond `en`, tooltip/hint **coverage parity** on
+the remaining inline text-input sites (T-118; the presentation surface itself SHIPPED in ui-r2c,
+see "Tooltip / hint surface" below), accessibility polish,
 remote compatibility certification, full platform matrix) move to **post-V1.0.0** unless they fall out
 of critical work "за одно".
 
@@ -173,11 +175,14 @@ is tagged, unless a later user instruction re-prioritizes.
    Until V1.0.0 only English (`app_en.arb`, 228 keys) is shipped; a locale-unaware reader still resolves the descriptor default
    language or the literal text (amendment 46).
 
-2. **Tooltip / hint surface on every interactive control** (B2 answer: after V1.0.0; new controls built before V1.0.0 get hints
-   immediately). The amendment-40 HLP-02 requirement (no hint is the only carrier; visible label + semantics value +
-   long-press/hover `Tooltip` widget) is partially met today (the `hint*` keys exist and some controls
-   publish semantics labels, but the full tooltip-Overlay surface is a later slice). Coder adds the tooltip widget
-   (needs `Overlay`, the 3e-ii shells context) and verifies HLP-02 for every control. Post-V1.0.0 slice.
+2. **Tooltip / hint surface on every interactive control.** The SURFACE ITSELF IS SHIPPED
+   (`proposal_ui_update1.md` §15 ui-r2c + ui-6/ui-6b): `chrome_tooltip.dart` presents the §40 help bubble on
+   hover (pointer) and long press (touch) through the library's own `OverlayEntry` presentation — deliberately
+   NOT the SDK `RawTooltip`/Material `Tooltip`, which is a §17 breach and cannot prove an unchanged
+   semantics tree — with adaptive text-glyph help per the §40 amendment 13. So the
+   amendment-40 HLP-02 carrier is in place. What REMAINS is full-COVERAGE parity, and it is small: the two
+   inline text-INPUT sites publish their hints to semantics but are not tip-wired (finding UIR2C-F1, open
+   decision **T-118**). Post-V1.0.0/optional scope is now only that residual coverage, not the surface.
 
 3. **Stage 5: Simple/advanced modes, theme and localization polish, fragments and extensions** (B3 answer:
    "all that can be moved, move post-V1.0.0"). The stage-5 acceptance IDs SIM-01, LOC-01, EXT-01, HUI-01..HUI-12 are **not**
@@ -288,7 +293,9 @@ in any order unless a later user instruction constrains them.
 ## 5. Post-V1.0.0 deliverables (do not block the freeze)
 
 - Localized ARB resources: `app_zh_Hans.arb`, `app_yue.arb` (+ `app_zh_Hant.arb` fallback or combined), `app_ru.arb`.
-- Full tooltip / hint coverage on every interactive control (HLP-02).
+- Tooltip / hint **coverage parity** on every interactive control (HLP-02) — the presentation
+  surface itself SHIPPED (ui-r2c/ui-6/ui-6b); what remains is the two inline text-input tip-wiring
+  sites (T-118). See item 2 above.
 - `extension_host` example (stage 5).
 - `ai_assistant` example + the optional `aiset_ai` package + OpenAI provider + library-level assistant connection (stage 6).
 - Remote-compatibility report + certification matrix (stage 7).
@@ -366,7 +373,7 @@ be consulted before scope is trimmed.
 | "Newest commit wins" makes the oracle a moving target | Fixtures silently regenerate and break bisectability | Record the SHA per generation; tier-1 change upstream = explicit re-baseline event |
 | Compatibility scope read too wide again | Over-claiming and wasted parity work on UI and naming | Tier 3 in amendment 32: no acceptance ID requires identity there |
 | **V1.0.0 loop does not converge** | The freeze date slips indefinitely; project never stabilizes for user integration | **Hard escalation rule (user 2026-11-27):** after two reviewer↔coder or tester↔coder cycles on the same finding, the coordinator MUST escalate to the user with the open issues; the user then trims scope, accepts a residual as a known limitation (documented in the V1.0.0 report), or overrides a rule. No infinite polish loop is allowed. |
-| **Scope creep pulls post-V1.0.0 items into the V1.0.0 freeze** | MVP never ships | **The boundary is fixed now (2026-11-27).** Localization, tooltips on every control, a11y polish, full platform matrix, remote compat certification, the harness+registry, stages 5–7 — all explicitly **post-V1.0.0** per the user's decision. If a coder or reviewer suggests pulling something forward, the coordinator checks this table first. |
+| **Scope creep pulls post-V1.0.0 items into the V1.0.0 freeze** | MVP never ships | **The boundary is fixed now (2026-11-27).** Localization, tooltip/hint COVERAGE PARITY beyond what the V1.0.0 critical-path exception already delivered (the presentation surface shipped in ui-r2c; the residual is the two inline text-input sites, T-118 — see §"Tooltip / hint surface"), a11y polish, full platform matrix, remote compat certification, the harness+registry, stages 5–7 — all explicitly **post-V1.0.0** per the user's decision. If a coder or reviewer suggests pulling something forward, the coordinator checks this table first. |
 
 ## 9. Out of scope
 

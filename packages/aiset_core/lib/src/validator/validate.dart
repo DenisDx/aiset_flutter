@@ -98,17 +98,25 @@ void _validateValue(
   if (node.type == 'any') return; // opaque: no type, null or constraint rule
 
   if (node.type == 'union') {
-    // A null reaches the alternatives here exactly as a value of any other
-    // kind does: the union admits null when one of its alternatives does, and
-    // refuses it with the aggregated `union` issue when none does. The
-    // accept/reject answer is unchanged from the corrected behavior
-    // this file already had; only the NAME of the reported rule
-    // moved (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted
-    // engine semantics", decision C7d). See _validateUnion.
+    // The union's OWN `nullable` flag governs a null, and it is checked
+    // before the alternatives are consulted: a nullable union admits a null
+    // even when no alternative admits one (`SPEC_.md` "Union null governance:
+    // the union's own `nullable` flag is honored"; the same short-circuit
+    // order the descriptor-default check and the 0.1.1 reference validator
+    // use). Any other value, and a null at a union without the flag, is
+    // decided by the alternatives exactly as before: the union admits the value
+    // when one alternative does, and otherwise reports the aggregated issue
+    // under the rule NAME `union`, never `nullable`
+    // (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+    // semantics", decision C7d). See _validateUnion.
+    if (value == null && node.nullable) return;
     _validateUnion(value, node, path, out, limits: limits);
     return;
   }
   if (value == null) {
+    // Only a non-union node reaches the `nullable` rule: the union
+    // branch above answers a null first, and an aggregated union miss keeps
+    // its own name (decision C7d).
     if (node.nullable || node.type == 'null') return;
     out.add(ValidationIssue(
         rule: 'nullable', path: path, message: 'Value must not be null'));
@@ -332,14 +340,18 @@ void _validateUnion(
     Object? value, DescriptorNode node, String path, List<ValidationIssue> out,
     {required Limits limits}) {
   final options = node.optionNodes ?? const <DescriptorNode>[];
-  // A null is tried against the alternatives like any other value:
-  // an alternative that admits null (`null`-typed, `any`, or `nullable`)
-  // admits it for the whole union, and when none does the aggregated
-  // issue carries the rule NAME `union`, not `nullable`
+  // Alternatives decide here. A null reached through `_validateValue` has
+  // already been answered by the union's own `nullable` flag when that
+  // flag is set; it arrives here only when the union declares
+  // no flag, and then an alternative that admits null (`null`-typed,
+  // `any`, or `nullable`) admits it for the whole union and, when none
+  // does, the aggregated issue carries the rule NAME `union`, not `nullable`
   // (`SPEC.md` §5, `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted
-  // engine semantics", decision C7d; upstream A35 converged on this
-  // accept/reject answer, so the PENDING-A35 anchor is retired here — only
-  // the name of the reported rule moved).
+  // engine semantics", decision C7d, and "Union null governance").
+  // `_validateArray` calls this directly for an array governed by
+  // `children_options`, which is why the item's own union node
+  // never consults the ARRAY's flag — the reference validator
+  // answers the same way (`src/aiset/validator.py` at `294f3db`).
   final fewestList = <ValidationIssue>[];
   var fewestCount = -1;
   for (final option in options) {

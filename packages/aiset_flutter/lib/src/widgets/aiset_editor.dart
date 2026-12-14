@@ -262,20 +262,57 @@ const double _kAisetChromeMaxHeight = 600;
 /// unchanged to the pixel in all 63 (so no rung moved and the
 /// predicate takes exactly the same decisions), the implied
 /// `px` of every cell reproduces the table below to under 1 px, and
-/// the layout is EXCEPTION-FREE in every cell in BOTH the worst state
-/// and the resting state. The worst-state uncapped chrome GREW in 7
+/// the layout was EXCEPTION-FREE in every cell in BOTH the worst
+/// state and the resting state. The worst-state uncapped chrome GREW in 7
 /// of the 63 cells and by at most 24 px (360 px at 1.0×, 500 px at
 /// 1.0/1.15/1.3×, 700 px at 1.5/2.0×, 840 px at 2.0× — the mid-range
 /// widths where the six controls gain one extra run), and
 /// FELL in the compact cells (mean 1 173 px → 1 049 px, because an
-/// open overflow list is no longer in flow). The tightest reserve
-/// headroom over the measured worst state is 56 px (500 px at 1.0×),
-/// more than the one caption line [_aisetChromeReserveMargin]
-/// exists to absorb. THEREFORE the rungs below are kept
-/// VERBATIM: they are proven by these numbers to bound the new
-/// chrome, and an over-stated reserve only costs a fallback —
-/// which `_aisetUsePinnedChrome`'s fail-safe direction
-/// prefers.
+/// open overflow list is no longer in flow).
+///
+/// THE CURRENT HEADROOM, from re-running that same 63-cell grid
+/// AFTER ui-3 added an always-pinned row to the command run (the
+/// two quick view commands: 44 px hit boxes plus the 1 px offset
+/// `editor_toolbar.dart` documents). Reserve slack X is the
+/// room the predicate's own arithmetic leaves,
+/// `X = rung_px + 16 × scale − measured worst chrome`:
+///  * X-min is **11.083 px**, at 500 px and 1.0× (it was
+///    56.083 px before that row) — i.e. BELOW the one caption line
+///    [_aisetChromeReserveMargin] exists to absorb, so the ui-r2b
+///    sentence this note replaces ("more than the one caption line")
+///    is no longer true and must not be quoted as a margin;
+///  * 2 of the 63 cells now exceed the RUNG ITSELF and fit only
+///    because of the margin (by 4.92 px at 500 px/1.0×, 0.74 px at
+///    500 px/1.15×); no cell is negative, and none was before;
+///  * `b`, the switching height, is a closed form of (rung, scale) —
+///    `_aisetUsePinnedChrome` never reads the measured chrome — so
+///    it is identical in all 63 cells before and after ui-3 and no rung
+///    moved;
+///  * 0 NEW overflow cells: the 6 the final grid reports are all
+///    horizontal and all pre-date this round — the same
+///    6 are in the pre-ui-3 grid of the same recipe, so
+///    they are the T-113 class (≤240 px at ≥2.5×),
+///    record-only. The resting state is exception-free in every cell.
+///
+/// So the rungs below are kept VERBATIM, but on a different and
+/// weaker basis than ui-r2b claimed: an over-stated
+/// reserve only costs a fallback, which `_aisetUsePinnedChrome`'s
+/// fail-safe direction prefers, while re-measuring the rungs to buy
+/// slack back costs fallbacks in the compact cells. THESE NUMBERS
+/// PROVE NO BOUND FOR FUTURE CHROME — at 11 px, ONE more
+/// always-pinned row of this size drives X negative in 6 of the 63
+/// cells (tightest ≈ −33 px at 500 px/1.0×), and the consequence is
+/// not an overflow but the predicate STOPPING to pin those surfaces:
+/// losing AISET-1's pinned chrome and the `b` stability above. Adding
+/// chrome here is a decision, not a detail — see T-124
+/// for the options (band-internal chrome costs no reserve; the 44 px
+/// §40 hit floor is not tradeable).
+/// Never quote the alternative formula Y = `b − measured worst chrome`
+/// as reserve slack: Y = X + 180, because `b` also carries
+/// [_kAisetChromeBandMinUsable] and [_kAisetChromeTreeFloor]; the
+/// 180 px are floors, not margin. Per-cell grids, both formulas and the
+/// identity check: the `proposal_ui_update1.md` §15 ui-3 ledger
+/// ("Headroom").
 class _AisetChromeReserveTable {
   const _AisetChromeReserveTable({required this.scales, required this.px});
 

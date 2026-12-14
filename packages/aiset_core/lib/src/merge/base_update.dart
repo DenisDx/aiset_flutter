@@ -179,17 +179,31 @@ Object? _merge(
 /// any other and `preference` names the winner
 /// (`SPEC_.md` "adopted engine semantics"; `SPEC.md` §7).
 ///
-/// `1` and `1.0` stay ONE value: a pair that differs only in numeric
-/// spelling is not a conflict here, so the base representation survives.
-/// This is a deliberate Dart-side carry-over of the retired weak equality,
-/// NOT engine parity: Python 0.1.1 `_merge` has no equality test in this leaf
-/// branch at all (`merge.py`: `return _copy(base if prefer == BASE_FIRST
-/// else update)`), so it returns the preferred side — `merge(1, 1.0, update)`
-/// is `1.0` there and `1` here. The compatibility corpus cannot detect the
-/// divergence because its leaf comparison is representation-blind
-/// (`describeMismatch` compares with Dart `==`, so `1 == 1.0`). `SPEC_.md`
-/// "adopted engine semantics" records this as a known engine divergence
-/// pending a product decision (C3).
+/// `1` against `1.0` IS a conflict: a pair that differs only in numeric
+/// SPELLING is decided by `preference` like any other, so
+/// `merge(1, 1.0, preference: update)` returns the `double` `1.0` and
+/// `merge(1, 1.0, preference: base)` returns the `int` `1`
+/// (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+/// semantics", decision C3, user option A of 2026-12-08 —
+/// Python-0.1.1 parity). This is the retired weak equality REMOVED:
+/// Python 0.1.1 `_merge` holds no equality test in this leaf branch at all
+/// (`merge.py`: `return _copy(base if prefer == BASE_FIRST else update)`), so
+/// the preferred side always wins, and the base representation no longer
+/// survives an update preference. Two numerics of the same kind
+/// that hold one value stay ONE value (no conflict, so the answer
+/// is identical either way); an `int` against the same magnitude as a
+/// `BigInt` or a whole `double` differs only in spelling, so it is a
+/// conflict. `0.0` against `-0.0` is the one same-kind pair whose
+/// `==` answer and textual spelling disagree, and it is treated as the
+/// spelling pair it is.
+///
+/// The compatibility corpus cannot watch this rule: its leaf comparison is
+/// representation-blind (`describeMismatch` compares with Dart `==`, so
+/// `1 == 1.0`), and both `merge_int_vs_double_base` and
+/// `merge_int_vs_double_update` pass under either reading. The behavior is
+/// pinned by unit tests, and a future corpus-side check must compare
+/// numeric representations explicitly (`SPEC_.md`, C3 verification
+/// constraint).
 ///
 /// Nested structures follow from the walk, not from this
 /// predicate: [_merge] recurses into two objects key by key and reaches this
@@ -216,14 +230,38 @@ bool valuesDiffer(Object? a, Object? b) {
     return !(a is TemplateRef && b is TemplateRef && a == b);
   }
   if (isMissing(a) || isMissing(b)) return !identical(a, b);
-  // Non-bool scalars keep the `d4adb45` reading — the retired baseline
-  // `_merge` tested `base != update` in this branch, and `1 != 1.0` was false
-  // there, so the pair is one value and the base spelling survives. Python
-  // 0.1.1 (`294f3db`) dropped that test; see the divergence note above. Every
-  // ordinary inequality (`"1"` vs `1`, `"a"` vs `"b"`, `null` vs a value) is
-  // its own conflict in either reading.
+  if (_isNumeric(a) && _isNumeric(b)) {
+    // Two numerics of DIFFERENT kinds are two spellings of possibly one
+    // number, and under the ratified rule a spelling difference is a conflict:
+    // `preference` names the winner and the winner's own representation is what
+    // the result carries (`SPEC_.md`, decision C3; the reference's `_merge`
+    // holds no equality test in this leaf branch). Two numerics of
+    // the SAME kind are compared exactly within that kind, so
+    // an unchanged integer (or `BigInt`) is still no conflict and
+    // a fractional `double` keeps its ordinary answer.
+    final sameKind = (a is int && b is int) ||
+        (a is BigInt && b is BigInt) ||
+        (a is double && b is double);
+    if (!sameKind) return true;
+    if (a is double && b is double && a == b) {
+      // `0.0` and `-0.0` are equal to `==` while their spellings differ, and
+      // the reference prefers for that pair too.
+      return a.isNegative != b.isNegative;
+    }
+    return a != b;
+  }
+  // Every other scalar pair (`"1"` vs `1`, `"a"` vs `"b"`, `null` vs a
+  // value) is its own conflict in either reading.
   return !sameScalarValue(a, b);
 }
+
+/// Whether [value] is one of the three numeric kinds the grammar
+/// produces (`docs/grammars.md` §2.1) — never a `bool`, never a string.
+///
+/// Local on purpose: the merge library stays independent of the validator
+/// layer it has no other reason to know.
+bool _isNumeric(Object? value) =>
+    value is int || value is BigInt || value is double;
 
 /// The element-wise combination of two arrays under [mode]
 /// (`SPEC_.md` 49 §49.2), in the §49.3 **partition** order: all scalar
