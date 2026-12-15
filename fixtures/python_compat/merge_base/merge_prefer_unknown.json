@@ -29,9 +29,9 @@
     "expectation": "corrected"
   },
   "baselineEvidence": {
-    "baselineCrash": true,
-    "errorClass": "ValueError",
-    "errorCode": null,
+    "baselineCrash": false,
+    "errorClass": "MergeError",
+    "errorCode": "BAD_REQUEST",
     "ok": false
   }
 }

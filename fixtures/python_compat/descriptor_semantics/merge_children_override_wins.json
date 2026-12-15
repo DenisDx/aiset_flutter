@@ -30,14 +30,15 @@
     "expectation": "corrected"
   },
   "baselineEvidence": {
-    "baselineCrash": false,
-    "errorClass": "InvalidDescriptor",
-    "errorCode": "INVALID_DESCRIPTOR",
-    "ok": false,
+    "ok": true,
     "query": {
       "field": "minimum",
       "op": "node_field",
       "pointer": "/q/b"
+    },
+    "result": {
+      "k": "int",
+      "v": "3"
     }
   }
 }

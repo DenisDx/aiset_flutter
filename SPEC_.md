@@ -158,16 +158,24 @@ Approval: user decisions 2026-12-06 on the five questions raised by the
 По D-5: нужно убрать несогласованность, внедряем edit:true"), on the coordinator's
 recommendations.
 
-State: implemented (2026-12-07, `aiset_core`/`aiset_flutter`), with one
-exception listed at the end of this paragraph. C7a/D-6 and C8
+State: implemented (2026-12-07, `aiset_core`/`aiset_flutter`), including the
+last former exception. C7a/D-6 and C8
 landed in the P0-1 stage (user commit `85a4ead`, reviewer-accepted); D-1, D-2,
 D-3 and D-5 landed in the P0-2a/P0-2b stages (reviewer p0-2b: no behavior bugs, a
 doc-comment/cleanup follow-up landed the same day); C4 and C7h are likewise
-implemented. C3's `bool` rule is implemented, but C3's **numeric-spelling**
-rule (the last bullet below) is a confirmed requirement that is
-NOT yet implemented: the engine still keeps the retired `d4adb45` reading,
-where `merge(1, 1.0, update)` returns the `int`. The compatibility-corpus
-re-baseline (P0-c) also still lags: until it runs, the committed expectation data
+implemented. C3's `bool` rule landed with the rest; C7f (a write that CHANGES a `const` value is
+refused `FORBIDDEN` by the write gate, retiring the
+validator-`VALIDATION_ERROR` reading — Python 0.1.1 `_authorize_source_candidate`)
+landed in p0-3d (2026-12-14): `authorization.dart` gained the direct-pointer rung and
+the descendant `!isMissing` guard, pinned by the
+`C7f` group in `test/functional/adopted_engine_semantics_test.dart`. C3's
+**numeric-spelling** rule (the last bullet below) landed in p0-3a
+(user commit `e07cdca`, 2026-12-14): `valuesDiffer` now treats a pair of
+numerics of different stored kinds as a conflict resolved by `preference`,
+pinned kind-aware in `test/functional/merge_scalar_conflict_test.dart` (the
+corpus cannot witness this rule — its leaf comparison is
+representation-blind). The compatibility-corpus re-baseline (P0-c)
+still lags: until it runs, the committed expectation data
 pins the retired baseline for these cases.
 
 Change:
@@ -230,6 +238,29 @@ Change:
   asserting a string-list shape; Python 0.1.1 converged on the
   record-list shape upstream, so the A22 divergence blocks are closed and the
   emission follows Python exactly. (C7h.)
+- JSON5 grammar accept/reject (C6): the parser follows **standard JSON5**,
+  as Python 0.1.1 now does. Trivia (whitespace or a comment) before a `:`
+  or before a `,` is **accepted** and preserved verbatim in the CST (key-side gap
+  owned as `mid`, separator gap as `trailing`); a missing `,` between object
+  members or array items is **rejected** (message
+  `Expected ',' between object members` / `… array items`, positioned at the
+  offending token). This supersedes the retired `d4adb45` reading
+  (no-gap required, comma-less members accepted) and removes
+  two over-accepting Dart defects (the dangerous direction).
+  *Scope notes:* the corpus-visible flipped set is **five** fixtures
+  (`comment_before_colon`, `space_before_colon`, `space_before_comma` reject→accept;
+  `members_without_commas`, `remove_array_item_no_comma_middle` accept→reject)
+  whose committed expectations lag until the P0-c re-pin. A further 0.1.1
+  reference move (brace-depth template scanning, so `${A:-${B}}` nests) is
+  **NOT adopted**: it is not corpus-visible and changes where a placeholder
+  token ends, which reaches the resolver and the
+  descriptor-text layer — it needs its own decision. Message text,
+  positions and exception types are tier-3 and were matched to the reference
+  only where free to move; the truncated-input divergence
+  (positioned rejection instead of Python's `IndexError`) and the
+  whitespace set stay as registered. Pinned by
+  `test/json5_grammar_c6_test.dart` (22 cases) and the retargeted
+  `test/errors_test.dart`. (C6.)
 
 - Source-preservation on structural edits (C7a/D-6): the CST removal
   keeps a same-line comment attached to the entry it follows, so the

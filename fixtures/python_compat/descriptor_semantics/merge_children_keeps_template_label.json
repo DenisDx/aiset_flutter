@@ -26,13 +26,11 @@
     "expectation": "corrected"
   },
   "baselineEvidence": {
-    "baselineCrash": false,
-    "errorClass": "InvalidDescriptor",
-    "errorCode": "INVALID_DESCRIPTOR",
-    "ok": false,
+    "ok": true,
     "query": {
       "op": "has_node",
       "pointer": "/q/a"
-    }
+    },
+    "result": true
   }
 }

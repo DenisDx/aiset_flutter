@@ -17,7 +17,7 @@
   },
   "expected": {
     "ok": true,
-    "output": "{\n  l: [\n // one\n    2,\n  ],\n}\n",
+    "output": "{\n  l: [\n    2,\n  ],\n}\n",
     "reparse": {
       "ok": true,
       "paths": [

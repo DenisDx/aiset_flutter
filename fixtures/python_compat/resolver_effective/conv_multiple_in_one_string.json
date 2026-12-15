@@ -8,7 +8,7 @@
     "int",
     "multiple",
     "provenance",
-    "A22"
+    "A22-closed"
   ],
   "input": "{ number: \"${A}${B}\" }",
   "descriptor": "{\n  descriptor_version: \"1.0\",\n  root: {\n    type: \"object\",\n    children: {\n      plain: { type: \"string\" },\n      templated: { type: \"string\", env: { allowed: true, convert: \"string\" } },\n      noconvert: { type: \"string\", env: { allowed: true } },\n      number: { type: \"int\", env: { allowed: true, convert: \"int\" } },\n      real: { type: \"number\", env: { allowed: true, convert: \"number\" } },\n      flag: { type: \"bool\", env: { allowed: true, convert: \"bool\" } },\n      not_allowed: { type: \"string\" },\n      list: { type: \"array\", children: { type: \"string\", env: { allowed: true } } },\n      dynamic: { type: \"object\", additional_children: { type: \"string\", env: { allowed: true } } },\n      patterned: { type: \"object\", key_pattern: \"^ok\", additional_children: { type: \"string\", env: { allowed: true } } },\n      opaque: { type: \"any\" },\n    },\n  },\n}\n",
@@ -21,13 +21,7 @@
     },
     "dotenv": {}
   },
-  "divergence": {
-    "id": "A22",
-    "report": "A22",
-    "note": "The converted value came from two variables; the baseline provenance names only the last one."
-  },
   "expected": {
-    "ok": true,
     "effective": {
       "k": "object",
       "v": [
@@ -40,7 +34,9 @@
         ]
       ]
     },
+    "inputsUnchanged": true,
     "issues": [],
+    "ok": true,
     "provenance": {
       "k": "object",
       "v": [
@@ -54,13 +50,6 @@
                 {
                   "k": "string",
                   "v": "environment"
-                }
-              ],
-              [
-                "variable",
-                {
-                  "k": "string",
-                  "v": "A"
                 }
               ],
               [
@@ -69,60 +58,51 @@
                   "k": "array",
                   "v": [
                     {
-                      "k": "string",
-                      "v": "A"
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "A"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "env"
+                          }
+                        ]
+                      ]
                     },
                     {
-                      "k": "string",
-                      "v": "B"
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "B"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "env"
+                          }
+                        ]
+                      ]
                     }
                   ]
                 }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "inputsUnchanged": true,
-    "expectation": "corrected"
-  },
-  "baselineEvidence": {
-    "effective": {
-      "k": "object",
-      "v": [
-        [
-          "number",
-          {
-            "k": "int",
-            "v": "12"
-          }
-        ]
-      ]
-    },
-    "inputsUnchanged": true,
-    "issues": [],
-    "ok": true,
-    "provenance": {
-      "k": "object",
-      "v": [
-        [
-          "/number",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "environment"
-                }
               ],
               [
-                "variable",
+                "source",
                 {
                   "k": "string",
-                  "v": "B"
+                  "v": "env"
                 }
               ]
             ]

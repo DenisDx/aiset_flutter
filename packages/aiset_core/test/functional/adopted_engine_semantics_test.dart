@@ -32,6 +32,13 @@
 ///   The ratified companion of C7d (`SPEC_.md` "Union null governance: the
 ///   union's own `nullable` flag is honored"): the union's own flag is checked
 ///   BEFORE the alternatives, so it admits a null no alternative admits.
+/// * **C7f a changed `const` value is refused `FORBIDDEN`.** The
+///   reclassification of the retired
+///   `VALIDATION_ERROR` + `const` issue, with the byte-identical
+///   re-submission exempt, a re-spelling counted as a
+///   change, a CREATED fixed value left to the validator, and
+///   both gates reading the document as it stands at their own
+///   operation.
 /// * **C7h provenance records every contributing reference.**
 ///
 /// Hermetic: no fixture file, no Python clone, no `AISET_PYTHON_BASELINE`.
@@ -953,6 +960,445 @@ void main() {
       );
       expect(result.stored, isTrue,
           reason: 'without the fence the drop is the ordinary repair');
+    });
+  });
+
+  group('C7f: a changed `const` value is refused FORBIDDEN', () {
+    // `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted
+    // engine semantics" (handoff cluster C7f, adopted per
+    // `proposal_aiset_flutter_update1.md`): a write that would CHANGE a
+    // fixed value is a boundary refusal (`FORBIDDEN`), not a
+    // validator finding (`VALIDATION_ERROR` + a `const` issue). The
+    // corpus replays (`rej_const_violation`,
+    // `rej_const_descendant_write`) pin the same answer; this group owns
+    // the two conditions the engine fix introduced: the
+    // identical-re-submission exemption and the
+    // change-versus-creation distinction.
+    //
+    // Hermetic: no fixture file, no Python clone, no
+    // `AISET_PYTHON_BASELINE`.
+    const c7fDescriptor = '{ descriptor_version: "1.0", project: "p",'
+        ' config_version: "1", root: { type: "object", children: {'
+        ' fixed: { type: "string", const: "nope" },'
+        ' ro: { type: "string", read_only: true },'
+        ' box: { type: "object", children: {'
+        '   cfix: { type: "string", const: "C" },'
+        '   cro: { type: "string", read_only: true },'
+        '   free: { type: "string" } } } } } }';
+    const c7fSource = '{ fixed: "nope", ro: "keep",'
+        ' box: { cfix: "C", cro: "r", free: "f" } }';
+
+    // `/box` exists but carries no `cnew`, so that const descendant is
+    // ABSENT before the write: a write that supplies it CREATES it.
+    const createdConstDescriptor =
+        '{ descriptor_version: "1.0", project: "p", config_version: "1",'
+        ' root: { type: "object", children: {'
+        ' box: { type: "object", children: {'
+        '   free: { type: "string" },'
+        '   cnew: { type: "string", const: "keepme" } } } } } }';
+    const createdConstSource = '{ box: { free: "f" } }';
+
+    Future<(bool stored, String? code, String message, List<String> rules,
+        String storedText)> write(String descriptor, String source,
+        List<AisetOperation> operations) async {
+      final storage = AisetMemoryStorage(initialText: source);
+      final service = AisetService()
+        ..register(AisetDocumentRegistration(
+          documentId: 'cfg',
+          storage: storage,
+          descriptorSource: descriptor,
+        ));
+      final pair =
+          (await service.load('cfg', principal: Principal.demo())).revisionPair;
+      final result = await service.applyOperations('cfg', operations,
+          expected: pair, principal: Principal.demo());
+      return (
+        result.stored,
+        result.failure?.code,
+        result.failure?.message ?? '',
+        [for (final issue in result.issues) '${issue.rule}@${issue.path}'],
+        // A store that answers null here would make every
+        // byte assertion below meaningless, so it fails
+        // the test rather than passing it vacuously.
+        storage.text!,
+      );
+    }
+
+    Future<(bool, String?, String, List<String>, String)> set(
+      String path,
+      String valueText, {
+      String? descriptor,
+      String? source,
+    }) =>
+        write(descriptor ?? c7fDescriptor, source ?? c7fSource, [
+          AisetOperation(
+              kind: AisetOperationKind.set, path: path, valueText: valueText),
+        ]);
+
+    test('U1: re-submitting the fixed value verbatim stores', () async {
+      // Owns the identical-re-submission exemption: a
+      // `const` node is not a freeze on the FILE, and a batch that
+      // writes the same value back is not a change of the
+      // fixed value. The reference answers the same way
+      // (`_authorize_source_candidate` is reached only for a CHANGED
+      // path), so this is the ratified behavior, not a
+      // permissive special case.
+      final (stored, code, message, rules, text) = await set('/fixed', '"nope"');
+      expect(stored, isTrue, reason: message);
+      expect(code, isNull);
+      expect(rules, isEmpty);
+      expect(text, contains('nope'));
+    });
+
+    test('U2: writing a different value at a const node is FORBIDDEN',
+        () async {
+      // The primary rule at a direct pointer, and the case the corpus
+      // replays as `rej_const_violation`. The retired reading reported
+      // `VALIDATION_ERROR` with a `const@/fixed` issue.
+      final (stored, code, message, rules, text) =
+          await set('/fixed', '"other"');
+      expect(stored, isFalse);
+      expect(code, equals(AisetErrorCode.forbidden),
+          reason: 'C7f reclassifies the refusal; it is not a '
+              'validation result');
+      expect(message, contains('has a fixed value'));
+      expect(message, contains('/fixed'),
+          reason: 'the refusal names the pointer, never the value (SEC-01)');
+      expect(message, isNot(contains('other')),
+          reason: 'a refusal detail must not quote the submitted value');
+      expect(rules, isEmpty,
+          reason: 'the gate answers before the validator is asked');
+      expect(text, equals(c7fSource),
+          reason: 'a refused batch leaves the source byte-for-byte unchanged');
+    });
+
+    test('U3: a container write that leaves the const descendant identical stores',
+        () async {
+      // Owns the exemption at depth: only the CHANGED
+      // descendant engages the fence, so a host may still rewrite the
+      // sibling key of an object that happens to hold a fixed value.
+      final (stored, code, message, rules, text) = await set(
+          '/box', '{ cfix: "C", cro: "r", free: "g" }');
+      expect(stored, isTrue, reason: message);
+      expect(code, isNull);
+      expect(rules, isEmpty);
+      expect(text, contains('free: "g"'),
+          reason: 'the sibling change is what the batch came for');
+      expect(text, contains('cfix: "C"'),
+          reason: 'and the untouched fixed value keeps its own bytes');
+    });
+
+    test('U4: a container write that changes a const descendant is FORBIDDEN '
+        'at the DESCENDANT', () async {
+      // Owns the change side of the descendant branch; the corpus
+      // replays this as `rej_const_descendant_write`.
+      final (stored, code, message, rules, text) = await set(
+          '/box', '{ cfix: "NEW", cro: "r", free: "f" }');
+      expect(stored, isFalse);
+      expect(code, equals(AisetErrorCode.forbidden));
+      expect(message, contains('/box/cfix'),
+          reason: 'the refusal blames the fixed DESCENDANT, not the '
+              'container the caller addressed');
+      expect(message, contains('has a fixed value'));
+      expect(message, isNot(contains('NEW')));
+      expect(rules, isEmpty);
+      expect(text, equals(c7fSource));
+    });
+
+    test('U5: a const descendant the write CREATES stays the validator\'s '
+        'answer', () async {
+      // Owns the `!isMissing(...)` term. The reference gates only a
+      // fixed value the document ALREADY CARRIED
+      // (`if node.const is not None and old is not None`, reached for a
+      // CHANGED path), so a CREATION at an absent const node is left to
+      // the validator's `const` issue — measured on the clone:
+      // `VALIDATION_ERROR` with `const@/box/c`, on both `d4adb45`
+      // and `294f3db`. Dropping the term would
+      // silently widen this refusal to FORBIDDEN.
+      final mismatched = await set('/box', '{ free: "f", cnew: "q" }',
+          descriptor: createdConstDescriptor, source: createdConstSource);
+      expect(mismatched.$1, isFalse);
+      expect(mismatched.$2, equals(AisetErrorCode.validationError),
+          reason: 'a created fixed value is a validation answer here, '
+              'exactly as the reference leaves it');
+      expect(mismatched.$4, equals(['const@/box/cnew']),
+          reason: 'the validator owns it, and names the descendant');
+      expect(mismatched.$3, isNot(contains('fixed value')),
+          reason: 'the answer is the pipeline validation failure, '
+              'NOT the gate refusal this round added — the discriminator '
+              'that makes the !isMissing term observable');
+      expect(mismatched.$5, equals(createdConstSource),
+          reason: 'a refused creation stores nothing');
+
+      // The same creation, spelling the declared value, stores: the
+      // rule is about CHANGING a fixed value, never about
+      // blocking the key.
+      final matched = await set('/box', '{ free: "f", cnew: "keepme" }',
+          descriptor: createdConstDescriptor, source: createdConstSource);
+      expect(matched.$1, isTrue, reason: matched.$3);
+      expect(matched.$2, isNull);
+      expect(matched.$4, isEmpty);
+      expect(matched.$5, contains('keepme'));
+    });
+
+    test('U6: the neighbouring read_only rules are untouched', () async {
+      // `read_only` is a ratified DIVERGENCE area, not
+      // part of C7f: a changed read_only descendant must
+      // still be refused with its own message, and an identical
+      // one must still store. Pinning both keeps this round
+      // from having moved the neighbour while editing the gate.
+      final changed =
+          await set('/box', '{ cfix: "C", cro: "changed", free: "f" }');
+      expect(changed.$1, isFalse);
+      expect(changed.$2, equals(AisetErrorCode.forbidden));
+      expect(changed.$3, contains('is read-only'),
+          reason: 'the read_only refusal keeps its OWN message');
+      expect(changed.$3, isNot(contains('fixed value')));
+      expect(changed.$4, isEmpty);
+
+      final untouched =
+          await set('/box', '{ cfix: "C", cro: "r", free: "g" }');
+      expect(untouched.$1, isTrue, reason: untouched.$3);
+      expect(untouched.$2, isNull);
+    });
+
+    // -----------------------------------------------------------------
+    // The three conditions the review round (p0-3e) found this
+    // cluster had NOT pinned, each measured against the executed
+    // baseline `294f3db` with the repository's own driver adapter
+    // and a FRESH store per case.
+    // -----------------------------------------------------------------
+
+    // A second, separate shape: pinning it here rather
+    // than widening `c7fDescriptor` keeps every byte
+    // assertion of U1..U6 exactly as it was.
+    const spellDescriptor = '{ descriptor_version: "1.0", project: "p",'
+        ' config_version: "1", root: { type: "object", children: {'
+        ' text: { type: "string", const: "nope" },'
+        ' count: { type: "number", const: 1 },'
+        ' on: { type: "bool", const: true },'
+        ' box: { type: "object", children: {'
+        '   cfix: { type: "string", const: "C" },'
+        '   free: { type: "string" } } } } } }';
+    const spellSource = '{ text: "nope", count: 1, on: true,'
+        ' box: { cfix: "C", free: "f" } }';
+
+    test('U1b: an unparseable submission at a present const is the '
+        'splice\'s question, not the const gate\'s', () async {
+      // D1 (commit-blocking). `set /fixed = "oops("` cannot parse, so it
+      // changes NO value: the reference answers with the
+      // operation issue (`VALIDATION_ERROR` +
+      // `operation@/fixed`) and so did this engine before C7f. The
+      // first C7f reading compared an unparseable text as "a
+      // different value" and answered FORBIDDEN, which is a second,
+      // different answer for one input and a regression on an
+      // unrelated error-code path.
+      final (stored, code, message, rules, text) =
+          await set('/fixed', '"oops(');
+      expect(stored, isFalse);
+      expect(message, isNot(contains('fixed value')),
+          reason: 'the const gate must stay silent about text that '
+              'changes nothing');
+      expect(code, equals(AisetErrorCode.validationError),
+          reason: 'the splice refuses it, and the batch reports '
+              'that as the pipeline\'s `operation` issue');
+      expect(rules, equals(['operation@/fixed']),
+          reason: 'exactly the answer HEAD gave and the executed '
+              'baseline gives for the same text');
+      expect(text, equals(c7fSource),
+          reason: 'a refused batch stores nothing');
+    });
+
+    test('U-batch: a batch that creates a fixed value and then changes it '
+        'is refused FORBIDDEN', () async {
+      // D4. `SPEC.md` §12 checks the restrictions against the
+      // document AS IT STANDS at that point in the batch, and the
+      // reference re-reads `before = Document(text)` per operation
+      // (`service.py` `_apply_to_candidate`), so operation 2 is
+      // asked about the value operation 1 created. Reading the
+      // batch-start snapshot instead made the descendant fence
+      // believe the fixed value was still being CREATED and let the
+      // validator answer `VALIDATION_ERROR` + a `const` issue.
+      final (stored, code, message, rules, text) = await write(
+          createdConstDescriptor, createdConstSource, [
+        AisetOperation(
+            kind: AisetOperationKind.set,
+            path: '/box',
+            valueText: '{ free: "f", cnew: "keepme" }'),
+        AisetOperation(
+            kind: AisetOperationKind.set,
+            path: '/box',
+            valueText: '{ free: "g", cnew: "changed" }'),
+      ]);
+      expect(stored, isFalse);
+      expect(code, equals(AisetErrorCode.forbidden),
+          reason: 'the fence sees the value op 1 created, so this is '
+              'the boundary refusal, not a validation answer');
+      expect(message, contains('/box/cnew'));
+      expect(message, contains('has a fixed value'));
+      expect(message, isNot(contains('changed')),
+          reason: 'a refusal names the pointer, never the submitted value (SEC-01)');
+      expect(rules, isEmpty);
+      expect(text, equals(createdConstSource),
+          reason: 'the whole batch is refused and nothing is stored');
+    });
+
+    test('U-batch-exempt: a later operation that re-spells the created '
+        'fixed value identically still stores', () async {
+      // The companion of U-batch, so the fix cannot simply refuse every
+      // batch that mentions a const node: op 2 leaves
+      // the value op 1 created exactly as it is, so nothing changed.
+      final (stored, code, message, rules, text) = await write(
+          createdConstDescriptor, createdConstSource, [
+        AisetOperation(
+            kind: AisetOperationKind.set,
+            path: '/box',
+            valueText: '{ free: "f", cnew: "keepme" }'),
+        AisetOperation(
+            kind: AisetOperationKind.set,
+            path: '/box',
+            valueText: '{ free: "g", cnew: "keepme" }'),
+      ]);
+      expect(stored, isTrue, reason: message);
+      expect(code, isNull);
+      expect(rules, isEmpty);
+      expect(text, contains('free: "g"'));
+      expect(text, contains('cnew: "keepme"'));
+    });
+
+    test('U-batch-ro: threading the running document does not move the '
+        'read_only fence', () async {
+      // The A5 companion of U-batch. W2 hands the descendant
+      // fence the document AS IT STANDS at the
+      // operation instead of the batch-start snapshot, and `read_only`
+      // is decided in the same loop, so the neighbour needs
+      // its own batch-level pin. The child is PRESENT at
+      // batch start here on purpose: an ABSENT read_only
+      // child is a separate, PRE-EXISTING question
+      // (this engine refuses a container write that creates one while
+      // the reference stores it) and would confound the claim.
+      // Measured on the executed baseline `294f3db`: a batch whose
+      // second operation re-submits the read-only child unchanged
+      // STORES, and one that changes it is refused FORBIDDEN at
+      // `/box/ro`.
+      const roDescriptor = '{ descriptor_version: "1.0",'
+          ' project: "p", config_version: "1", root: { type: "object",'
+          ' children: { box: { type: "object", children: {'
+          '   ro: { type: "string", read_only: true },'
+          '   free: { type: "string" } } } } } }';
+      const roSource = '{ box: { ro: "r", free: "f" } }';
+
+      final identical = await write(roDescriptor, roSource, [
+        AisetOperation(
+            kind: AisetOperationKind.set,
+            path: '/box/free',
+            valueText: '"g"'),
+        AisetOperation(
+            kind: AisetOperationKind.set,
+            path: '/box',
+            valueText: '{ ro: "r", free: "h" }'),
+      ]);
+      expect(identical.$1, isTrue, reason: identical.$3);
+      expect(identical.$2, isNull);
+      expect(identical.$4, isEmpty);
+      expect(identical.$5, contains('ro: "r"'),
+          reason: 'the protected child is left exactly where it was');
+      expect(identical.$5, contains('free: "h"'));
+
+      final changed = await write(roDescriptor, roSource, [
+        AisetOperation(
+            kind: AisetOperationKind.set,
+            path: '/box/free',
+            valueText: '"g"'),
+        AisetOperation(
+            kind: AisetOperationKind.set,
+            path: '/box',
+            valueText: '{ ro: "changed", free: "h" }'),
+      ]);
+      expect(changed.$1, isFalse);
+      expect(changed.$2, equals(AisetErrorCode.forbidden));
+      expect(changed.$3, contains('/box/ro'));
+      expect(changed.$3, contains('is read-only'),
+          reason: 'and it is still read_only\'s OWN message, not the '
+              'fixed-value one');
+      expect(changed.$3, isNot(contains('fixed value')));
+      expect(changed.$4, isEmpty);
+      expect(changed.$5, equals(roSource),
+          reason: 'the whole batch is refused, so even the legal first '
+              'operation stores nothing');
+    });
+
+    test('U-spell: re-spelling a fixed value IS a change (byte parity)',
+        () async {
+      // D3, per the user's ruling of 2026-12-15 to follow byte
+      // parity. The reference's `_candidate_changed_paths` compares
+      // `source_of(node)` — the value node's OWN source bytes — so
+      // `'nope'` is not `“nope”`, `1.0` and `1e0` are not `1`, and
+      // `1` is not `true`. Measured on `294f3db`, every one of
+      // these answers `FORBIDDEN`; the first C7f reading compared
+      // decoded VALUES and stored them all.
+      for (final spelling in const [
+        ('/text', "'nope'"),
+        ('/count', '1.0'),
+        ('/count', '1e0'),
+        ('/on', '1'),
+      ]) {
+        final (stored, code, message, rules, text) =
+            await set(spelling.$1, spelling.$2, descriptor: spellDescriptor,
+                source: spellSource);
+        expect(stored, isFalse,
+            reason: '${spelling.$1} <= ${spelling.$2} must be refused');
+        expect(code, equals(AisetErrorCode.forbidden),
+            reason: '${spelling.$1} <= ${spelling.$2}');
+        expect(message, contains('has a fixed value'));
+        expect(rules, isEmpty);
+        expect(text, equals(spellSource),
+            reason: 'and the document keeps the bytes it had');
+      }
+    });
+
+    test('U-pad: whitespace around the fixed value is trivia and stores',
+        () async {
+      // The other half of the byte-parity ruling: the slice compared is
+      // the VALUE NODE, not the surrounding text, so resending
+      // `'  "nope"  '` does not change the node's bytes and the write is
+      // not a change of the fixed value. Measured on `294f3db`: stored.
+      final (stored, code, message, rules, text) =
+          await set('/text', '  "nope"  ',
+              descriptor: spellDescriptor, source: spellSource);
+      expect(stored, isTrue, reason: message);
+      expect(code, isNull);
+      expect(rules, isEmpty);
+      expect(text, contains('text: "nope"'),
+          reason: 'the padding is trivia the splice does not have '
+              'to keep for this rule to hold');
+    });
+
+    test('U-spell-descendant: a container write that re-spells a fixed '
+        'descendant is refused too', () async {
+      // The same ruling at the other gate this cluster touched: the
+      // reference scans EVERY changed path, and a re-spelling changes the
+      // path's bytes even when it preserves the value. Measured on
+      // `294f3db`, `set /box = { cfix: 'C', free: 'g' }` is FORBIDDEN at
+      // `/box/cfix`, while the value-equal, byte-equal form
+      // stores.
+      final changed = await set('/box', '{ cfix: \'C\', free: "g" }',
+          descriptor: spellDescriptor, source: spellSource);
+      expect(changed.$1, isFalse);
+      expect(changed.$2, equals(AisetErrorCode.forbidden));
+      expect(changed.$3, contains('/box/cfix'));
+      expect(changed.$3, contains('has a fixed value'));
+      expect(changed.$4, isEmpty);
+      expect(changed.$5, equals(spellSource));
+
+      final identical = await set('/box', '{ cfix:  "C" , free: "g" }',
+          descriptor: spellDescriptor, source: spellSource);
+      expect(identical.$1, isTrue, reason: identical.$3);
+      expect(identical.$2, isNull);
+      expect(identical.$5, contains('free: "g"'),
+          reason: 'the sibling change is what the batch came for');
+      expect(identical.$5, contains('cfix:  "C"'),
+          reason: 'and the untouched fixed value keeps its own bytes');
     });
   });
 }

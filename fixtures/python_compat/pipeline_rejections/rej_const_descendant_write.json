@@ -27,16 +27,10 @@
   "principal": "demo",
   "expected": {
     "baselineCrash": false,
-    "errorClass": "ValidationError",
-    "errorCode": "VALIDATION_ERROR",
+    "errorClass": "Forbidden",
+    "errorCode": "FORBIDDEN",
     "fileUnchanged": true,
-    "issues": [
-      {
-        "path": "/box/fixed",
-        "rule": "const",
-        "severity": "error"
-      }
-    ],
+    "issues": [],
     "ok": true,
     "result": "rejected",
     "stateTextUnchanged": true,

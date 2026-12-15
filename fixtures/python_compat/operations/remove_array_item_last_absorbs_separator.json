@@ -15,7 +15,7 @@
   },
   "expected": {
     "ok": true,
-    "output": "{\n  list: [\n    // first\n    \"a\",\n    \"b\",\n  ],\n}\n",
+    "output": "{\n  list: [\n    // first\n    \"a\",\n    \"b\", // second\n  ],\n}\n",
     "reparse": {
       "ok": true,
       "paths": [

@@ -1,23 +1,23 @@
 {
   "schema": "1",
   "baseline": {
-    "commit": "d4adb45cff867811e69c7439f22a9df93b0d01a9",
+    "commit": "294f3db766c50d603db3d23de7760b23e511c5d3",
     "branch": "main"
   },
   "generator": {
     "name": "tool/generate_corpus.dart",
     "version": "1.0.0",
-    "sha256": "fbc0d4d9246e832f8d709624092c24a79cce225a1a80227aae5d5faaeaf7c7a0"
+    "sha256": "fe5c6f04bed06649a306511a4adf3ac7921ccf43327f274342577b627abeedde"
   },
   "oracle": {
     "suite": "tests",
     "status": "checked",
-    "passed": 436,
+    "passed": 576,
     "failed": 0
   },
   "counts": {
-    "parse_accept": 58,
-    "parse_reject": 43,
+    "parse_accept": 60,
+    "parse_reject": 41,
     "values": 35,
     "operations": 135,
     "descriptor_validate": 215,
@@ -25,9 +25,9 @@
     "descriptor_semantics": 37,
     "resolver_lookup": 26,
     "resolver_text": 34,
-    "resolver_effective": 99,
+    "resolver_effective": 100,
     "validator_profile": 1,
-    "validator_value": 174,
+    "validator_value": 175,
     "merge_base": 31,
     "merge_update": 30,
     "merge_immutability": 8,
@@ -39,6 +39,6 @@
     "pipeline_views": 25,
     "pipeline_callbacks": 9,
     "doctor": 12,
-    "total": 1126
+    "total": 1128
   }
 }

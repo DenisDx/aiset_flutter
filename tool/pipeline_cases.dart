@@ -1015,31 +1015,30 @@ List<CorpusCase> _viewCases() => [
           'A read of a secret subtree without the permission is denied.',
           const ['secret', 'rejection'], {'op': 'get', 'pointer': '/secret_token'},
           principal: 'no_secret_read'),
+      // A40 (SEC-01, the effective-snapshot secret leak) is CLOSED as
+      // CONVERGED in aiset 0.1.1. The executed `d4adb45` baseline
+      // handed the whole effective snapshot — `secret_token`
+      // included and `secretVisible: true` — to a principal without
+      // `settings_read_secret`, while `get()` on the same pointer denied
+      // that principal; `SPEC.md` amendment 2 and amendment 9 with SEC-01
+      // required the subtree to be unavailable on EVERY surface, and
+      // that is what the removed `divergence`/`baselineEvidence`
+      // pair asserted (`result: viewed`, `secretVisible: false`).
+      // The upstream fix landed, so the baseline now answers
+      // exactly that: measured on this clone,
+      // `d4adb45` = 19 effective keys with the `s3cr3t`
+      // marker present and `secretVisible: true`; `294f3db`
+      // = 18 keys, marker absent, `secretVisible: false`. The
+      // case is therefore plain again and the expectation is
+      // generator-executed; the anchor survives as the `-closed` class
+      // tag, and the full observed view (every
+      // secret subtree left out) is now asserted instead of only the
+      // two-field projection the correction carried.
       _view('view_effective_secret_denied',
           'The whole effective snapshot of a document with an inaccessible secret.',
-          const ['secret', 'rejection'], {'op': 'effective'},
+          const ['secret', 'rejection', 'A40-closed'], {'op': 'effective'},
           principal: 'no_secret_read',
-          secretMarker: 's3cr3t',
-          divergence: _corrected(
-            id: 'VIEW-SECRET-LEAK',
-            report: 'A40',
-            note: 'The executed baseline hands the WHOLE effective snapshot, '
-                'secret values included, to a principal without '
-                '`settings_read_secret`: `load()` checks only the read '
-                'permission and returns one shared tree, while `get()` on '
-                'the very same pointer denies that principal with '
-                'SECRET_ACCESS_DENIED. SPEC.md amendment 2 (a snapshot is '
-                'what the principal may see) and amendment 9 '
-                'with SEC-01 require a secret subtree to be unavailable '
-                'without the permission on EVERY surface; the corrected view '
-                'leaves every inaccessible secret subtree out of the '
-                'effective tree and out of its provenance, so the secret '
-                'value is not visible to this principal.',
-            corrected: {
-              'result': 'viewed',
-              'secretVisible': false,
-            },
-          )),
+          secretMarker: 's3cr3t'),
       _view('view_get_secret_allowed',
           'The same read is answered for a principal with the secret permission.',
           const ['secret', 'accept'], {'op': 'get', 'pointer': '/secret_token'}),

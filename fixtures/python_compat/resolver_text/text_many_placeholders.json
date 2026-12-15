@@ -6,7 +6,7 @@
   "classes": [
     "adjacent",
     "provenance",
-    "A22"
+    "A22-closed"
   ],
   "input": "${A}-${B}-${C}",
   "layers": {
@@ -19,15 +19,10 @@
     "dotenv": {}
   },
   "path": "/value",
-  "divergence": {
-    "id": "A22",
-    "report": "A22",
-    "note": "Same defect as text_adjacent_placeholders: three variables contribute, one is recorded."
-  },
   "expected": {
+    "issues": [],
     "ok": true,
     "output": "1-2-3",
-    "issues": [],
     "provenance": {
       "k": "object",
       "v": [
@@ -41,13 +36,6 @@
                 {
                   "k": "string",
                   "v": "environment"
-                }
-              ],
-              [
-                "variable",
-                {
-                  "k": "string",
-                  "v": "A"
                 }
               ],
               [
@@ -56,51 +44,70 @@
                   "k": "array",
                   "v": [
                     {
-                      "k": "string",
-                      "v": "A"
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "A"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "env"
+                          }
+                        ]
+                      ]
                     },
                     {
-                      "k": "string",
-                      "v": "B"
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "B"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "env"
+                          }
+                        ]
+                      ]
                     },
                     {
-                      "k": "string",
-                      "v": "C"
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "C"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "env"
+                          }
+                        ]
+                      ]
                     }
                   ]
                 }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "expectation": "corrected"
-  },
-  "baselineEvidence": {
-    "issues": [],
-    "ok": true,
-    "output": "1-2-3",
-    "provenance": {
-      "k": "object",
-      "v": [
-        [
-          "/value",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "environment"
-                }
               ],
               [
-                "variable",
+                "source",
                 {
                   "k": "string",
-                  "v": "C"
+                  "v": "env"
                 }
               ]
             ]

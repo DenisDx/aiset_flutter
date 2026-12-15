@@ -2,14 +2,22 @@ part of 'json5.dart';
 
 /// Recursive-descent parser producing the lossless CST.
 ///
-/// The grammar and the accept/reject semantics follow the baseline
-/// engine (SPEC.md amendments 3 and 32); the scanning, trivia
-/// partitioning and tree shape are Dart-native. Notable grammar
-/// points, all matching the baseline:
+/// The grammar and the accept/reject semantics follow the standard JSON5
+/// dialect the reference engine implements (SPEC.md amendments 3 and 32;
+/// `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+/// semantics", C6). The scanning, trivia partitioning and
+/// tree shape are Dart-native. Notable grammar points:
 ///
-/// * A `:` must follow the key token with no gap; a `,` must follow the
-///   value token with no gap. Whitespace or a comment in either place
-///   makes the document invalid, never silently normalized.
+/// * Trivia is allowed before the `:` and before the
+///   `,`: `{ a : 1 }` and `{ a: 1 , b: 2 }` parse, with a comment
+///   in either gap owned as `mid` and `trailing` of its entry
+///   respectively (the C6 adoption; the retired
+///   `d4adb45` baseline rejected both). Nothing is silently
+///   normalized: the gap keeps its own CST slot, so
+///   the tree stays an exact partition of the source.
+/// * A `,` is REQUIRED between two object members or two array
+///   items: `{ a: 1 b: 2 }` and `[ 1 2 ]` are rejected (the comma-less
+///   form was the over-accepting side of the same defect).
 /// * A literal token absorbs `/`, so `1/*c*/` is one
 ///   invalid value token, while `"x"/*c*/` ends the value and starts a
 ///   trailing comment.
@@ -21,6 +29,10 @@ part of 'json5.dart';
 ///   rejects with a positioned [Json5ParseException];
 ///   exception types are tier-3 and the accept/reject outcome is
 ///   unchanged.
+/// * A template token ends at the FIRST `}`, so a
+///   default that contains braces is not a single value;
+///   this matches both reference revisions and is deliberately
+///   NOT widened here (see the C6 enumeration).
 class _Parser {
   /// Creates a parser for [text]; [origin] labels errors.
   _Parser(this.text, this.origin) : offsets = OffsetMap.fromText(text);
@@ -224,6 +236,12 @@ class _Parser {
         return node;
       }
       final key = _parseKey();
+      // The standard grammar allows trivia between the key and its
+      // `:` (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+      // semantics", C6). The run is kept in its own physical slot and its
+      // comments are owned as `mid`, which is what the reference
+      // does: it prepends this run to the run after the colon.
+      final keyTrivia = _readTrivia();
       if (seen.contains(key.label)) {
         _fail(
             "Duplicate object key '${key.label}'; an ambiguous key is never edited",
@@ -236,19 +254,52 @@ class _Parser {
       final colon = TokenNode(':', span: _spanTo(colonStart));
       final mid = _readTrivia();
       final value = _parseValue();
-      final comma = _parseComma();
+      // A `,` must separate two members; the gap before it is
+      // allowed (C6), the missing comma is not. Reading the run and
+      // rewinding when no comma follows keeps the closing-brace case
+      // exactly as the loop above owns it (`blockEnd`/`beforeClose`), so
+      // only the accept/reject answer moves.
+      final separatorStart = _pos;
+      final separator = _readTrivia();
+      TokenNode? comma;
+      final List<CstNode> separatorTrivia;
+      if (_peek == ',') {
+        final commaStart = _pos;
+        _pos++;
+        comma = TokenNode(',', span: _spanTo(commaStart));
+        separatorTrivia = separator;
+      } else if (_peek != '}') {
+        separatorTrivia = const <CstNode>[];
+        // The position is after the gap, as in the reference.
+        _fail("Expected ',' between object members");
+      } else {
+        // The closing-brace branch above re-reads the run
+        // and owns it as `blockEnd`, exactly as before this rule moved.
+        _pos = separatorStart;
+        separatorTrivia = const <CstNode>[];
+      }
       final trailing = _readSameLineTrivia();
       final member = MemberNode(
         leadingTrivia: pending,
         key: key,
+        keyTrivia: keyTrivia,
         colon: colon,
         midTrivia: mid,
         value: value,
+        separatorTrivia: separatorTrivia,
         comma: comma,
         trailingTrivia: trailing,
+        // `separatorTrivia` is non-empty only when a comma
+        // follows it, so the comma's end unit already closes the
+        // entry span.
         span: _entrySpan(pending, key.span.startUnit, value.span.endUnit, comma, trailing),
       );
-      _attachEntryComments(pending, mid, trailing, value, member);
+      // The gap comments before the comma are owned as `trailing` of this
+      // member, exactly as the reference appends the separator run to
+      // the member's trailing comments; the gap before the colon is owned
+      // as `mid`, as the reference prepends that run to the mid run.
+      _attachEntryComments(pending, mid, trailing, value, member,
+          keyGap: keyTrivia, separator: separatorTrivia);
       members.add(member);
     }
   }
@@ -279,25 +330,40 @@ class _Parser {
         return node;
       }
       final value = _parseValue();
-      final comma = _parseComma();
+      // The same separator rule as an object member: the gap
+      // before the `,` is allowed, the missing comma is not (C6).
+      final separatorStart = _pos;
+      final separator = _readTrivia();
+      TokenNode? comma;
+      final List<CstNode> separatorTrivia;
+      if (_peek == ',') {
+        final commaStart = _pos;
+        _pos++;
+        comma = TokenNode(',', span: _spanTo(commaStart));
+        separatorTrivia = separator;
+      } else if (_peek != ']') {
+        separatorTrivia = const <CstNode>[];
+        // The position is after the gap, as in the reference.
+        _fail("Expected ',' between array items");
+      } else {
+        // The closing-bracket branch above re-reads the run and owns
+        // it as `blockEnd`, exactly as before this rule moved.
+        _pos = separatorStart;
+        separatorTrivia = const <CstNode>[];
+      }
       final trailing = _readSameLineTrivia();
       final item = ItemNode(
         leadingTrivia: pending,
         value: value,
+        separatorTrivia: separatorTrivia,
         comma: comma,
         trailingTrivia: trailing,
         span: _entrySpan(pending, value.span.startUnit, value.span.endUnit, comma, trailing),
       );
-      _attachEntryComments(pending, const [], trailing, value, item);
+      _attachEntryComments(pending, const [], trailing, value, item,
+          separator: separatorTrivia);
       items.add(item);
     }
-  }
-
-  TokenNode? _parseComma() {
-    if (_peek != ',') return null;
-    final start = _pos;
-    _pos++;
-    return TokenNode(',', span: _spanTo(start));
   }
 
   SourceSpan _entrySpan(List<CstNode> leading, int contentStart,
@@ -310,12 +376,29 @@ class _Parser {
   }
 
   void _attachEntryComments(List<CstNode> leading, List<CstNode> mid,
-      List<CstNode> trailing, ValueNode value, CstNode entry) {
+      List<CstNode> trailing, ValueNode value, CstNode entry,
+      {List<CstNode> keyGap = const <CstNode>[],
+      List<CstNode> separator = const <CstNode>[]}) {
     for (final t in leading) {
       if (t is CommentNode) t._attach(CommentRole.leading, entry);
     }
+    // The gap before the `:` and the gap after it are one ownership
+    // class: the reference prepends the key-side run to the
+    // `mid` run, so both read as `mid` comments of the member.
+    for (final t in keyGap) {
+      if (t is CommentNode) t._attach(CommentRole.mid, entry);
+    }
     for (final t in mid) {
       if (t is CommentNode) t._attach(CommentRole.mid, entry);
+    }
+    // The gap before the `,` is owned as `trailing`, exactly as the
+    // reference appends the separator run to the member's trailing
+    // comments. Only the comma-bearing shape reaches
+    // here with a non-empty run: the last entry's gap is
+    // rewound and stays the container's `blockEnd`, so documents that
+    // were already accepted keep their existing ownership byte-for-byte.
+    for (final t in separator) {
+      if (t is CommentNode) t._attach(CommentRole.trailing, entry);
     }
     for (final t in trailing) {
       if (t is CommentNode) t._attach(CommentRole.trailing, entry);

@@ -385,11 +385,23 @@ final class _Editor {
 
   /// Appends one entry after a last entry that carries no separator comma.
   ///
-  /// The comma goes directly after the previous value: the accepted dialect
-  /// takes no whitespace or comment before a separator, so placing it after the
-  /// trailing trivia - what the baseline does - produces source that neither
-  /// engine can re-parse (report A9, SPEC.md amendment 38). The new entry lands
-  /// after that trivia, so existing comment ownership is preserved.
+  /// The comma goes directly after the previous value and the new entry lands
+  /// after the existing trailing trivia, so comment ownership is preserved.
+  /// This is report A9 (SPEC.md amendment 38), and it is what the
+  /// baseline produces for the shape A9 names: measured on
+  /// `294f3db`, `{ o: { x: 1 /*c*/ } }` + `add /o/y = 2` yields
+  /// `{ o: { x: 1, /*c*/ y: 2 } }` in both engines.
+  ///
+  /// A9's original reason for gluing the comma to the value
+  /// was that the accepted dialect refused trivia before a separator, so
+  /// putting the comma after the trivia produced text neither engine could
+  /// re-parse. The C6 grammar adoption retired that
+  /// premise — a gap before `,` now parses — which leaves this as a layout
+  /// choice rather than a soundness rule. It stays, because it is
+  /// what the committed corpus pins for the cases it covers; where the
+  /// container already carries a comma with gap trivia the two
+  /// engines do place the separator differently, and that byte-only
+  /// difference is registered as cluster D5, deliberately unresolved here.
   String _appendAfterUnseparated({
     required int valueEnd,
     required int entryEnd,

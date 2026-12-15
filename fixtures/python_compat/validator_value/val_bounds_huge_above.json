@@ -2,7 +2,7 @@
   "schema": "1",
   "area": "validator_value",
   "id": "val_bounds_huge_above",
-  "description": "A value above a huge integer bound fails, even when both round to the same double. Executed-baseline evidence: Python compares an int-to-int bound with exact integer `>`, so it already refuses this value; only the enum/const path (`_same`, float()) has the collision (val_enum_huge_int_collision).",
+  "description": "A value above a huge integer bound fails, even when both round to the same double, and `exact_range` joins it. Executed-baseline evidence: Python compares an int-to-int bound with exact integer `>`, so it already refuses this value; only the enum/const path (`_same`, float()) has the collision (val_enum_huge_int_collision).",
   "classes": [
     "bounds",
     "big-int",
@@ -15,6 +15,12 @@
   "expected": {
     "inputsUnchanged": true,
     "issues": [
+      {
+        "hasMessage": true,
+        "path": "/a",
+        "rule": "exact_range",
+        "severity": "error"
+      },
       {
         "hasMessage": true,
         "path": "/a",

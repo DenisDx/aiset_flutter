@@ -222,9 +222,16 @@ const Map<String, Pin> pins = {
       AisetOperation(kind: AisetOperationKind.set, path: "/fixed", valueText: "\"broken\""),
     ],
     refusalPrincipal: "demo",
-    refusalCode: "VALIDATION_ERROR",
-    refusalRules: <String>["const@/fixed"],
-    refusalHasCandidate: true,
+    // C7f adoption (`SPEC_.md` "Compatibility sync with aiset 0.1.1:
+    // adopted engine semantics"): a write that would CHANGE a `const` value
+    // is refused by the write gate with FORBIDDEN, so the batch stops there
+    // and never reaches the validator's `const` issue. F2 is therefore the
+    // exact analogue of F1, the `read_only` boundary of the same
+    // `SPEC.md` §12 list. The retired reading pinned VALIDATION_ERROR with
+    // `const@/fixed` and a reported candidate.
+    refusalCode: "FORBIDDEN",
+    refusalRules: <String>[],
+    refusalHasCandidate: false,
   ),
   "F3": Pin(
     resultText: "{\n  port: 1,\n  ro: \"keep\",\n  fixed: \"nope\",\n  need: 7,\n  obj: { a: \"b\" },\n  list: [1, 2],\n  tail: 3.5,\n  host: \"h\"\n}",

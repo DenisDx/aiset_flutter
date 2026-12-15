@@ -137,7 +137,7 @@ CandidateOutcome buildCandidate({
   for (var position = 0; position < operations.length; position++) {
     final operation = operations[position];
     try {
-      current = _applyAuthorized(current, base, operation, registration, principal);
+      current = _applyAuthorized(current, operation, registration, principal);
       // D-3 (`SPEC_.md` "adopted engine semantics"): exceeding the
       // structural depth limit is a PRE-WRITE veto on the operation, not
       // a post-splice `max_depth` issue at the deep path. The check runs on

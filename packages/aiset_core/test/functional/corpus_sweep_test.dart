@@ -78,10 +78,16 @@
 /// the rule that every recorded-vs-observed disagreement is a NAMED case
 /// ([kOwnershipGapIds] cluster C7a, [kMoveGapId] cluster C8,
 /// [kGrammarGapIds] cluster C6). Against the cured expectations the
-/// adopted gap must be fully CLOSED (no byte gap, no class gap
-/// outside the deferred grammar cluster); against the committed stale corpus
-/// the gap must be EXACTLY the adopted clusters and nothing else.
-/// An unregistered disagreement FAILS the run in either direction.
+/// adopted gap must be fully CLOSED (no byte gap, no class gap):
+/// C6 landed in p0-3b and P0-c re-pinned the corpus onto it, so
+/// [kGrammarGapIds] is now the ONE operations case whose input the
+/// adopted grammar refuses, and its
+/// subtraction leaves nothing. The
+/// `sweep integrity` register case derives that set from
+/// the fixtures it loaded, so the register cannot go inert.
+/// Against the committed stale corpus the gap must be EXACTLY the adopted
+/// clusters and nothing else. An unregistered
+/// disagreement FAILS the run in either direction.
 ///
 /// ## Known divergences this sweep hits (all asserted against the
 /// ## CORRECTED expectation; the unit suite pins the `divergence` blocks)
@@ -212,6 +218,19 @@ void _observe(String id, {required bool stored, String? code}) {
   _bump('operations.$key');
 }
 
+/// Records a fixture that this engine cannot even
+/// parse: its input is refused by the grammar, so the pipeline
+/// never sees an operation. The verdict is still a
+/// REFUSAL and the bucket is still counted, because the
+/// census invariant of this file is that every fixture lands in
+/// exactly one bucket — a replay that throws before recording
+/// would silently shrink the run, which is precisely what the
+/// report case exists to catch.
+void _observeParseRefusal(String id) {
+  _verdict[id] = 'refused';
+  _bump('operations.rejected.parse');
+}
+
 /// The ids whose verdict is [value] (`stored` or `refused`).
 Set<String> _idsWhere(String value) =>
     {for (final e in _verdict.entries) if (e.value == value) e.key};
@@ -244,16 +263,23 @@ const Set<String> kOwnershipGapIds = {
 /// against the cured one.
 const String kMoveGapId = 'move_target_uses_source_container';
 
-/// The JSON5 grammar cluster (audit **C6**) as it touches THIS file:
-/// `0.1.1` accepts trivia before `:`/`,`, so the three documents below are
-/// newly accepted by the baseline and rejected by this engine, and the comma-less
-/// member below is newly rejected by the baseline and still accepted by
-/// this engine. C6 is a LATER substage, so these are the expected gaps
-/// against the CURED corpus and must not appear against the committed one.
+/// The JSON5 grammar cluster (audit **C6**) as it touches THIS file.
+///
+/// C6 landed in p0-3b and the corpus was re-pinned in P0-c, so
+/// the three `parse_reject` documents this register used to name
+/// (`comment_before_colon`, `space_before_colon`, `space_before_comma`)
+/// are no longer gaps: they moved to `parse_accept` and this
+/// engine reads them. The register is therefore exactly the one
+/// `operations` case whose INPUT the adopted grammar refuses —
+/// the comma-less middle array item the baseline rejects and whose
+/// fixture now records that refusal, so the replay can never reach an
+/// edit and lands in the parse bucket.
+///
+/// The 'the grammar gap register is exactly the unparseable inputs' case
+/// below DERIVES this set from the fixtures it loaded, so this register
+/// cannot silently go inert (an empty or stale set fails, rather than
+/// quietly subtracting nothing from the gap).
 const Set<String> kGrammarGapIds = {
-  'comment_before_colon',
-  'space_before_colon',
-  'space_before_comma',
   'remove_array_item_no_comma_middle',
 };
 
@@ -367,6 +393,49 @@ void main() {
       expect(counts['pipeline_rejections'], equals(49));
     });
 
+    test('the grammar gap register is exactly the unparseable inputs', () {
+      // R1. `kGrammarGapIds` is subtracted from the recorded-vs-observed
+      // class gap, so a register that no longer describes anything real
+      // would weaken that assertion silently: the reviewer
+      // showed that substituting an arbitrary set keeps the suite
+      // green while the ids name nothing. Deriving the shape from the
+      // fixtures actually loaded closes that hole in both directions — a
+      // stale id (the grammar moves back and the input parses
+      // again) and a missing one (a newly unparseable fixture)
+      // both FAIL here, loudly, instead of skewing the gap.
+      final unparseable = {
+        for (final testCase in corpus.area('operations'))
+          if (!_parses(testCase.input)) testCase.id,
+      };
+      expect(unparseable, equals(kGrammarGapIds),
+          reason: 'kGrammarGapIds must be exactly the operations fixtures whose '
+              'INPUT this engine refuses to parse; observed $unparseable, '
+              'registered $kGrammarGapIds');
+      expect(kGrammarGapIds, isNotEmpty,
+          reason: 'an empty register would make the gap subtraction a no-op '
+              'and hide every class disagreement');
+    });
+
+    test('the committed corpus carries the cured 0.1.1 expectations', () {
+      // R2, the P0-c transition pin. `_corpusIsCured` decides which of
+      // the two report branches runs, and with the re-pinned
+      // corpus committed the STALE branch is unreachable — so a
+      // BASELINE revert or a re-pin against `d4adb45` would silently move
+      // the sweep onto a branch whose expectations no longer
+      // describe this engine. Naming the state here makes that move a
+      // failure instead of a quiet change of semantics.
+      expect(_corpusIsCured(corpus), isTrue,
+          reason: 'the committed fixtures are the P0-c re-pin; a run that '
+              'reports the stale corpus is reading another generation');
+      final commit =
+          (corpus.baseline()['baseline'] as Map<String, Object?>?)?['commit']
+              as String?;
+      expect(commit, startsWith('294f3db'),
+          reason: 'the cured generation is bound to aiset 0.1.1 `294f3db` '
+              '(fixtures/BASELINE); the retired d4adb45 expectations are '
+              'the OTHER branch of this file');
+    });
+
     test('the areas carry exactly the divergence population the header claims', () {
       // The operations area has NO registered divergence (the raw
       // engine's answers are all taken as evidence); the pipeline areas
@@ -432,6 +501,24 @@ void main() {
     for (final testCase in corpus.area('operations')) {
       test(testCase.id, () async {
         final operation = _operationFromRaw(testCase.operation!);
+        if (!_parses(testCase.input)) {
+          // Grammar cluster C6 (`SPEC_.md` "adopted engine
+          // semantics"): this engine now refuses the fixture's INPUT
+          // itself, so no descriptor can be synthesized from its tree and
+          // the pipeline never sees the operation. The verdict is
+          // recorded BEFORE any assertion, exactly as the replay
+          // below does, because the census must not shrink when a case
+          // fails; the recorded class is then reconciled by the
+          // report case against the registered gap set.
+          _observeParseRefusal(testCase.id);
+          expect(testCase.expected['ok'], isFalse,
+              reason: '${testCase.id}: the engine refuses the input under '
+                  'the adopted grammar, so a fixture that '
+                  'records an ACCEPTED edit here is the stale '
+                  'reading; re-pinning it is P0-c, never a '
+                  'silent pass in this file');
+          return;
+        }
         final storage = AisetMemoryStorage(initialText: testCase.input);
         final service = AisetService()
           ..register(AisetDocumentRegistration(
@@ -623,8 +710,11 @@ void main() {
         // and compare the snapshot's decoded tree against
         // the recorded baseline tree.
         // Attempted BEFORE anything can throw: a document this
-        // engine cannot parse (cluster C6, deferred) must still be counted
-        // as attempted, so the report case cannot quietly lose cases.
+        // engine cannot parse (cluster C6: the
+        // comma-less member form the adopted grammar refuses, still
+        // counted here even though C6 made this population
+        // empty) must still be counted as attempted, so the report
+        // case cannot quietly lose cases.
         _bump('parse_accept.attempted');
         final storage = AisetMemoryStorage(initialText: testCase.input);
         final service = AisetService()
@@ -750,9 +840,12 @@ void main() {
         // be VISIBLE (a reverted C7a or C8 change would otherwise make
         // this file agree with the retired baseline again and
         // pass silently), and no other case may drift.
-        // `kGrammarGapIds` is subtracted because that cluster is
-        // deferred, so it may legitimately appear here once
-        // the grammar adoption lands.
+        // `kGrammarGapIds` is subtracted because a stale
+        // corpus cannot record the C6 grammar move: its
+        // `remove_array_item_no_comma_middle` expectation was
+        // generated while the comma-less form parsed, so the
+        // replay of that one case disagrees with the record by
+        // construction and not by regression.
         expect(classGap.difference(kGrammarGapIds), equals({kMoveGapId}),
             reason: 'the stale-corpus CLASS gap is exactly the same-array move '
                 'refusal (C8): it is the one adopted case the stale corpus '

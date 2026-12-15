@@ -16,13 +16,7 @@
     "environ": {},
     "dotenv": {}
   },
-  "divergence": {
-    "id": "A27",
-    "report": "A27",
-    "note": "build_effective records the materialized default and then overwrites it with \"file\" while walking the filled tree, so the snapshot claims a value the document never stored. effective_at reports the same field as \"default\"; the Dart implementation agrees with that one."
-  },
   "expected": {
-    "ok": true,
     "effective": {
       "k": "object",
       "v": [
@@ -35,7 +29,9 @@
         ]
       ]
     },
+    "inputsUnchanged": true,
     "issues": [],
+    "ok": true,
     "provenance": {
       "k": "object",
       "v": [
@@ -49,45 +45,6 @@
                 {
                   "k": "string",
                   "v": "default"
-                }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "inputsUnchanged": true,
-    "expectation": "corrected"
-  },
-  "baselineEvidence": {
-    "effective": {
-      "k": "object",
-      "v": [
-        [
-          "a",
-          {
-            "k": "string",
-            "v": "fb"
-          }
-        ]
-      ]
-    },
-    "inputsUnchanged": true,
-    "issues": [],
-    "ok": true,
-    "provenance": {
-      "k": "object",
-      "v": [
-        [
-          "/a",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "file"
                 }
               ]
             ]

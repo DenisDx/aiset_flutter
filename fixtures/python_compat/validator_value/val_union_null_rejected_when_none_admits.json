@@ -17,7 +17,7 @@
       {
         "hasMessage": true,
         "path": "/u",
-        "rule": "nullable",
+        "rule": "union",
         "severity": "error"
       }
     ],

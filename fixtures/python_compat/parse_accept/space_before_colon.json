@@ -1,0 +1,32 @@
+{
+  "schema": "1",
+  "area": "parse_accept",
+  "id": "space_before_colon",
+  "description": "The grammar allows no gap between key and colon.",
+  "classes": [
+    "missing-colon",
+    "whitespace"
+  ],
+  "input": "{ a : 1 }",
+  "expected": {
+    "accepted": true,
+    "formatOf": "json5",
+    "paths": [
+      "",
+      "/a"
+    ],
+    "rootText": "{ a : 1 }",
+    "storedValue": {
+      "k": "object",
+      "v": [
+        [
+          "a",
+          {
+            "k": "int",
+            "v": "1"
+          }
+        ]
+      ]
+    }
+  }
+}

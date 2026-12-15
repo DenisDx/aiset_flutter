@@ -18,13 +18,7 @@
     },
     "dotenv": {}
   },
-  "divergence": {
-    "id": "A26",
-    "report": "A26",
-    "note": "A bare placeholder has no type before resolution, so the baseline takes the first alternative that declares the key, converts \"text\" to int, fails, and reports env_conversion with a null value — for a document the descriptor permits through its second alternative. The Dart implementation resolves the placeholder against each candidate alternative in declaration order and keeps the first one that succeeds."
-  },
   "expected": {
-    "ok": true,
     "effective": {
       "k": "object",
       "v": [
@@ -53,74 +47,8 @@
         ]
       ]
     },
+    "inputsUnchanged": true,
     "issues": [],
-    "provenance": {
-      "k": "object",
-      "v": [
-        [
-          "/items/a/port",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "environment"
-                }
-              ],
-              [
-                "variable",
-                {
-                  "k": "string",
-                  "v": "P"
-                }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "inputsUnchanged": true,
-    "expectation": "corrected"
-  },
-  "baselineEvidence": {
-    "effective": {
-      "k": "object",
-      "v": [
-        [
-          "items",
-          {
-            "k": "object",
-            "v": [
-              [
-                "a",
-                {
-                  "k": "object",
-                  "v": [
-                    [
-                      "port",
-                      {
-                        "k": "null"
-                      }
-                    ]
-                  ]
-                }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "inputsUnchanged": true,
-    "issues": [
-      {
-        "hasMessage": true,
-        "path": "/items/a/port",
-        "rule": "env_conversion",
-        "severity": "error"
-      }
-    ],
     "ok": true,
     "provenance": {
       "k": "object",

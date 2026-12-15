@@ -30,14 +30,15 @@
     "expectation": "corrected"
   },
   "baselineEvidence": {
-    "baselineCrash": true,
-    "errorClass": "ValueError",
-    "errorCode": null,
-    "ok": false,
+    "ok": true,
     "query": {
       "field": "type",
       "op": "node_field",
       "pointer": "/q/1"
+    },
+    "result": {
+      "k": "string",
+      "v": "string"
     }
   }
 }

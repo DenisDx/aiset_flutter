@@ -2,7 +2,7 @@
   "schema": "1",
   "area": "pipeline_views",
   "id": "tree_caps_ro_absent",
-  "description": "The capability map of an absent read_only declared child: the baseline tree and the current Dart map both report edit:false, so the baseline value is asserted (A50's capability-vs-write gap is not yet corrected in getTree).",
+  "description": "The capability map of an absent read_only declared child: creatable, so the tree reports edit:true and agrees with the write gate (D-5; A50 closed in 0.1.1).",
   "classes": [
     "tree",
     "source",
@@ -52,7 +52,7 @@
           "capabilities": {
             "add": false,
             "add_child": false,
-            "edit": false,
+            "edit": true,
             "remove": false,
             "remove_child": false,
             "reorder": false
@@ -134,7 +134,7 @@
         "accessDenied": false,
         "apply": "restart",
         "capabilities": {
-          "edit": false
+          "edit": true
         },
         "exists": false,
         "field": {

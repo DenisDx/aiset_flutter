@@ -14,37 +14,9 @@
     "pointer": "/l/1"
   },
   "expected": {
-    "ok": true,
-    "output": "{\n  l: [\n    1\n    3,\n  ],\n}\n",
-    "reparse": {
-      "ok": true,
-      "paths": [
-        "",
-        "/l",
-        "/l/0",
-        "/l/1"
-      ],
-      "storedValue": {
-        "k": "object",
-        "v": [
-          [
-            "l",
-            {
-              "k": "array",
-              "v": [
-                {
-                  "k": "int",
-                  "v": "1"
-                },
-                {
-                  "k": "int",
-                  "v": "3"
-                }
-              ]
-            }
-          ]
-        ]
-      }
-    }
+    "baselineCrash": false,
+    "errorClass": "ParseError",
+    "errorCode": "PARSE_ERROR",
+    "ok": false
   }
 }

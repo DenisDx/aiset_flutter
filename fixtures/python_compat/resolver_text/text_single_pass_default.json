@@ -35,7 +35,7 @@
   "baselineEvidence": {
     "issues": [],
     "ok": true,
-    "output": "${B}",
+    "output": "deep",
     "provenance": {
       "k": "object",
       "v": [
@@ -52,17 +52,56 @@
                 }
               ],
               [
-                "variable",
+                "variables",
                 {
-                  "k": "string",
-                  "v": "A"
+                  "k": "array",
+                  "v": [
+                    {
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "A"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "inline_default"
+                          }
+                        ]
+                      ]
+                    },
+                    {
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "B"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "override"
+                          }
+                        ]
+                      ]
+                    }
+                  ]
                 }
               ],
               [
                 "source",
                 {
                   "k": "string",
-                  "v": "inline_default"
+                  "v": "override"
                 }
               ]
             ]

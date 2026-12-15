@@ -2,19 +2,26 @@
   "schema": "1",
   "area": "validator_value",
   "id": "val_object_key_pattern_prefix_ok",
-  "description": "A key that starts with the pattern is governed.",
+  "description": "A pattern that only prefixes the key does not govern it.",
   "classes": [
     "object",
     "key-pattern",
-    "accept"
+    "rejection"
   ],
   "input": "{ o: { worker: 1 } }",
   "descriptor": "{ descriptor_version: \"1.0\", root: { type: \"object\", children: { o: { type: \"object\", key_pattern: \"^w\", additional_children: { type: \"int\" } } } } }",
   "value": "{ o: { worker: 1 } }",
   "expected": {
     "inputsUnchanged": true,
-    "issues": [],
+    "issues": [
+      {
+        "hasMessage": true,
+        "path": "/o/worker",
+        "rule": "key_pattern",
+        "severity": "error"
+      }
+    ],
     "ok": true,
-    "valid": true
+    "valid": false
   }
 }

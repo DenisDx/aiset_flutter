@@ -14,7 +14,7 @@
   },
   "expected": {
     "ok": true,
-    "output": "// Document comment (belongs to the whole document).\n{\n  // Leading comment for element1.\n  element1: 124, // Trailing comment for element1.\n  element2: { // Trailing comment for element2.\n // Trailing comment for element3.\n    // Leading comment for element4.\n    element4: 111 // Trailing comment for element4.\n    // Block-end comment for element2 (kept before the closing brace).\n  } // Trailing comment for element2's closing brace.\n}\n",
+    "output": "// Document comment (belongs to the whole document).\n{\n  // Leading comment for element1.\n  element1: 124, // Trailing comment for element1.\n  element2: { // Trailing comment for element2.\n    // Leading comment for element4.\n    element4: 111 // Trailing comment for element4.\n    // Block-end comment for element2 (kept before the closing brace).\n  } // Trailing comment for element2's closing brace.\n}\n",
     "reparse": {
       "ok": true,
       "paths": [

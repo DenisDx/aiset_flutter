@@ -16,7 +16,7 @@
   },
   "expected": {
     "ok": true,
-    "output": "{\n // trail\n  b: 2,\n}\n",
+    "output": "{\n  b: 2,\n}\n",
     "reparse": {
       "ok": true,
       "paths": [

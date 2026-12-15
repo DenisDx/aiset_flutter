@@ -1,13 +1,12 @@
 {
   "schema": "1",
   "area": "parse_accept",
-  "id": "members_without_commas",
-  "description": "The baseline grammar needs no separator between members on separate lines.",
+  "id": "space_before_comma",
+  "description": "The grammar allows no gap between value and comma.",
   "classes": [
-    "no-comma",
-    "grammar"
+    "comma-placement"
   ],
-  "input": "{\n  a: 1\n  b: 2\n}\n",
+  "input": "{ a: 1 , b: 2 }",
   "expected": {
     "accepted": true,
     "formatOf": "json5",
@@ -16,7 +15,7 @@
       "/a",
       "/b"
     ],
-    "rootText": "{\n  a: 1\n  b: 2\n}",
+    "rootText": "{ a: 1 , b: 2 }",
     "storedValue": {
       "k": "object",
       "v": [

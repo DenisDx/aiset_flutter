@@ -18,13 +18,7 @@
     },
     "dotenv": {}
   },
-  "divergence": {
-    "id": "A24",
-    "report": "A24",
-    "note": "Resolution is positional in the baseline and correct here; default filling is not, so the baseline also materializes the first alternative's default into the second item (see heterogeneous_array_defaults_are_positional)."
-  },
   "expected": {
-    "ok": true,
     "effective": {
       "k": "object",
       "v": [
@@ -66,130 +60,12 @@
         ]
       ]
     },
-    "issues": [],
-    "provenance": {
-      "k": "object",
-      "v": [
-        [
-          "/steps/0/a",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "file"
-                }
-              ]
-            ]
-          }
-        ],
-        [
-          "/steps/1/b",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "file"
-                }
-              ]
-            ]
-          }
-        ],
-        [
-          "/steps/2",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "file"
-                }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "inputsUnchanged": true,
-    "expectation": "corrected"
-  },
-  "baselineEvidence": {
-    "effective": {
-      "k": "object",
-      "v": [
-        [
-          "steps",
-          {
-            "k": "array",
-            "v": [
-              {
-                "k": "object",
-                "v": [
-                  [
-                    "a",
-                    {
-                      "k": "string",
-                      "v": "${A}"
-                    }
-                  ]
-                ]
-              },
-              {
-                "k": "object",
-                "v": [
-                  [
-                    "a",
-                    {
-                      "k": "string",
-                      "v": "A"
-                    }
-                  ],
-                  [
-                    "b",
-                    {
-                      "k": "string",
-                      "v": "x"
-                    }
-                  ]
-                ]
-              },
-              {
-                "k": "int",
-                "v": "3"
-              }
-            ]
-          }
-        ]
-      ]
-    },
     "inputsUnchanged": true,
     "issues": [],
     "ok": true,
     "provenance": {
       "k": "object",
       "v": [
-        [
-          "/steps/1/a",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "file"
-                }
-              ]
-            ]
-          }
-        ],
         [
           "/steps/0/a",
           {

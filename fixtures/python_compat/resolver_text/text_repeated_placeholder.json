@@ -35,10 +35,56 @@
                 }
               ],
               [
-                "variable",
+                "variables",
+                {
+                  "k": "array",
+                  "v": [
+                    {
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "V"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "env"
+                          }
+                        ]
+                      ]
+                    },
+                    {
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "V"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "env"
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              ],
+              [
+                "source",
                 {
                   "k": "string",
-                  "v": "V"
+                  "v": "env"
                 }
               ]
             ]

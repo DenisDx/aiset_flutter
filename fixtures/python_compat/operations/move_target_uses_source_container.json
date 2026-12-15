@@ -2,10 +2,10 @@
   "schema": "1",
   "area": "operations",
   "id": "move_target_uses_source_container",
-  "description": "Only the target index is read; the target container is ignored, as in the baseline.",
+  "description": "A move reorders within one array: a target in another array is refused.",
   "classes": [
     "move",
-    "quirk",
+    "rejection",
     "array"
   ],
   "input": "{\n  a: [1, 2],\n  b: [7],\n}\n",
@@ -15,51 +15,9 @@
     "target": "/b/0"
   },
   "expected": {
-    "ok": true,
-    "output": "{\n  a: [1, 2],\n  b: [7],\n}\n",
-    "reparse": {
-      "ok": true,
-      "paths": [
-        "",
-        "/a",
-        "/a/0",
-        "/a/1",
-        "/b",
-        "/b/0"
-      ],
-      "storedValue": {
-        "k": "object",
-        "v": [
-          [
-            "a",
-            {
-              "k": "array",
-              "v": [
-                {
-                  "k": "int",
-                  "v": "1"
-                },
-                {
-                  "k": "int",
-                  "v": "2"
-                }
-              ]
-            }
-          ],
-          [
-            "b",
-            {
-              "k": "array",
-              "v": [
-                {
-                  "k": "int",
-                  "v": "7"
-                }
-              ]
-            }
-          ]
-        ]
-      }
-    }
+    "baselineCrash": false,
+    "errorClass": "PathError",
+    "errorCode": "BAD_REQUEST",
+    "ok": false
   }
 }

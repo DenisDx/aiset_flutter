@@ -7,7 +7,7 @@
     "syntax",
     "adjacent",
     "provenance",
-    "A22"
+    "A22-closed"
   ],
   "input": "${A}${B}",
   "layers": {
@@ -19,15 +19,10 @@
     "dotenv": {}
   },
   "path": "/value",
-  "divergence": {
-    "id": "A22",
-    "report": "A22",
-    "note": "The baseline records provenance inside the substitution loop, so only the last placeholder of a string survives: this value is attributed to B alone. The Dart implementation names every contributing variable and keeps the single-variable shape byte-identical."
-  },
   "expected": {
+    "issues": [],
     "ok": true,
     "output": "12",
-    "issues": [],
     "provenance": {
       "k": "object",
       "v": [
@@ -41,13 +36,6 @@
                 {
                   "k": "string",
                   "v": "environment"
-                }
-              ],
-              [
-                "variable",
-                {
-                  "k": "string",
-                  "v": "A"
                 }
               ],
               [
@@ -56,47 +44,51 @@
                   "k": "array",
                   "v": [
                     {
-                      "k": "string",
-                      "v": "A"
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "A"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "env"
+                          }
+                        ]
+                      ]
                     },
                     {
-                      "k": "string",
-                      "v": "B"
+                      "k": "object",
+                      "v": [
+                        [
+                          "name",
+                          {
+                            "k": "string",
+                            "v": "B"
+                          }
+                        ],
+                        [
+                          "source",
+                          {
+                            "k": "string",
+                            "v": "env"
+                          }
+                        ]
+                      ]
                     }
                   ]
                 }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "expectation": "corrected"
-  },
-  "baselineEvidence": {
-    "issues": [],
-    "ok": true,
-    "output": "12",
-    "provenance": {
-      "k": "object",
-      "v": [
-        [
-          "/value",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "environment"
-                }
               ],
               [
-                "variable",
+                "source",
                 {
                   "k": "string",
-                  "v": "B"
+                  "v": "env"
                 }
               ]
             ]

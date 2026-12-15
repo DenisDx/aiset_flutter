@@ -33,7 +33,7 @@
       "apply": "restart",
       "capabilities": {
         "add": false,
-        "add_child": true,
+        "add_child": false,
         "edit": true,
         "remove": false,
         "remove_child": false,

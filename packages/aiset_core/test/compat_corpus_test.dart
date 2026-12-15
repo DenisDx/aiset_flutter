@@ -435,9 +435,41 @@ void main() {
   });
 
   group('operations produce the expected source text', () {
+    // R3: the grammar-refusal branch inside this replay is written for
+    // exactly ONE fixture of the area (the comma-less middle array
+    // item, cluster C6). Recording which cases
+    // actually took that branch, and pinning the population
+    // afterwards, is what keeps a mass parse-refusal — an engine
+    // regression that stops reading inputs it used to edit, or a
+    // re-pin that moves many cases into the branch — from being
+    // absorbed silently.
+    final parseRefused = <String>{};
+
     for (final testCase in corpus.area('operations')) {
       test(testCase.id, () {
-        final document = parse(testCase.input);
+        // A fixture whose INPUT the grammar refuses has no
+        // document to edit, so the recorded answer is the raw
+        // parse refusal. This is the C6 adoption doing its work
+        // (`SPEC_.md` "adopted engine semantics": the comma-less
+        // member form is now rejected, and the corpus records
+        // it as `PARSE_ERROR`): asserting the refusal here keeps the case
+        // live and its census intact instead of letting the replay
+        // throw before it can say anything.
+        final Json5Document document;
+        try {
+          document = parse(testCase.input);
+        } on Json5ParseException catch (error) {
+          parseRefused.add(testCase.id);
+          expect(testCase.expected['ok'], isFalse,
+              reason: '${testCase.id}: the input is refused by the grammar, '
+                  'so the baseline can have recorded no accepted edit here');
+          expect(testCase.expected['errorCode'], equals(AisetErrorCode.parseError),
+              reason: '${testCase.id}: a refused input is recorded as PARSE_ERROR; '
+                  'our parser answers ${error.message}');
+          expect(testCase.expected.containsKey('output'), isFalse,
+              reason: '${testCase.id}: a refused input has no produced source to pin');
+          return;
+        }
         final expected = testCase.expected;
         if (expected['ok'] != true) {
           expectCode(expected['errorCode'] as String?,
@@ -477,6 +509,17 @@ void main() {
         }
       });
     }
+
+    // Declared last so it runs last: the census is what the
+    // replay above actually did.
+    test('the grammar-refusal branch is exactly the one registered case', () {
+      expect(parseRefused, equals(const {'remove_array_item_no_comma_middle'}),
+          reason: 'cluster C6 moved exactly one operations input from '
+              'editable to grammar-refused; ${parseRefused.length} case(s) took '
+              'that branch. More than one means this engine stopped parsing '
+              'documents it used to edit; zero means the replay '
+              'no longer reaches the branch it was written for.');
+    });
   });
 
   group('getTree subtree snapshots', () {

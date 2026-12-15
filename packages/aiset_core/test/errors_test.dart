@@ -73,17 +73,37 @@ void main() {
     expect(expectRejected('{ a: 0x }').message, contains("Invalid value token '0x'"));
   });
 
-  test('a comma must follow the value token directly', () {
-    // Baseline grammar: `a: 1 , b: 2` is invalid, never
-    // normalized. The error lands on the stray comma.
-    final error = expectRejected('{ a: 1 , b: 2 }');
-    expect(error.message, contains('Expected an object key'));
-    expect(error.offsetUnit, equals(7));
+  test('trivia before the separator is accepted and kept verbatim', () {
+    // C6 adoption (`SPEC_.md` "Compatibility sync with aiset 0.1.1:
+    // adopted engine semantics"): the standard JSON5 dialect allows the gap
+    // before `:` and before `,`. The retired
+    // `d4adb45` reading rejected both shapes; this pin is the
+    // ratified adoption, not a test rewritten to hide a defect. Nothing is
+    // normalized: the gap keeps its own CST bytes, so the
+    // document round-trips exactly.
+    final spaced = parse('{ a: 1 , b: 2 }');
+    expect(spaced.storedValue(), equals({'a': 1, 'b': 2}));
+    expect(spaced.toSource(), equals('{ a: 1 , b: 2 }'),
+        reason: 'the space before the comma is preserved byte-for-byte');
+    expect(spaced.paths(), equals(['', '/a', '/b']));
+
+    final colonGap = parse('{ a : 1 }');
+    expect(colonGap.storedValue(), equals({'a': 1}));
+    expect(colonGap.toSource(), equals('{ a : 1 }'));
   });
 
-  test('a colon must follow the key token directly', () {
-    expect(expectRejected('{ a : 1 }').message, contains("Expected ':' after an object key"));
-    expect(expectRejected('{ a /*c*/: 1 }').message, contains("Expected ':' after an object key"));
+  test('a missing separator is rejected with its position', () {
+    // The other half of the same adoption: the comma-less
+    // member form was the OVER-ACCEPTING side of the defect and now
+    // refuses. The position is the first byte after the gap,
+    // which is where the reference reports it too.
+    final objectError = expectRejected('{ a: 1 b: 2 }');
+    expect(objectError.message, contains("Expected ',' between object members"));
+    expect(objectError.offsetUnit, equals(7));
+
+    final arrayError = expectRejected('[ 1 2 ]');
+    expect(arrayError.message, contains("Expected ',' between array items"));
+    expect(arrayError.offsetUnit, equals(4));
   });
 
   test('a literal absorbs a directly adjacent block comment start', () {

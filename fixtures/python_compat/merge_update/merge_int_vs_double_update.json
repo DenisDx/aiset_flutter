@@ -23,8 +23,8 @@
   "expected": {
     "inputsUnchanged": true,
     "merged": {
-      "k": "int",
-      "v": "1"
+      "k": "double",
+      "v": 1.0
     },
     "ok": true
   }

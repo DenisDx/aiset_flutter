@@ -16,13 +16,7 @@
     "environ": {},
     "dotenv": {}
   },
-  "divergence": {
-    "id": "A27",
-    "report": "A27",
-    "note": "The governed key behaves the same in both implementations; the difference is only the provenance of the default materialized under it (see prov_default_for_absent)."
-  },
   "expected": {
-    "ok": true,
     "effective": {
       "k": "object",
       "v": [
@@ -51,7 +45,9 @@
         ]
       ]
     },
+    "inputsUnchanged": true,
     "issues": [],
+    "ok": true,
     "provenance": {
       "k": "object",
       "v": [
@@ -65,61 +61,6 @@
                 {
                   "k": "string",
                   "v": "default"
-                }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "inputsUnchanged": true,
-    "expectation": "corrected"
-  },
-  "baselineEvidence": {
-    "effective": {
-      "k": "object",
-      "v": [
-        [
-          "s",
-          {
-            "k": "object",
-            "v": [
-              [
-                "ok",
-                {
-                  "k": "object",
-                  "v": [
-                    [
-                      "x",
-                      {
-                        "k": "string",
-                        "v": "X"
-                      }
-                    ]
-                  ]
-                }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "inputsUnchanged": true,
-    "issues": [],
-    "ok": true,
-    "provenance": {
-      "k": "object",
-      "v": [
-        [
-          "/s/ok/x",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "file"
                 }
               ]
             ]

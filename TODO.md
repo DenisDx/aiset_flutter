@@ -550,7 +550,7 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
         torn down on dismissal): a host that expected the old inline `Column` reads that as a bug otherwise.
       Authority: documentation of already-verified behavior. The documenter owns `docs/**`, `TEST.md` and,
       per T-21, `ARCHITECTURE.md`; the coordinator holds `SPEC_.md`, `proposal_*.md`, `TODO.md`, `memory/**`.
-- [ ] **T-114** Implement the ratified C3 numeric-spelling parity (user decision 2026-12-08,
+- [x] **T-114 CLOSED (p0-3a, user commit `e07cdca`, coordinator-verified incl. my own MUT-RETIRED: disabling the spelling branch reddens exactly the 6 kind-aware pins, restore byte-identical; my runs +2210 ~1 -117 / +2210 -118 / +705 -42, analyze 0, values.dart byte-unchanged). NOTE: coder finding P03A-F1 (doc contradiction on an array-vs-scalar asymmetry) is REFUTED by my probe at e07cdca: `merge([1],true,base)=[1]` and `merge(1,[true],base)=1` — the branch resolves by preference, no contradiction, no follow-up. Implement the ratified C3 numeric-spelling parity (user decision 2026-12-08,
       option A "adopt Python parity"). Requirement text:
       `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine semantics", C3 bullet
       (state there: confirmed requirement, not yet implemented).
@@ -567,7 +567,7 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       Verification note: the compatibility corpus cannot guard this rule
       (`describeMismatch` compares leaves with Dart `==`), so unit tests are the only pin; a
       representation-aware corpus comparator would be separate work if the user ever wants it.
-- [ ] **T-115** Queue order after `ui-2`, per the user's decision 2026-12-08
+- [ ] **T-115 (in flight, final tranche)** 2026-12-14: user approved the fixture re-pin ("Да, делайте"); p0-2c (union `nullable`) + p0-3a (T-114 C3 spelling) COMMITTED (`1b10cd3`, `e07cdca`), p0-3b (C6 grammar) delivered+coordinator-verified in the working tree; **p0-3c + P0-c dispatched as one tranche** (stale-divergence closure incl. A40-as-converged, oracle-ON corpus re-pin, BOTH anchors refreshed, target: core GREEN 0 failures)., per the user's decision 2026-12-08
       ("finish the UI reports first, then core"): **ui-3** (report1/AISET-3 `showAbsent` UI +
       report2/AISET-6 expand-all/collapse-all, ARB 239→241) → **ui-4** (report2/AISET-8 chips
       ≥44×44 hit-rect) → **ui-5** (report2/AISET-7 per-cell selection, not a global `SelectionArea`)

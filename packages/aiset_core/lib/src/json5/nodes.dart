@@ -30,7 +30,13 @@ enum CommentRole {
   /// Before a member key or an item value; owned by that entry.
   leading,
 
-  /// Between a member's `:` and its value; owned by that member.
+  /// Inside one of a member's two gaps — between its key and its
+  /// `:`, or between the `:` and its value; owned by that member.
+  /// The key-side gap joined the role with the C6
+  /// grammar adoption (`SPEC_.md` "Compatibility sync with aiset 0.1.1:
+  /// adopted engine semantics"): the accepted dialect permits trivia
+  /// there, so a comment in it needs an owner, and it is the
+  /// same owner the colon-gap comment has.
   mid,
 
   /// On the same line after a member/item value or comma, plus the
@@ -447,9 +453,11 @@ final class MemberNode extends CstNode {
   MemberNode({
     required this.leadingTrivia,
     required this.key,
+    this.keyTrivia = const <CstNode>[],
     required this.colon,
     required this.midTrivia,
     required this.value,
+    this.separatorTrivia = const <CstNode>[],
     required this.comma,
     required this.trailingTrivia,
     required super.span,
@@ -461,8 +469,14 @@ final class MemberNode extends CstNode {
   /// The key token.
   final KeyNode key;
 
-  /// The `:` token; the baseline grammar allows no gap between the key and
-  /// the colon.
+  /// Whitespace and comments between the key and its `:`, in source order.
+  /// The standard JSON5 grammar allows a gap here
+  /// (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+  /// semantics", C6); the comments it holds are owned as `mid`, exactly
+  /// like the ones after the colon.
+  final List<CstNode> keyTrivia;
+
+  /// The `:` token.
   final TokenNode colon;
 
   /// Whitespace and mid comments between `:` and the value, in source order.
@@ -471,9 +485,19 @@ final class MemberNode extends CstNode {
   /// The value node.
   final ValueNode value;
 
-  /// The `,` token immediately after the value, or `null` when the member has
-  /// no comma (the baseline grammar only accepts a comma directly after the
-  /// value token).
+  /// Whitespace and comments between the value and the `,` (or, for the
+  /// last member, between the value and the closing brace), in
+  /// source order. The standard grammar allows a gap here (C6).
+  ///
+  /// This is the physical slot; the ownership of the comments it
+  /// holds follows the reference: a same-line run is owned as `trailing`
+  /// of this member, and in the closing-brace case a comment that starts
+  /// on a later line than the value is owned as `blockEnd` of the
+  /// object instead and is kept in [ObjectNode.beforeClose].
+  final List<CstNode> separatorTrivia;
+
+  /// The `,` token after the value, or `null` for the last member
+  /// (every other member must have one: `SPEC.md` §3, C6).
   final TokenNode? comma;
 
   /// Whitespace and same-line trailing comments after the value/comma, in
@@ -516,11 +540,17 @@ final class MemberNode extends CstNode {
       buffer.write(node.toSource());
     }
     buffer.write(key.toSource());
+    for (final node in keyTrivia) {
+      buffer.write(node.toSource());
+    }
     buffer.write(colon.toSource());
     for (final node in midTrivia) {
       buffer.write(node.toSource());
     }
     buffer.write(value.toSource());
+    for (final node in separatorTrivia) {
+      buffer.write(node.toSource());
+    }
     buffer.write(comma?.toSource() ?? '');
     for (final node in trailingTrivia) {
       buffer.write(node.toSource());
@@ -532,9 +562,11 @@ final class MemberNode extends CstNode {
   List<CstNode> get children => [
         ...leadingTrivia,
         key,
+        ...keyTrivia,
         colon,
         ...midTrivia,
         value,
+        ...separatorTrivia,
         ?comma,
         ...trailingTrivia,
       ];
@@ -546,6 +578,7 @@ final class ItemNode extends CstNode {
   ItemNode({
     required this.leadingTrivia,
     required this.value,
+    this.separatorTrivia = const <CstNode>[],
     required this.comma,
     required this.trailingTrivia,
     required super.span,
@@ -557,7 +590,14 @@ final class ItemNode extends CstNode {
   /// The value node.
   final ValueNode value;
 
-  /// The `,` token immediately after the value, or `null`.
+  /// Whitespace and comments between the value and the `,` (or, for the
+  /// last item, between the value and the closing bracket), in
+  /// source order. The standard grammar allows this gap (C6); the
+  /// comments are owned as `trailing`, as in [MemberNode.separatorTrivia].
+  final List<CstNode> separatorTrivia;
+
+  /// The `,` token after the value, or `null` for the last
+  /// item (every other item must have one: `SPEC.md` §3, C6).
   final TokenNode? comma;
 
   /// Whitespace and same-line trailing comments after the value/comma.
@@ -588,6 +628,9 @@ final class ItemNode extends CstNode {
       buffer.write(node.toSource());
     }
     buffer.write(value.toSource());
+    for (final node in separatorTrivia) {
+      buffer.write(node.toSource());
+    }
     buffer.write(comma?.toSource() ?? '');
     for (final node in trailingTrivia) {
       buffer.write(node.toSource());
@@ -599,6 +642,7 @@ final class ItemNode extends CstNode {
   List<CstNode> get children => [
         ...leadingTrivia,
         value,
+        ...separatorTrivia,
         ?comma,
         ...trailingTrivia,
       ];

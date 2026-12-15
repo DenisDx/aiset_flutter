@@ -15,7 +15,7 @@
   },
   "expected": {
     "ok": true,
-    "output": "// Document comment (belongs to the whole document).\n{\n  // Leading comment for element1.\n  element1: 124\n}\n",
+    "output": "// Document comment (belongs to the whole document).\n{\n  // Leading comment for element1.\n  element1: 124, // Trailing comment for element1.\n}\n",
     "reparse": {
       "ok": true,
       "paths": [

@@ -18,13 +18,7 @@
     },
     "dotenv": {}
   },
-  "divergence": {
-    "id": "A26",
-    "report": "A26",
-    "note": "The baseline classifies the stored text \"${P}\" as a string and therefore picks the string alternative, so the same document means 9 when written bare and \"9\" when written quoted. The Dart implementation resolves the placeholder first and then keeps the first alternative the resolved value fits."
-  },
   "expected": {
-    "ok": true,
     "effective": {
       "k": "object",
       "v": [
@@ -42,66 +36,6 @@
                       "port",
                       {
                         "k": "int",
-                        "v": "9"
-                      }
-                    ]
-                  ]
-                }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "issues": [],
-    "provenance": {
-      "k": "object",
-      "v": [
-        [
-          "/items/a/port",
-          {
-            "k": "object",
-            "v": [
-              [
-                "kind",
-                {
-                  "k": "string",
-                  "v": "environment"
-                }
-              ],
-              [
-                "variable",
-                {
-                  "k": "string",
-                  "v": "P"
-                }
-              ]
-            ]
-          }
-        ]
-      ]
-    },
-    "inputsUnchanged": true,
-    "expectation": "corrected"
-  },
-  "baselineEvidence": {
-    "effective": {
-      "k": "object",
-      "v": [
-        [
-          "items",
-          {
-            "k": "object",
-            "v": [
-              [
-                "a",
-                {
-                  "k": "object",
-                  "v": [
-                    [
-                      "port",
-                      {
-                        "k": "string",
                         "v": "9"
                       }
                     ]

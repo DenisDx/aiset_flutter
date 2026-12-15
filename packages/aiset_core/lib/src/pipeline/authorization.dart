@@ -48,12 +48,16 @@ final class AisetVeto implements Exception {
 
 /// Authorizes and applies one [operation] to [text].
 ///
-/// [base] is the document the batch started from: it is what tells an edit of
-/// an existing value apart from the creation of a new one, and what the
-/// descendant-protection comparison reads the untouched source out of.
+/// [text] is the document AS IT STANDS at this point in the batch, so
+/// every protection question — the addressed position, the submitted
+/// subtree, an edit against a creation — is asked about the state the
+/// previous operation left behind, which is what `SPEC.md` §12 requires
+/// ("later operations see earlier ones"; the restrictions are checked
+/// against the document as it stands). The reference does the same, rebuilding
+/// its `before` document from the running text for every operation
+/// (`service.py` `_apply_to_candidate`).
 String _applyAuthorized(
   String text,
-  Json5Document base,
   AisetOperation operation,
   AisetDocumentRegistration registration,
   Principal principal,
@@ -73,7 +77,7 @@ String _applyAuthorized(
   switch (operation.kind) {
     case AisetOperationKind.set:
       final valueText = _requireValueText(operation);
-      _authorizeWrite(document, base, descriptor, operation.path, valueText, principal);
+      _authorizeWrite(document, descriptor, operation.path, valueText, principal);
       return _splice(document, () => document.applySet(operation.path, valueText));
 
     case AisetOperationKind.add:
@@ -135,10 +139,7 @@ String _applyRename(
     throw AisetFailure(
         AisetErrorCode.forbidden, 'Path \'${operation.path}\' is read-only');
   }
-  if (node.hasConst) {
-    throw AisetFailure(
-        AisetErrorCode.forbidden, 'Path \'${operation.path}\' has a fixed value');
-  }
+  if (node.hasConst) _refuseFixedValue(operation.path);
   if (parent.children != null &&
       parent.children!.containsKey(token) &&
       parent.additionalChildren == null) {
@@ -221,11 +222,37 @@ DescriptorNode? _arrayItemGovernor(
 ///   write, and the batch path gets the same rule here so that a staged
 ///   edit cannot bypass a protection the direct write enforces
 ///   (`SPEC_.md` 38; see the pipeline corpus).
-/// * A `read_only`/`const` descendant may not change value; see
-///   [_authorizeSubmittedSubtree].
+/// * A `const` node may not be CHANGED. Unlike `read_only`
+///   above, a re-submission that spells the fixed value again
+///   is NOT a change and stores: `const` pins the value, not the
+///   caller's right to re-send it. "Spells it again" is the
+///   reference's own test — the value node's SOURCE BYTES — so
+///   `'nope'`, `1.0` or `1e0` where the document carries `"nope"`
+///   and `1` IS a change, while whitespace around the node is trivia
+///   outside it (user ruling of 2026-12-15; see
+///   [_changesFixedValue]). Text that does not parse changes nothing
+///   and is NOT this gate's question: the splice refuses it, so the gate
+///   stays silent rather than answering one input twice.
+///   Creating a value at an absent `const` node stays the refusal this
+///   function already gave and the D-5 group pins
+///   (`SPEC_.md` D-5 scopes its `edit: true` relaxation to `read_only`
+///   alone). The reference lets a matching creation through and answers a
+///   mismatching one with the validator's `const` issue: that
+///   is a PRE-EXISTING, UNREGISTERED difference on this pointer, outside
+///   C7f, and no corpus case reaches it — reported as a
+///   finding rather than changed here.
+///   A `const` DESCENDANT of a container write is refused the same way,
+///   but only when the document already carried it — a creation there is
+///   left to the validator's `const` issue, matching the
+///   reference's candidate gate (`SPEC.md` §12; `SPEC_.md`
+///   "Compatibility sync with aiset 0.1.1: adopted engine semantics",
+///   cluster C7f).
+/// * A `read_only`/`const` descendant may not change; see
+///   [_authorizeSubmittedSubtree]. `const` reads the
+///   document as it stands at THIS operation, so a fixed value an
+///   earlier operation of the same batch created is already protected.
 void _authorizeWrite(
   Json5Document document,
-  Json5Document base,
   CompiledDescriptor descriptor,
   String pointer,
   String valueText,
@@ -247,29 +274,126 @@ void _authorizeWrite(
     throw AisetFailure(AisetErrorCode.forbidden, 'Path \'$pointer\' is read-only');
   }
   if (node.hasConst && !addressesNode(document, pointer)) {
-    throw AisetFailure(AisetErrorCode.forbidden, 'Path \'$pointer\' has a fixed value');
+    _refuseFixedValue(pointer);
   }
-  _authorizeSubmittedSubtree(base, descriptor, pointer, valueText, principal);
+  // A `set` that WOULD CHANGE a fixed value already present at the
+  // addressed pointer is refused the same way, with the same code:
+  // `SPEC.md` §12 checks `const` as a boundary of the write, and
+  // `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+  // semantics" (handoff cluster C7f) ratifies `FORBIDDEN` over the retired
+  // `VALIDATION_ERROR`-by-the-`const`-issue reading. The reference
+  // candidate gate is the authority for the condition
+  // (`service.py` `_authorize_source_candidate`: `if node.const is not
+  // None and old is not None`, reached only for a CHANGED path), so a
+  // re-submission that spells the fixed value again stores,
+  // exactly as it does there.
+  if (node.hasConst && _changesFixedValue(document, pointer, valueText) == true) {
+    _refuseFixedValue(pointer);
+  }
+  _authorizeSubmittedSubtree(document, descriptor, pointer, valueText, principal);
+}
+
+/// The refusal every `const` gate answers with.
+///
+/// One message at the six sites that guard a fixed value (rename, an
+/// absent node, a changed value at the addressed pointer, a changed
+/// descendant, a removal, a reordered container), because
+/// `SPEC.md` §12 treats all of them as the same boundary: a fixed value is
+/// not this caller's to move. The text names the pointer and never the
+/// submitted value (SEC-01).
+Never _refuseFixedValue(String path) => throw AisetFailure(
+    AisetErrorCode.forbidden, 'Path \'$path\' has a fixed value');
+
+/// Whether setting [valueText] at [pointer] would CHANGE the fixed value
+/// [document] carries there.
+///
+/// The question is the reference's own, asked the reference's own way: it
+/// splices the candidate first and only then authorizes the
+/// BEFORE/AFTER pair (`_apply_to_candidate` plus
+/// `_candidate_changed_paths`, which compares `source_of(node)`
+/// on each side). So this builds the candidate the splice would produce
+/// and asks the descendant question at the addressed
+/// pointer. A re-spelling that preserves the decoded value IS
+/// therefore a change (`'nope'` against `"nope"`, `1.0` or `1e0` against `1`,
+/// `1` against `true`), while whitespace or a comment around the
+/// node stays trivia outside it and stores. User ruling
+/// of 2026-12-15 for cluster C7f.
+///
+/// `null` means the question does not arise: a submission the
+/// splice refuses on its own terms (unparseable text, a pointer through
+/// a scalar, a comment conflict) changes no value, and the pipeline reports
+/// that refusal as its own answer; the gate stays silent
+/// instead of answering one input twice.
+bool? _changesFixedValue(
+    Json5Document document, String pointer, String valueText) {
+  final Json5Document candidate;
+  try {
+    candidate =
+        Json5Document(document.applySet(pointer, valueText), origin: document.origin);
+  } on Json5SourceException {
+    return null;
+  }
+  return _fixedValueRespelled(document, candidate, pointer);
+}
+
+/// Whether the fixed value [before] carries at [path] is spelled
+/// differently in [after].
+///
+/// `false` for a position [before] does not carry: creating a fixed value is
+/// the validator's `const` question, exactly as the reference leaves it
+/// (`if node.const is not None and old is not None`).
+bool _fixedValueRespelled(
+    Json5Document before, Json5Document after, String path) {
+  final old = nodeAt(before, path);
+  if (old == null) return false;
+  final next = nodeAt(after, path);
+  if (next == null) return true;
+  return before.sliceOf(old) != after.sliceOf(next);
 }
 
 /// A `set` of a whole container must not slip a change past the protections
 /// of a descendant (`SPEC.md` amendment 8).
 ///
+/// [document] is the document AS IT STANDS at this operation
+/// rather than the batch-start snapshot: `SPEC.md` §12 checks the
+/// restrictions against the document as it stands at that point in the
+/// batch, so a protected value an earlier operation of the same
+/// batch created is already there to protect. The reference threads its
+/// running text the same way (`service.py` `_apply_to_candidate`
+/// rebuilds `before` for every operation).
+///
 /// Every path inside the submitted value is looked up in the
-/// descriptor and, when the write actually changes the value stored
-/// there, is subject to its `secret`/`read_only` protection: a
-/// `secret` descendant requires the secret edit permission and
-/// a `read_only` descendant is refused outright. Leaving a protected
-/// subtree byte-identical is not a modification of it, which is what lets a host
-/// replace a whole object that happens to contain an untouched read-only or
-/// secret field (the executed baseline's own `_check_editable` rule, and
+/// descriptor and, when the write actually changes what is stored
+/// there, is subject to its `secret`/`read_only`/`const` protection: a
+/// `secret` descendant requires the secret edit permission, while a
+/// `read_only` and a `const` descendant are refused outright. Leaving a protected
+/// subtree unchanged is not a modification of it, which is what lets a host
+/// replace a whole object that happens to contain an untouched read-only,
+/// fixed or secret field (the executed baseline's own `_check_editable` rule, and
 /// `SPEC.md` amendment 8: the restriction "carries over" to a write only where
-/// that write would change the protected value). A `const`
-/// descendant is not refused here: a changed fixed value is the validator's
-/// `const` rule (`VALIDATION_ERROR`), the same answer the executed
-/// baseline gives for the same batch.
+/// that write would change the protected value).
+///
+/// The two protections ask different questions, deliberately and in
+/// exactly one place each:
+///
+/// * `secret`/`read_only` compare the DECODED
+///   value (`sameTreeValue`). That value-based exemption is the ratified
+///   D-6/D-5 reading, pinned by
+///   `op_set_container_untouched_readonly_child`, the A38 corpus rejections
+///   and the merge "relaxation stays LOCAL" group;
+/// * `const` compares the value node's SOURCE BYTES
+///   (`_fixedValueRespelled`), which is the reference's own test and the user
+///   ruling of 2026-12-15. A re-spelled fixed value is refused here even
+///   though it decodes to the same value, while trivia around the node
+///   stays trivia.
+///
+/// A changed `const` descendant is refused with `FORBIDDEN`, exactly as the
+/// reference's candidate gate does it, rather than surfacing later as the
+/// validator's `const` issue under `VALIDATION_ERROR`
+/// (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+/// semantics", cluster C7f).
 void _authorizeSubmittedSubtree(
-  Json5Document base,
+  Json5Document document,
   CompiledDescriptor descriptor,
   String pointer,
   String valueText,
@@ -287,27 +411,61 @@ void _authorizeSubmittedSubtree(
   if (!isObjectValue(submitted) && submitted is! List) return;
   final Json5Document candidate;
   try {
-    candidate = Json5Document(base.applySet(pointer, valueText), origin: base.origin);
+    candidate =
+        Json5Document(document.applySet(pointer, valueText), origin: document.origin);
   } on Object {
     // The splice is refused on its own terms; there is no candidate
     // to compare descendants against.
     return;
   }
-  final before = base.storedValue();
+  final before = document.storedValue();
   final after = candidate.storedValue();
   for (final path in submittedPaths(pointer, submitted)) {
     if (path == pointer) continue;
     final node = descriptor.nodeAt(path);
     if (node == null) continue;
-    // A descendant the write leaves byte-identical is not
-    // modified, so no protection of it is engaged.
-    if (sameTreeValue(lookupStored(before, path), lookupStored(after, path))) continue;
-    if (node.secret && !principal.has(AisetPermission.editSecret)) {
-      throw AisetFailure(
-          AisetErrorCode.secretAccessDenied, 'Path \'$path\' is a secret subtree');
+    // A descendant the write leaves with the same value is not
+    // modified, so no protection of it is engaged. This exemption stays
+    // VALUE-based for `secret` and `read_only` on purpose: that is
+    // the ratified D-6/D-5 reading, pinned by
+    // `op_set_container_untouched_readonly_child`, the A38 corpus
+    // rejections and the merge "relaxation stays LOCAL" group. `const`
+    // asks its own, stricter question below.
+    if (!sameTreeValue(lookupStored(before, path), lookupStored(after, path))) {
+      if (node.secret && !principal.has(AisetPermission.editSecret)) {
+        throw AisetFailure(
+            AisetErrorCode.secretAccessDenied, 'Path \'$path\' is a secret subtree');
+      }
+      if (node.readOnly) {
+        throw AisetFailure(AisetErrorCode.forbidden, 'Path \'$path\' is read-only');
+      }
     }
-    if (node.readOnly) {
-      throw AisetFailure(AisetErrorCode.forbidden, 'Path \'$path\' is read-only');
+    // A `const` descendant the write CHANGES is the same class of
+    // protection bypass as a `read_only` one, so it is refused here with
+    // `FORBIDDEN` (`SPEC.md` §12 lists `const` beside `read_only` and `secret`
+    // among the checked boundaries). Before this rule a fixed value could
+    // only be caught downstream by the validator's `const`
+    // issue, which the pipeline reports as `VALIDATION_ERROR` — the retired
+    // reading; `SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
+    // semantics" and the handoff cluster C7f ratify the reclassification
+    // to `FORBIDDEN`, which is also what the reference's own
+    // candidate gate does (`service.py` `_authorize_source_candidate`:
+    // `if node.const is not None and old is not None: raise Forbidden`).
+    // Two conditions come out of the same reference rule.
+    // CHANGED means the fixed value's SOURCE BYTES differ
+    // (`_fixedValueRespelled`, i.e. the reference's
+    // `_candidate_changed_paths` + `source_of`), so a re-spelling that
+    // preserves the decoded value is refused while padding around the node is
+    // trivia. And `document`, not the batch-start
+    // snapshot, is the side the guard reads
+    // (`SPEC.md` §12: restrictions are checked against the document as it
+    // stands at that point in the batch; the reference rebuilds `before`
+    // per operation), so a fixed value an earlier operation of this
+    // same batch created is ALREADY a protection to preserve — while a
+    // descendant this write is the first to create stays the
+    // validator's `const` question, exactly as the reference leaves it.
+    if (node.hasConst && _fixedValueRespelled(document, candidate, path)) {
+      _refuseFixedValue(path);
     }
   }
 }
@@ -411,9 +569,7 @@ void _authorizeRemoval(
   if (node.readOnly) {
     throw AisetFailure(AisetErrorCode.forbidden, 'Path \'$pointer\' is read-only');
   }
-  if (node.hasConst) {
-    throw AisetFailure(AisetErrorCode.forbidden, 'Path \'$pointer\' has a fixed value');
-  }
+  if (node.hasConst) _refuseFixedValue(pointer);
   final fixedDeclaredChild = parent != null &&
       parent.type == 'object' &&
       (parent.children?.containsKey(token) ?? false) &&
@@ -507,10 +663,7 @@ void _authorizeMove(
     throw AisetFailure(
         AisetErrorCode.forbidden, 'Path \'$parentPointer\' is read-only');
   }
-  if (parent.hasConst) {
-    throw AisetFailure(
-        AisetErrorCode.forbidden, 'Path \'$parentPointer\' has a fixed value');
-  }
+  if (parent.hasConst) _refuseFixedValue(parentPointer);
   final item = descriptor.nodeAt(source) ?? _arrayItemFallback(parent, token);
   if (item == null) {
     throw AisetVeto('Path \'$source\' is not declared by the descriptor');

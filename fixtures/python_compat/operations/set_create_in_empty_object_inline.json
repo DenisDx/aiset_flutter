@@ -17,7 +17,7 @@
   },
   "expected": {
     "ok": true,
-    "output": "{ empty: {x: 1} }",
+    "output": "{ empty: { x: 1} }",
     "reparse": {
       "ok": true,
       "paths": [

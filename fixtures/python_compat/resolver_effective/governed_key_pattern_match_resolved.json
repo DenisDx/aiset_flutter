@@ -2,7 +2,7 @@
   "schema": "1",
   "area": "resolver_effective",
   "id": "governed_key_pattern_match_resolved",
-  "description": "A key that matches key_pattern is governed and resolved.",
+  "description": "A key that only prefixes key_pattern is not governed, so its placeholder stays literal.",
   "classes": [
     "keys",
     "key-pattern"
@@ -30,7 +30,7 @@
                 "okA",
                 {
                   "k": "string",
-                  "v": "x"
+                  "v": "${V}"
                 }
               ]
             ]
@@ -53,14 +53,7 @@
                 "kind",
                 {
                   "k": "string",
-                  "v": "environment"
-                }
-              ],
-              [
-                "variable",
-                {
-                  "k": "string",
-                  "v": "V"
+                  "v": "file"
                 }
               ]
             ]

@@ -645,78 +645,36 @@ List<CorpusCase> _conversionCases() {
         const ['convert', 'int', 'number-grammar', 'rejection'],
         '{ number: "\${N}" }',
         valueLayers(environ: {'N': '1_0'})),
+    // A28 and A29 are CLOSED as converged in aiset
+    // 0.1.1: the number conversion no longer accepts Python's
+    // underscore grouping, and neither conversion
+    // accepts non-ASCII digits, so the executed baseline now
+    // answers exactly what the removed correction blocks asserted
+    // (a refused `env_conversion` and a null effective value).
+    // One ASCII decimal grammar now governs both numeric types, as
+    // `docs/grammars.md` requires for mutual readability of the same
+    // file. The anchors survive as the `-closed` class tags;
+    // the expectation is generator-executed again.
     c(
       'conv_number_underscore_grouping',
       'A number written with Python literal underscore grouping.',
-      const ['convert', 'number', 'number-grammar', 'A28'],
+      const ['convert', 'number', 'number-grammar', 'A28-closed'],
       '{ real: "\${N}" }',
       valueLayers(environ: {'N': '1_0'}),
-      divergence: _corrected(
-        id: 'A28',
-        report: 'A28',
-        note: 'The number conversion calls float() with no format check of its own, and '
-            'Python\'s float() accepts the underscore grouping of its literal syntax, so the '
-            'settings value "1_0" silently means ten. The integer conversion refuses the same '
-            'text through its explicit pattern, so the two numeric types disagree about one '
-            'format. The Dart implementation applies one ASCII decimal grammar to '
-            'both and reports env_conversion.',
-        corrected: {
-          'ok': true,
-          'effective': tObj({'real': tNull()}),
-          'issues': [issue('env_conversion', '/real')],
-          'provenance': tObj({
-            '/real': prov(kind: 'environment', variable: 'N'),
-          }),
-          'inputsUnchanged': true,
-        },
-      ),
     ),
     c(
       'conv_int_unicode_digits',
       'A number written with Arabic-Indic digits.',
-      const ['convert', 'int', 'number-grammar', 'A29'],
+      const ['convert', 'int', 'number-grammar', 'A29-closed'],
       '{ number: "\${N}" }',
       valueLayers(environ: {'N': '\u0662\u0660'}),
-      divergence: _corrected(
-        id: 'A29',
-        report: 'A29',
-        note: 'The integer pattern uses \d, which is Unicode-aware in Python, and '
-            'int() then accepts the digits, so "\u0662\u0660" converts to 20. '
-            'docs/grammars.md fixes \d as ASCII for this product, and a value one engine '
-            'reads as a number and the other refuses breaks mutual readability of the same '
-            'file. The Dart implementation refuses it with env_conversion.',
-        corrected: {
-          'ok': true,
-          'effective': tObj({'number': tNull()}),
-          'issues': [issue('env_conversion', '/number')],
-          'provenance': tObj({
-            '/number': prov(kind: 'environment', variable: 'N'),
-          }),
-          'inputsUnchanged': true,
-        },
-      ),
     ),
     c(
       'conv_number_unicode_digits',
       'A decimal number written with Arabic-Indic digits.',
-      const ['convert', 'number', 'number-grammar', 'A29'],
+      const ['convert', 'number', 'number-grammar', 'A29-closed'],
       '{ real: "\${N}" }',
       valueLayers(environ: {'N': '\u0661\u0662.5'}),
-      divergence: _corrected(
-        id: 'A29',
-        report: 'A29',
-        note: 'Same item as conv_int_unicode_digits, on the number conversion, which has no '
-            'pattern at all and goes straight to float().',
-        corrected: {
-          'ok': true,
-          'effective': tObj({'real': tNull()}),
-          'issues': [issue('env_conversion', '/real')],
-          'provenance': tObj({
-            '/real': prov(kind: 'environment', variable: 'N'),
-          }),
-          'inputsUnchanged': true,
-        },
-      ),
     ),
     c('conv_string_keeps_spaces', 'A string conversion does not strip.',
         const ['convert', 'string', 'whitespace'], '{ templated: "\${V}" }',
@@ -819,31 +777,23 @@ List<CorpusCase> _leafStateCases() {
           layers: layerValues ?? valueLayers(),
           divergence: divergenceOverride);
 
-  /// A case whose whole point is a materialized default. The
-  /// baseline reports such a value as `file` in `build_effective`
-  /// while `effective_at` reports it as `default`, so the provenance is a
-  /// registered correction (A27) and the effective value is not.
+  /// A case whose whole point is a materialized default: the
+  /// provenance must name it `default`, not `file`.
+  ///
+  /// This was registered divergence A27 — `build_effective`
+  /// filled defaults and then walked the result, recording every leaf
+  /// it passed as `"file"` while `effective_at` reported the same field as
+  /// `"default"`, so the baseline gave two answers to one question
+  /// (`SPEC.md` 6 requires provenance to distinguish a default, and
+  /// `SPEC.md` 2 keeps the six leaf states apart). **A27 is CLOSED as
+  /// converged in aiset 0.1.1**: the executed baseline now records the
+  /// default provenance, so the case is plain and the generator writes that
+  /// answer as the expectation. The correction it used to assert is
+  /// preserved here as the shape the product requires, and the
+  /// anchor is kept by the `-closed` class tag.
   CorpusCase materialized(String id, String description, List<String> classes,
-          String fieldBody, String config, Map<String, Object?> effective, String path) =>
-      stored(id, description, [...classes, 'A27'], fieldBody, config,
-          divergenceOverride: _corrected(
-            id: 'A27',
-            report: 'A27',
-            note: 'build_effective fills defaults and then walks the result, and the '
-                'walk records every leaf it passes as "file" — including the value the '
-                'descriptor just supplied. The same field read through effective_at is '
-                'recorded as "default", so the baseline gives two answers to one '
-                'question. SPEC.md 6 requires provenance to distinguish a default from a '
-                'stored value, and SPEC.md 2 keeps the six leaf states apart; the Dart '
-                'implementation keeps the default provenance.',
-            corrected: {
-              'ok': true,
-              'effective': effective,
-              'issues': <Object?>[],
-              'provenance': tObj({path: prov(kind: 'default')}),
-              'inputsUnchanged': true,
-            },
-          ));
+          String fieldBody, String config) =>
+      stored(id, description, [...classes, 'A27-closed', 'default'], fieldBody, config);
 
   return [
     stored('leaf_absent_without_default', 'An absent field with no default stays absent.',
@@ -876,27 +826,24 @@ List<CorpusCase> _leafStateCases() {
         'd: { type: "object", additional_children: { type: "string" } }',
         '{ d: { k: null } }'),
     materialized('leaf_absent_with_default',
-        'An absent field takes the descriptor default.', const ['default'],
-        'a: { type: "string", default: "fb" }', '{}',
-        tObj({'a': tStr('fb')}), '/a'),
-    materialized('leaf_default_zero', 'A zero default is applied to an absent field.',
-        const ['default', 'int'], 'a: { type: "int", default: 0 }', '{}',
-        tObj({'a': tInt('0')}), '/a'),
-    materialized('leaf_default_false', 'A false default is applied to an absent field.',
-        const ['default', 'bool'], 'a: { type: "bool", default: false }', '{}',
-        tObj({'a': tBool(false)}), '/a'),
+        'An absent field takes the descriptor default.', const [],
+        'a: { type: "string", default: "fb" }', '{}'),
+    materialized('leaf_default_zero',
+        'A zero default is applied to an absent field.', const ['int'],
+        'a: { type: "int", default: 0 }', '{}'),
+    materialized('leaf_default_false',
+        'A false default is applied to an absent field.', const ['bool'],
+        'a: { type: "bool", default: false }', '{}'),
     materialized('leaf_default_empty_string',
-        'An empty-string default is applied and stays visible.', const ['default', 'empty'],
-        'a: { type: "string", default: "" }', '{}',
-        tObj({'a': tStr('')}), '/a'),
-    materialized('leaf_default_null', 'A null default is applied to an absent field.',
-        const ['default', 'null'], 'a: { type: "string", nullable: true, default: null }',
-        '{}', tObj({'a': tNull()}), '/a'),
+        'An empty-string default is applied and stays visible.', const ['empty'],
+        'a: { type: "string", default: "" }', '{}'),
+    materialized('leaf_default_null',
+        'A null default is applied to an absent field.', const ['null'],
+        'a: { type: "string", nullable: true, default: null }', '{}'),
     materialized('leaf_present_empty_parent_fills_child',
-        'An empty present object gets its child default.', const ['default', 'nested'],
+        'An empty present object gets its child default.', const ['nested'],
         'nested: { type: "object", children: { inner: { type: "int", default: 7 } } }',
-        '{ nested: {} }',
-        tObj({'nested': tObj({'inner': tInt('7')})}), '/nested/inner'),
+        '{ nested: {} }'),
     _effective('leaf_default_containing_placeholder',
         'A default that is itself a placeholder is resolved.',
         const ['default', 'inline-default'],
@@ -982,6 +929,13 @@ List<CorpusCase> _unionArrayCases() => [
           descriptor: unionDescriptor,
           config: '{ items: { a: { port: "text" } } }',
           layers: valueLayers()),
+      // A26 is CLOSED as converged in aiset 0.1.1: the baseline
+      // resolves a placeholder before it chooses the union alternative, so
+      // the executed answer is the one the removed block asserted
+      // (bare `${P}` resolves to the text "text" through the string
+      // alternative; quoted "${P}" with P=9 resolves to int 9 through the
+      // int alternative). The anchor survives as the `-closed` class
+      // tag and the expectation is generator-executed again.
       _effective(
         'union_bare_placeholder_text_value',
         'A bare placeholder whose resolved text fits a later alternative.',
@@ -989,32 +943,7 @@ List<CorpusCase> _unionArrayCases() => [
         descriptor: unionDescriptor,
         config: '{ items: { a: { port: \${P} } } }',
         layers: valueLayers(environ: {'P': 'text'}),
-        divergence: _corrected(
-          id: 'A26',
-          report: 'A26',
-          note: 'A bare placeholder has no type before resolution, so the baseline takes the first '
-              'alternative that declares the key, converts "text" to int, fails, and reports '
-              'env_conversion with a null value — for a document the descriptor '
-              'permits through its second alternative. The Dart implementation resolves the '
-              'placeholder against each candidate alternative in declaration order and keeps the '
-              'first one that succeeds.',
-          corrected: {
-            'ok': true,
-            'effective': tObj({
-              'items': tObj({
-                'a': tObj({'port': tStr('text')}),
-              }),
-            }),
-            'issues': <Object?>[],
-            'provenance': tObj({
-              '/items/a/port': tObj({
-                'kind': tStr('environment'),
-                'variable': tStr('P'),
-              }),
-            }),
-            'inputsUnchanged': true,
-          },
-        ),
+        
       ),
       _effective(
         'union_quoted_placeholder_numeric_text',
@@ -1023,31 +952,15 @@ List<CorpusCase> _unionArrayCases() => [
         descriptor: unionDescriptor,
         config: '{ items: { a: { port: "\${P}" } } }',
         layers: valueLayers(environ: {'P': '9'}),
-        divergence: _corrected(
-          id: 'A26',
-          report: 'A26',
-          note: 'The baseline classifies the stored text "\${P}" as a string and therefore '
-              'picks the string alternative, so the same document means 9 when written bare '
-              'and "9" when written quoted. The Dart implementation resolves the '
-              'placeholder first and then keeps the first alternative the resolved value fits.',
-          corrected: {
-            'ok': true,
-            'effective': tObj({
-              'items': tObj({
-                'a': tObj({'port': tInt('9')}),
-              }),
-            }),
-            'issues': <Object?>[],
-            'provenance': tObj({
-              '/items/a/port': tObj({
-                'kind': tStr('environment'),
-                'variable': tStr('P'),
-              }),
-            }),
-            'inputsUnchanged': true,
-          },
-        ),
+        
       ),
+      // A24 is CLOSED as converged in aiset 0.1.1: default filling
+      // now uses the SAME positional alternative as resolution, so an
+      // array governed by `children_options` gives each index that
+      // index's default and provenances the right
+      // alternative. The executed baseline now answers what the
+      // removed correction blocks asserted; the anchors survive as
+      // `-closed` class tags.
       _effective(
         'heterogeneous_array_positional_resolution',
         'Each position of a heterogeneous array resolves with its own alternative.',
@@ -1055,30 +968,7 @@ List<CorpusCase> _unionArrayCases() => [
         descriptor: heterogeneousDescriptor,
         config: '{ steps: [ { a: "\${A}" }, { b: "x" }, 3 ] }',
         layers: valueLayers(environ: {'A': '1'}),
-        divergence: _corrected(
-          id: 'A24',
-          report: 'A24',
-          note: 'Resolution is positional in the baseline and correct here; default filling is '
-              'not, so the baseline also materializes the first alternative\'s default into the '
-              'second item (see heterogeneous_array_defaults_are_positional).',
-          corrected: {
-            'ok': true,
-            'effective': tObj({
-              'steps': tArr([
-                tObj({'a': tStr('\${A}')}),
-                tObj({'b': tStr('x')}),
-                tInt('3'),
-              ]),
-            }),
-            'issues': <Object?>[],
-            'provenance': tObj({
-              '/steps/0/a': prov(kind: 'file'),
-              '/steps/1/b': prov(kind: 'file'),
-              '/steps/2': prov(kind: 'file'),
-            }),
-            'inputsUnchanged': true,
-          },
-        ),
+        
       ),
       _effective('heterogeneous_array_index_clamped',
           'An item beyond the last alternative uses the last one.',
@@ -1093,30 +983,7 @@ List<CorpusCase> _unionArrayCases() => [
         descriptor: heterogeneousDescriptor,
         config: '{ steps: [ {}, {} ] }',
         layers: valueLayers(),
-        divergence: _corrected(
-          id: 'A24',
-          report: 'A24',
-          note: 'The baseline has two helpers for the same question and they disagree: resolution '
-              'uses the alternative at the item index, while default filling '
-              'always uses alternative 0. Both items therefore receive the first '
-              'alternative\'s default, and the provenance names a field of the wrong '
-              'alternative. The Dart implementation uses the positional alternative in both places.',
-          corrected: {
-            'ok': true,
-            'effective': tObj({
-              'steps': tArr([
-                tObj({'a': tStr('A')}),
-                tObj({'b': tStr('B')}),
-              ]),
-            }),
-            'issues': <Object?>[],
-            'provenance': tObj({
-              '/steps/0/a': prov(kind: 'default'),
-              '/steps/1/b': prov(kind: 'default'),
-            }),
-            'inputsUnchanged': true,
-          },
-        ),
+        
       ),
       _effective('array_of_objects_placeholders',
           'Placeholders inside array item objects resolve.', const ['array', 'nested'],
@@ -1143,6 +1010,11 @@ List<CorpusCase> _provenanceCases() => [
           descriptor: resolverDescriptor,
           config: '{ templated: "\${V}" }',
           layers: valueLayers(overrides: {'V': 'x'})),
+      // A27 is CLOSED as converged in aiset 0.1.1 (see the
+      // `materialized` helper): build_effective no longer overwrites a
+      // materialized default with "file", so the executed baseline
+      // provenances it as `default` — the answer these two cases used to
+      // assert as a correction. The anchors survive as `-closed` tags.
       _effective(
         'prov_default_for_absent',
         'A materialized default is provenanced as default.',
@@ -1150,21 +1022,7 @@ List<CorpusCase> _provenanceCases() => [
         descriptor: singleField('a: { type: "string", default: "fb" }'),
         config: '{}',
         layers: valueLayers(),
-        divergence: _corrected(
-          id: 'A27',
-          report: 'A27',
-          note: 'build_effective records the materialized default and then overwrites it '
-              'with "file" while walking the filled tree, so the snapshot claims a value the '
-              'document never stored. effective_at reports the same field as "default"; the Dart '
-              'implementation agrees with that one.',
-          corrected: {
-            'ok': true,
-            'effective': tObj({'a': tStr('fb')}),
-            'issues': <Object?>[],
-            'provenance': tObj({'/a': prov(kind: 'default')}),
-            'inputsUnchanged': true,
-          },
-        ),
+        
       ),
       _effective('prov_mixed_document',
           'One document mixes file, environment and default provenance.',
@@ -1206,24 +1064,7 @@ List<CorpusCase> _governedKeyCases() => [
         descriptor: keyEnumDescriptor,
         config: '{ s: { ok: {} } }',
         layers: valueLayers(),
-        divergence: _corrected(
-          id: 'A27',
-          report: 'A27',
-          note: 'The governed key behaves the same in both implementations; the difference is '
-              'only the provenance of the default materialized under it (see '
-              'prov_default_for_absent).',
-          corrected: {
-            'ok': true,
-            'effective': tObj({
-              's': tObj({'ok': tObj({'x': tStr('X')})}),
-            }),
-            'issues': <Object?>[],
-            'provenance': tObj({
-              '/s/ok/x': prov(kind: 'default'),
-            }),
-            'inputsUnchanged': true,
-          },
-        ),
+        
       ),
       // Registered divergence A25 ("which keys does this object
       // govern" was answered three different ways by the baseline) is

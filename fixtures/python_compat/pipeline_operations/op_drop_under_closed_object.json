@@ -35,9 +35,9 @@
     "expectation": "corrected"
   },
   "baselineEvidence": {
-    "activeMatchesRevision": true,
-    "activeRevision": "sha256:2547b0021c9288b6f15233b1f07c91de",
-    "application": "applied",
+    "activeMatchesRevision": false,
+    "activeRevision": "sha256:8940525fbf978a5cef1057de9d42a75b",
+    "application": "restart_required",
     "changedPaths": [
       "/closed/junk"
     ],

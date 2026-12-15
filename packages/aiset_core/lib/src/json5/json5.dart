@@ -9,8 +9,14 @@
 /// On top of the tree, [Json5Document] offers the localized edits
 /// `applySet`, `applyAdd`, `applyRemove`, `applyMove` and `applyRename`
 /// (SPEC.md amendment 8): each returns the full source text after one
-/// splice, leaves every other byte untouched, and is pinned case by case by
-/// the generated corpus under `fixtures/python_compat/`.
+/// splice and leaves every other byte untouched. The generated corpus
+/// under `fixtures/python_compat/` pins those splices case by case for
+/// every input it covers; the C6 gap documents
+/// (trivia before `:` or `,`) were uneditable until that adoption, so the
+/// layout their splices produce is not corpus-pinned and
+/// differs from the baseline in three inline trailing-comma shapes. That
+/// byte-only difference is registered as cluster D5, characterized in
+/// `test/json5_grammar_c6_test.dart`, and deliberately unresolved here.
 library;
 
 import 'dart:typed_data';

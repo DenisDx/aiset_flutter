@@ -47,10 +47,10 @@
     "expectation": "corrected"
   },
   "baselineEvidence": {
-    "aliased": true,
+    "aliased": false,
     "inputsUnchanged": true,
     "ok": true,
-    "sharesBaseNodes": 1,
+    "sharesBaseNodes": 0,
     "sharesUpdateNodes": 0
   }
 }

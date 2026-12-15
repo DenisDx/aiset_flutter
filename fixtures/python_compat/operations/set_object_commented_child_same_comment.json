@@ -17,7 +17,7 @@
   },
   "expected": {
     "ok": true,
-    "output": "{\n  e: {\n    // lead\n    // lead\n    x: 5, // mid-trail\n  },\n}\n",
+    "output": "{\n  e: {\n    // lead\n    x: 5, // mid-trail\n  },\n}\n",
     "reparse": {
       "ok": true,
       "paths": [
