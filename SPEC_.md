@@ -601,15 +601,20 @@ mismatch with the validator's `const` issue. The capability surface already
 promises the refusal (an absent `const` child reports `add: false`, `edit: false`),
 so the strict answer keeps the tree and the write gate telling one story. Measured on the clone
 at `294f3db` (fresh store per case): matching → stored; mismatching → ValidationError.
-No test exercises the write: not corpus-visible (no fixture sets a const at an absent
-pointer) and `U2`'s `/fixed` is PRESENT, so the absent-const direct-write rung has no
-behavioral pin; the D-5 group pins only the CAPABILITY projection (`edit:false`
-for an absent `const`, the host-visible promise that motivates keeping this strict), not the refusal.
-The refusal lives in `authorization.dart` with a note calling it
-"PRE-EXISTING, UNREGISTERED"; that note is now superseded — this entry is the
-registration, and the code comment must be updated to point here (a small
-follow-up edit, not taken in this SPEC_ write since `authorization.dart` is a
-coder-owned lib file).
+Not corpus-visible (no fixture sets a `const` at an absent pointer). Pinned on the Dart side
+by the `PENDING-A52` group of `test/functional/adopted_engine_semantics_test.dart`
+(p0-3e6, 2026-12-16): `A52-1` a MATCHING creation is refused `FORBIDDEN` with the
+source unchanged, `A52-2` a MISMATCHING submission is refused by the GATE (`FORBIDDEN`,
+`rules` empty) rather than by the validator's `const` issue, `A52-3` an absent NON-`const`
+sibling still stores (the byte-exact control that keeps the pair non-vacuous).
+The pins were proven RED by deleting the `node.hasConst && !addressesNode(document,
+pointer)` rung (and, under a polarity mutation, together with `U1`/`U1b`/`U-pad`),
+then restored byte-exact. The CAPABILITY half of the promise (`edit:false` for an absent
+`const`) is pinned separately by the D-5 group's const case
+(`adopted_engine_semantics_test.dart`:795); D-5 itself ratifies `read_only`
+creatability only, and the write gate's own doc comment now says exactly that.
+`authorization.dart` cites this entry (its former "PRE-EXISTING, UNREGISTERED" note was
+corrected in p0-3e6).
 
 ## getTree `remove_child` describes the container's KEYS, not the container's own removability
 
@@ -655,13 +660,21 @@ carry over to all affected descendants when a write replaces a whole container";
 the project's amendment-8 both-sides reading); the C7f bullet above.
 
 Approval: coordinator registration under the same standing rule, keeping the implemented
-behavior. The value-based exemption is the reading the product already promises:
-the committed fixture `op_set_container_untouched_readonly_child` records
-`ok: true`, and the capability map expresses "untouched" as
-VALUE-identity. Adopting the reference's byte test here would narrow acceptance for hosts
+behavior; the user committed this entry in `67bd3f6` and the coordinator ruled
+option (b) on 2026-12-16 (see `proposal_aiset_flutter_update1.md`, the
+PENDING-A53 item, for the withdrawn option (a) and why). Supporting readings,
+each with its exact force: the committed fixture
+`op_set_container_untouched_readonly_child` records `ok: true`, but it submits a
+BYTE-IDENTICAL protected descendant, so it passes under either basis — it evidences only
+that an untouched `read_only` child does not block a container write. The
+capability map's `edit` projection is presence-based, not
+value-based (`get_tree.dart`: `!(declared.readOnly && !isMissing(stored))`;
+`sameTreeValue` occurs nowhere in that file), so it neither supports nor
+opposes this registration. What decides it is the standing rule plus cost: adopting the
+reference's byte test would narrow acceptance for hosts
 that re-serialize a whole object with different quoting or number spelling —
-a product-level change deliberately NOT taken; it needs the user's explicit
-ruling (the D-3 ruling of 2026-12-15 was scoped to the `const` boundary).
+a product-level change deliberately NOT taken; it would need the user's explicit
+ruling as a new requirement (the D-3 ruling of 2026-12-15 was scoped to the `const` boundary).
 
 State: implemented (the behavior this registers is HEAD code; anchor `PENDING-A53`).
 

@@ -234,13 +234,14 @@ DescriptorNode? _arrayItemGovernor(
 ///   and is NOT this gate's question: the splice refuses it, so the gate
 ///   stays silent rather than answering one input twice.
 ///   Creating a value at an absent `const` node stays the refusal this
-///   function already gave and the D-5 group pins
+///   function already gave and the `PENDING-A52` group now pins
 ///   (`SPEC_.md` D-5 scopes its `edit: true` relaxation to `read_only`
 ///   alone). The reference lets a matching creation through and answers a
 ///   mismatching one with the validator's `const` issue: that
-///   is a PRE-EXISTING, UNREGISTERED difference on this pointer, outside
-///   C7f, and no corpus case reaches it — reported as a
-///   finding rather than changed here.
+///   difference is registered as `SPEC_.md` PENDING-A52, which KEEPS this
+///   refusal; it sits outside C7f, no corpus case reaches this
+///   pointer, and the behavior is pinned by the `PENDING-A52` group of
+///   `test/functional/adopted_engine_semantics_test.dart`, not by the corpus.
 ///   A `const` DESCENDANT of a container write is refused the same way,
 ///   but only when the document already carried it — a creation there is
 ///   left to the validator's `const` issue, matching the
@@ -377,10 +378,27 @@ bool _fixedValueRespelled(
 /// exactly one place each:
 ///
 /// * `secret`/`read_only` compare the DECODED
-///   value (`sameTreeValue`). That value-based exemption is the ratified
-///   D-6/D-5 reading, pinned by
-///   `op_set_container_untouched_readonly_child`, the A38 corpus rejections
-///   and the merge "relaxation stays LOCAL" group;
+///   value (`sameTreeValue`). That value basis is a registered
+///   divergence, `SPEC_.md` PENDING-A53, kept deliberately: the
+///   reference compares the value node's source BYTES at this
+///   gate too and refuses an unchanged-value re-spelling, which
+///   would narrow acceptance for hosts that re-serialize quoting or number
+///   spelling. It is NOT a consequence of D-5 (which scopes
+///   `read_only` CREATABILITY, an absent node) nor of D-6 (C7a comment
+///   ownership on structural edits). Attribution of the pins
+///   around this exemption, measured rather than assumed: only
+///   the merge "relaxation stays LOCAL" spelling case
+///   (`merge_scalar_conflict_test.dart`: a `read_only` `1` re-submitted
+///   as `1.0` stores, as `2` is refused) separates the value basis from a
+///   byte test. The untouched-descendant cases
+///   (`op_set_container_untouched_readonly_child`,
+///   `rej_secret_descendant_unchanged_write_without_permission`) submit a
+///   BYTE-IDENTICAL child, so they store under either reading and pin the
+///   exemption's EXISTENCE, not its basis; the A38 rejections with a
+///   genuinely changed child (`rej_readonly_descendant_write`,
+///   `rej_secret_descendant_write_without_permission`) are refused under
+///   either reading; and `rej_readonly_identical_rewrite` is the
+///   DIRECT-pointer `read_only` rung and never reaches this branch.
 /// * `const` compares the value node's SOURCE BYTES
 ///   (`_fixedValueRespelled`), which is the reference's own test and the user
 ///   ruling of 2026-12-15. A re-spelled fixed value is refused here even
@@ -425,12 +443,16 @@ void _authorizeSubmittedSubtree(
     final node = descriptor.nodeAt(path);
     if (node == null) continue;
     // A descendant the write leaves with the same value is not
-    // modified, so no protection of it is engaged. This exemption stays
-    // VALUE-based for `secret` and `read_only` on purpose: that is
-    // the ratified D-6/D-5 reading, pinned by
-    // `op_set_container_untouched_readonly_child`, the A38 corpus
-    // rejections and the merge "relaxation stays LOCAL" group. `const`
-    // asks its own, stricter question below.
+    // modified, so no protection of it is engaged. This exemption is
+    // VALUE-based for `secret` and `read_only` on purpose: the reference
+    // compares BYTES here and refuses an unchanged-value re-spelling, and
+    // keeping the value test is the registered divergence
+    // `SPEC_.md` PENDING-A53 (NOT a consequence of D-5/D-6, and not a
+    // consequence of the user's 2026-12-15 byte ruling, which was
+    // scoped to `const`). The spelling case in the merge
+    // "relaxation stays LOCAL" group is the pin that actually
+    // separates the two readings; `const` asks its own,
+    // stricter question below.
     if (!sameTreeValue(lookupStored(before, path), lookupStored(after, path))) {
       if (node.secret && !principal.has(AisetPermission.editSecret)) {
         throw AisetFailure(

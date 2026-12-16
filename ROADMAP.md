@@ -81,7 +81,7 @@ Normative text: `SPEC.md` amendments 30, 32, 33.
     unverified, never as passing (`SPEC.md` amendment 25).
 
 The upstream Python behavioral authority is reachable read-only at
-`https://github.com/DenisDx/aiset` (`main` @ `d4adb45`, 2026-11-11 — re-baselined after the Python team implemented the frozen defect batch; `cbb74c7` was the initial snapshot). The container has no push
+`https://github.com/DenisDx/aiset` (`main` @ `294f3db`, aiset `0.1.1` — the pin `fixtures/BASELINE` records after the P0-c re-pin of 2026-12-14; the earlier `d4adb45` (2026-11-11) re-baselined the frozen defect batch and `cbb74c7` was the initial snapshot). The container has no push
 credentials, so upstream is a fixed input, not a collaboration target.
 
 ## 2. The V1.0.0 completion plan

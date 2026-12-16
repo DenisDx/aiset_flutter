@@ -24,9 +24,10 @@ oracle's pass/fail counts).
   `LICENSE` file).
 - Copyright: **Copyright (c) 2026 DenisDx** (the upstream `LICENSE` notice).
 - Source: the public repository `https://github.com/DenisDx/aiset`.
-- Version used: branch `main`, commit `d4adb45cff867811e69c7439f22a9df93b0d01a9`. That commit
-  is the pin recorded in `fixtures/BASELINE`, which is the authoritative record of
-  which upstream revision this corpus describes.
+- Version used: branch `main`, commit `294f3db766c50d603db3d23de7760b23e511c5d3` (aiset
+  `0.1.1`), recorded by the P0-c re-pin of 2026-12-14; the corpus previously described
+  `d4adb45cff867811e69c7439f22a9df93b0d01a9`. The commit recorded in `fixtures/BASELINE`
+  is always the authoritative statement of which upstream revision this corpus describes.
 
 The upstream checkout is consulted only through the `AISET_PYTHON_BASELINE`
 environment variable at generation time. It is not vendored, not imported, and not required

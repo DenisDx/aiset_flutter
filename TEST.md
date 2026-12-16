@@ -78,15 +78,15 @@ and runs with `dart test`. The `aiset_storage_io` multi-process CAS tests
 **must** run under `dart test`: under `flutter test` the VM-service banner
 pollutes the worker's stdout and those cases false-fail.
 
-The expected green count of each suite (counts measured at `8f7b139`
+The expected green count of each suite (counts measured at `67bd3f6` + the p0-3e6 tail
 by this document's own run; every row is green — the `aiset_core`
 two-row split is the baseline-oracle skip, explained under the table):
 
 | Suite | Command | Expected |
 |---|---|---|
-| `packages/aiset_core` | `dart test`, baseline unset | `+2385 ~1` — GREEN (the `~1` is the sanctioned no-clone skip) |
-| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2386` — GREEN; includes the byte-for-byte corpus-generator guard with the ORACLE ON |
-| `packages/aiset_core/test/functional` | `dart test test/functional` | `+764` — GREEN |
+| `packages/aiset_core` | `dart test`, baseline unset | `+2388 ~1` — GREEN (the `~1` is the sanctioned no-clone skip) |
+| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2389` — GREEN; includes the byte-for-byte corpus-generator guard with the ORACLE ON |
+| `packages/aiset_core/test/functional` | `dart test test/functional` | `+767` — GREEN |
 | `packages/aiset_functional` | `dart test` | `+92` |
 | `packages/aiset_storage_io` | `dart test` | `+92` |
 | `packages/aiset_storage_web` | `dart test` | `+73` |
@@ -295,9 +295,9 @@ dart test test/functional     # cross-adapter suite; passes with
 | The `AuditSinkFailureListener` diagnostic that closes item 3's second half: the host hook receives the event **name** and the exception, never the payload, is not routed back to the failing sink, and a throwing listener itself cannot break the write result | `packages/aiset_core/test/functional/audit_sink_failure_diagnostic_test.dart` |
 
 After the P0-c re-pin (§2) the `aiset_core` suites are GREEN: `dart test
-test/functional` ends `+764` (0 failures), the full `dart test` ends `+2385 ~1`
+test/functional` ends `+767` (0 failures), the full `dart test` ends `+2388 ~1`
 with the baseline unset (the `~1` is the sanctioned skip of the generator's
-byte-for-byte case when `AISET_PYTHON_BASELINE` is not configured) and `+2386`
+byte-for-byte case when `AISET_PYTHON_BASELINE` is not configured) and `+2389`
 with it set, where that case PASSES — the corpus data now matches the `294f3db`
 clone. `aiset_functional` ends `+92` (hermetic, replays no baseline). Every other
 package, both examples and the whole `aiset_flutter` suite are green at the §2 counts.

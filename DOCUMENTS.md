@@ -90,7 +90,7 @@ they are disposable: the requirement that the project work without them is `SPEC
 
 | Reference | Purpose | Restrictions |
 |---|---|---|
-| `https://github.com/DenisDx/aiset` @ `d4adb45` | Python behavioral authority: modules, 436 library tests + 55 demo tests, service contract. Newest commit wins (`SPEC.md` 32) | **Read-only.** Anonymous HTTPS read works; the container has no push credentials. Its own `SPEC.md`, `SPEC.md` and `SPEC_service.md` describe the Python project, not this one, and are not governing documents here |
+| `https://github.com/DenisDx/aiset` @ `294f3db` (`fixtures/BASELINE` pin since the P0-c re-pin; `d4adb45` before it) | Python behavioral authority: modules, 436 library tests + 55 demo tests, service contract. Newest commit wins (`SPEC.md` 32) | **Read-only.** Anonymous HTTPS read works; the container has no push credentials. Its own `SPEC.md`, `SPEC.md` and `SPEC_service.md` describe the Python project, not this one, and are not governing documents here |
 | *(operator environment)* container runbook | Toolchain paths, Flutter Web and emulator startup, browser and search MCP, safety rules | Lives outside this repository and is named here without a path (`SPEC.md` 36). Applies to every project in that environment; it is not a project specification |
 | *(operator environment)* runtime topology | Resolved non-secret runtime parameters (addresses, ports, tool paths) and the helper command that prints them | **Named here without any environment path or host name (`SPEC.md` 36).** Values are read from the environment at run time, never written into this repository; agents never guess addresses and never print secret values |
 

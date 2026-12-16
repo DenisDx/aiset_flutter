@@ -567,7 +567,23 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       Verification note: the compatibility corpus cannot guard this rule
       (`describeMismatch` compares leaves with Dart `==`), so unit tests are the only pin; a
       representation-aware corpus comparator would be separate work if the user ever wants it.
-- [ ] **T-115 (in flight, final tranche)** 2026-12-14: user approved the fixture re-pin ("Да, делайте"); p0-2c (union `nullable`) + p0-3a (T-114 C3 spelling) COMMITTED (`1b10cd3`, `e07cdca`), p0-3b (C6 grammar) delivered+coordinator-verified in the working tree; **p0-3c + P0-c dispatched as one tranche** (stale-divergence closure incl. A40-as-converged, oracle-ON corpus re-pin, BOTH anchors refreshed, target: core GREEN 0 failures)., per the user's decision 2026-12-08
+- [x] **T-115 (CLOSED 2026-12-16: P0 complete)** closed by the coordinator at
+      user commit `67bd3f6 "undergoing proposal1"` after my own runs: core analyze 0,
+      `dart test` +2385 ~1 (0 failures), oracle-ON +2386 with 0 "bytes differ",
+      functional +764. Full cluster-by-cluster ledger:
+      `proposal_aiset_flutter_update1.md` "P0 ledger". One deviation from the
+      tranche plan below, deliberate and measured: P0-c refreshed the
+      `fixtures/BASELINE` anchor only — `fixtures/preservation/manifest.json` is a
+      generator INPUT (`tool/generate_corpus.dart` `_preservationCases` reads it, nothing
+      writes it; its `cbb74c7` is provenance, and the 29 identity fixtures were
+      re-verified by the oracle-ON run instead). The p0-3e6 tail is DONE and verified:
+      the `PENDING-A52` behavioral group (A52-1..3, proven RED by a rung
+      mutation, restored byte-exact) + the corrected `authorization.dart`
+      attributions (A52/A53 cited; the D-5/D-6 mis-attribution and the "D-5 group pins"
+      claim removed). My re-runs at that revision: analyze 0,
+      `dart test` **+2388 ~1**, oracle-ON **+2389** with 0 "bytes differ",
+      `test/functional` **+767**, hygiene **+8**. Awaiting the user's commit.
+- **T-115 (history, final tranche)** 2026-12-14: user approved the fixture re-pin ("Да, делайте"); p0-2c (union `nullable`) + p0-3a (T-114 C3 spelling) COMMITTED (`1b10cd3`, `e07cdca`), p0-3b (C6 grammar) delivered+coordinator-verified in the working tree; **p0-3c + P0-c dispatched as one tranche** (stale-divergence closure incl. A40-as-converged, oracle-ON corpus re-pin, BOTH anchors refreshed, target: core GREEN 0 failures)., per the user's decision 2026-12-08
       ("finish the UI reports first, then core"): **ui-3** (report1/AISET-3 `showAbsent` UI +
       report2/AISET-6 expand-all/collapse-all, ARB 239→241) → **ui-4** (report2/AISET-8 chips
       ≥44×44 hit-rect) → **ui-5** (report2/AISET-7 per-cell selection, not a global `SelectionArea`)

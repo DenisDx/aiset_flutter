@@ -1,6 +1,11 @@
 # aiset-flutter compatibility update
 
-Status: draft
+Status: in_progress (P0 COMPLETE 2026-12-16; P1-P3 not started, approve per phase)
+Approval: P0 approved and executed per the standing rule (user 2026-12-06 adopt-or-register
+per cluster; user decisions D-1..D-5 of 2026-12-06..12-15, all ratified in
+`SPEC_.md`; P0-c re-pin approved 2026-12-14 "Да, делайте"). The user closed the tail
+by committing `67bd3f6 "undergoing proposal1"` (2026-12-16), which carried the docs-truth
+pass, `SPEC_.md` PENDING-A52..A55 and the comment-only corrections.
 
 ## Scope and requirements
 
@@ -101,12 +106,16 @@ existing ASGI adapter uses the shared synchronous dispatcher.
 
 ## Implementation plan
 
-- [ ] Compare these contracts with existing Dart capabilities and agree the
-  applicable scope before changing public APIs.
+- [x] Compare these contracts with existing Dart capabilities and agree the
+  applicable scope before changing public APIs. — DONE: the P0-a analysis, the
+  D-1..D-5 decision set and the P4/P5 exclusion (user 2026-12-05) resolved
+  scope; recorded in `SPEC_.md` "adopted engine semantics" and the divergence entries.
 - [ ] Implement applicable source, storage, projection and editor changes while
-  preserving existing behavior.
+  preserving existing behavior. — IN PROGRESS: the P0 compatibility spine is
+  COMPLETE (see the P0 ledger below); this box closes with
+  P1 (source-only seam), P2 (opaque documents) and P3 (sensitive source policy).
 - [ ] Coordinate host integration and the `aiui_services` convention with their
-  respective owners.
+  respective owners. — NOT STARTED: belongs to P6, which needs its own approved proposal.
 
 ## Coordinator sync plan (draft; phases are NOT approved work — approve per phase)
 
@@ -120,12 +129,13 @@ any phase can be abandoned without poisoning the rest. Before each long or risky
 operation the coordinator appends a resume anchor to `memory/history.md` (tree md5s, suite
 state, in-flight sessions), because windows have died mid-cycle twice. Invariants re-checked at
 every checkpoint: `dart analyze` clean in all packages; `_commit(` in
-`service.dart` == 3; chrome-resource parity ARB == getters == 239; the Python clone stays
+`service.dart` == 3; chrome-resource parity ARB == getters == goldens == 261 (count grew with ui-3..ui-6;
+the gate is `test/UI1-ARB-01` per `TEST.md`); the Python clone stays
 pristine; `AGENTS.md`/`SPEC.md` untouched.
 
 | Phase | Capability (spec §) | Dart state today | Risk | Checkpoint |
 |---|---|---|---|---|
-| P0 | Compatibility re-anchor: regenerate `fixtures/BASELINE` + `fixtures/python_compat` from `0.1.1` (today `BASELINE` pins `d4adb45`, which is the known `corpus_generator_test` failure) | corpus exists; re-pin deliberately deferred by proposal_2 | low, but it **rewrites committed compatibility expectations** → needs the user's explicit approval | gate green with no skipped/-1 case |
+| P0 **DONE 2026-12-16** | Compatibility re-anchor: regenerate `fixtures/BASELINE` + `fixtures/python_compat` from `0.1.1` (at planning time `BASELINE` pinned `d4adb45`, the known `corpus_generator_test` failure) | executed: `BASELINE` now pins `294f3db766…`, `counts.total = 1128` (measured today); the re-pin was approved by the user 2026-12-14 and run with the **oracle ON** | low, but it **rewrites committed compatibility expectations** → needs the user's explicit approval — given | gate achieved: `dart test` **+2385 ~1** (the `~1` is the sanctioned skip of `corpus_generator_test`'s byte-for-byte case when `AISET_PYTHON_BASELINE` is unset — `test/corpus_generator_test.dart:14-20,57`) and **+2386, 0 failures, 0 "bytes differ"** with it set |
 | P1 | A-P1 source-only seam: storage-independent validate + edit returning a source-preserving candidate | `validateDocumentSource` already validates text without storage; `buildCandidate` is internal; no public storage-free edit | low (additive API) | P1-commit |
 | P2 | A-P6 opaque documents: arbitrary bytes, byte-exact create/read/CAS-replace, `validation authority = none`, no parsing/partial validation | `ValidationAuthority.none` exists; the storage port and `AisetStoredDocument` are **text-only** (`sourceText`) → a port extension is required | medium: touches the storage port and every adapter | P2-commit |
 | P3 | D4 / sensitive source policy: redacted source is explicitly read-only and never saveable as an original; `REDACTED` rejected in key fields (incl. template fallbacks and resolved values); encrypted values displayable without decrypting | redaction exists for value views (`views.dart`, `get_tree.dart`); **no** marker and no write rejection | medium, security-relevant | P3-commit |
@@ -352,30 +362,112 @@ still hold; they must be re-run after the pin decision.
 **the fixture repair** (`tool/pipeline_cases.dart:94` → an anchored pattern) because it is what makes the remaining signal honest; then
 **C7a** (byte-correctness, the largest code item), **C3** (merge equality), **C4** (composition revision — with the
 cross-engine SHA-256 vector checked first), **C6** (JSON5 grammar, paired with the `docs/grammars.md` rewrite),
-then the code/rule-name adoptions (**C7f**, **C7d**, **C7h**). **P0-c cannot be executed until the pending user decisions are given**: C2b
-(prefix vs `fullmatch`), C7c (`number` exact-range), C7g (depth rule name), the union-drop relaxation, and **A40 re-verification must gate P0-c** — the
-final re-pin must be regenerated with the **oracle check ON** (my scratch runs used `--skip-oracle-check`, which `TEST.md` explicitly forbids
-for a real re-baseline, and I must not hand `fixtures/` a skipped-oracle `BASELINE`).
+then the code/rule-name adoptions (**C7f**, **C7d**, **C7h**). **This blocker is CLEARED (2026-12-14/16).** Every decision it names was given and
+ratified in `SPEC_.md`: **C2b/D-1** full match (pinned: group `D-1: key_pattern governs by
+full match`); **C7c/D-2** exact-range over integer-valued `number`
+(groups `D-2: the exact range covers integer-valued number nodes`, `… a descriptor
+default obeys the same range`); **C7g/D-3** depth as a pre-write `operation` veto
+(group `D-3: depth overflow is a pre-write 'operation' veto`); the **union-drop
+relaxation/D-4** kept strict and registered as a named divergence (group
+`D-4: the union drift-drop divergence stays refused (registered)`); and **A40** re-verified
+and CLOSED as converged — `fixtures/python_compat/pipeline_views/view_effective_secret_denied.json`
+now carries the class tag `A40-closed` and **no `divergence` key** (measured today).
+P0-c ran with the **oracle check ON**: my own verification at `8f7b139` was
+`AISET_PYTHON_BASELINE=… dart test` → **+2386, 0 failures, 0 "bytes differ"**, and
+`fixtures/BASELINE` records `294f3db766…` with `counts.total = 1128` (measured today).
+The 17 stale C7b divergence blocks are gone from `resolver_effective` (measured: **0**
+fixtures there still carry a `divergence` key; **43** remain elsewhere, each an
+active registered divergence).
 
-**OPEN — found during the p0-3 review verification (coordinator, 2026-12-15), measured
-not inferred.** `authorization.dart:434` asks "was a protected descendant changed?" by **VALUE**
+**CLOSED (coordinator ruling 2026-12-16, option (b)) — originally OPEN, found during the
+p0-3 review verification (2026-12-15), measured not inferred.** `authorization.dart:434` asks "was a protected descendant changed?" by **VALUE**
 (`sameTreeValue`), while the reference `_candidate_changed_paths`/`source_of` (`service.py:2115-2126`,
 `jsonsrc.py:617`) answers for **EVERY** path by **BYTES** of the value node. Measured on the
 clone at `294f3db` (fresh store per case): a `read_only` descendant re-spelled with the same
 value (`"keep"` → `'keep'`) → **reference `Forbidden`, Dart stores**; a `secret` descendant under
 a principal that HAS `edit_secret` → both store (agree). This is NOT a p0-3 regression
-(the value branch predates C7f) and it is **NOT ratified anywhere**: `SPEC_.md` D-5 ratifies the
-*creatability of an absent `read_only` node*, not the basis of this exemption, so the code comment calling it
-"the ratified D-6/D-5 reading" is a mis-attribution (mine: I believed the comment — the rule-43 class).
+(the value branch predates C7f), and **when I found it it was ratified nowhere**: `SPEC_.md` D-5 ratifies
+the *creatability of an absent `read_only` node*, not the basis of this exemption, so the code comment
+calling it "the ratified D-6/D-5 reading" was a mis-attribution (mine: I believed the comment — the rule-43
+class). It is now registered, not ratified by the user as a requirement change: see
+`SPEC_.md` **PENDING-A53** (the user committed that entry in `67bd3f6`).
 The claim that a byte-parity change would move `op_set_container_untouched_readonly_child` is
 also NOT confirmed: that fixture submits a **byte-identical** descendant, so it
 passes either way. Real cost of parity is therefore a genuine acceptance narrowing
-(rewriting a protected descendant at all becomes refused). Options: **(a)** adopt byte-parity for
-`read_only`/`secret` too (full parity with the ratified reference target + consistency with
-the user's D-3 ruling; my recommendation), or **(b)** keep value-semantics and register a NAMED
-divergence (precedent: D-4 strictness in one direction). Behavior unchanged pending the user's decision;
-until decided this stays an unratified discrepancy, NOT a requirement, so it is deliberately not in
-`SPEC_.md`.
+(rewriting a protected descendant at all becomes refused). Options were: **(a)** adopt byte-parity for
+`read_only`/`secret` too (full parity with the ratified reference target; my recommendation at
+the time), or **(b)** keep value-semantics and register a NAMED divergence (precedent: D-4
+strictness in one direction).
+
+**Ruling: (b).** `SPEC_.md` **PENDING-A53** is the authoritative record; the
+recommendation of (a) is **withdrawn**. Reasons, in order of weight: (i) option (a) is not a
+sync fix but a NEW product requirement — it narrows acceptance so that ANY rewrite
+of a protected descendant, value unchanged, is refused; the standing P0 rule authorizes adopting a
+reference behavior or registering a divergence, and registering (b) is what that rule
+prescribes when keeping implemented behavior; (ii) the ratified D-3 ruling of 2026-12-15 is scoped to
+the `const` boundary, so it does not extend here — the two gates now answer different questions
+on purpose (value for `read_only`/`secret`, source bytes for `const`), and `SPEC.md` §12's
+"affected descendants" wording does not decide the basis of the test; (iii) hosts that
+re-serialize a whole object with different quoting or number spelling would start being refused, which
+is the compatibility cost we are not taking for free.
+Also corrected here, from my own measurements: the earlier claim that
+`op_set_container_untouched_readonly_child` corroborates value-semantics is **not valid as
+discriminating evidence** — that fixture submits a byte-identical protected descendant, so it
+passes under either reading (it evidences only that an untouched `read_only` child does not block a
+container write). And the code comment calling the exemption "the ratified D-6/D-5 reading" was
+a mis-attribution (D-6 = C7a source-preservation, D-5 = absent-`read_only` creatability); the
+comment is corrected in p0-3e6 to point at PENDING-A53. The shape stays
+**not corpus-visible**; the A52 sibling gap (the absent-`const` direct write) received its
+missing behavioral pin in the same round.
+
+### P0 ledger — COMPLETE (coordinator, 2026-12-16; every row verified against disk)
+
+The two-sided greenness criterion above reached 0 on both sides at P0-c, and the
+tail (docs truth + `SPEC_.md` A52..A55 + comment corrections) is the user's commit
+`67bd3f6 "undergoing proposal1"`. Cluster dispositions:
+
+| Cluster | Decision | Where it lives (verified today) |
+|---|---|---|
+| C1/C2 (`fileUnchanged`, extra `key_pattern` issue) | NOT a divergence — our own generator bug | `tool/pipeline_cases.dart:94` is `"^w.*"` (measured); the 45 pipeline/view artifacts vanished with a valid document |
+| C2b / **D-1** key_pattern full match | ADOPTED | `descriptor/grammar.dart:206` (`^(?:$pattern)$`, doc cites D-1); group `D-1: key_pattern governs by full match` |
+| C3 bool/int merge equality | ADOPTED | `SPEC_.md` C3 bullet; groups in `merge_scalar_conflict_test.dart` |
+| C3 scope int-vs-`1.0` | ADOPTED (user 2026-12-08) | implemented: `merge/base_update.dart` `valuesDiffer` `sameKind` branch — a differing numeric KIND is a conflict and `preference` decides; `sameScalarValue`/`sameTreeValue` untouched (test `sameTreeValue still calls 1 and 1.0 one value`); pinned `test('int base against double update')` (:88) |
+| C4 descriptor composition revision | ADOPTED (Dart bug fixed + re-pin together) | `descriptor/compile.dart:366` `compositionRevision(source, typedefSources, fragments)`; group `composition revision (C4)`; the cross-engine SHA-256 vector prerequisite passed at the oracle-ON re-pin |
+| C6 JSON5 grammar frontier | ADOPTED (+ explicit non-adoption of brace-depth templates) | p0-3b/p0-3e in `8f7b139`; `test/json5_grammar_c6_test.dart` (38 = 23 `test` + 15 `characterize`) + `test/errors_test.dart` (19); `docs/grammars.md` §4 rewritten |
+| C7a source-byte correctness | ADOPTED (D-6) | removal geometry + ownership in `json5/mutations.dart`; the three user-committed pins were re-blessed with the user's approval (the p0-2 stages recorded in `TODO.md` T-115): `test/functional/import_policies_test.dart:268` now pins that an own-line comment **goes with** the member it documents (measured), and the stale F6 constant from the `d4adb45` era no longer appears in `test/functional/preservation_pipeline_test.dart` (`grep c6942c6d` → 0 hits, measured); the suite is green at the counts below, which is the actual guard |
+| C7b 17 stale divergence blocks | CLOSED as converged at the re-pin | `grep '"divergence"' fixtures/python_compat/resolver_effective` → **0**; A40 likewise — `view_effective_secret_denied.json` has `divergence: null` and class `A40-closed`; 14 `*-closed` tags in total record the anchors |
+| C7c / **D-2** exact-range over integer-valued `number` | ADOPTED | `validator/validate.dart:141-143` (`exact_range`), `numbers.dart:122 withinExactRange`, `compile.dart:832/842`; groups `D-2: …` (:254/:312/:400); `docs/grammars.md` §2.3 rule 3 |
+| C7d union-null rule name (`nullable` → `union`) + re-anchor | ADOPTED (+ user variant-A amendment: the union's own `nullable` flag governs a null) | group `C7d: a union with no null-admitting alternative reports 'union'` + `UNION-NULL: …` + the `SPEC_.md` entry "Union null governance"; `validate.dart:122` keeps `nullable` ONLY for a non-union node, `:371` emits `union` for an aggregated miss |
+| C7f / **D-3** const write boundary | ADOPTED, byte-parity finalized in p0-3e | `pipeline/authorization.dart` tri-state `_changesFixedValue` / `_fixedValueRespelled` / `_refuseFixedValue` ×6; group `C7f: a changed 'const' value is refused FORBIDDEN` (U1..U6 + U1b/U-batch/U-spell/U-pad); 16 D5 characterization cases |
+| C7g / **D-3** depth overflow rule name | ADOPTED (pre-write `operation` veto) | `pipeline/candidate.dart:143-154`; group `D-3: depth overflow is a pre-write 'operation' veto` |
+| C7h provenance wire shape `variables[]` | ADOPTED | `resolver/provenance.dart`; group `C7h: provenance records every contributing reference` |
+| C8 move target container validation | ADOPTED (my P0-1 recommendation accepted) | `json5/mutations.dart:161-171` — a cross-array move throws (`'A move must reorder items within the same array'`), and the catalog no longer describes the old laxness as the point; `SPEC_.md` C8 bullet |
+| Union drift-drop relaxation | **DIVERGENCE registered (D-4: keep strict)** | group `D-4: the union drift-drop divergence stays refused (registered)`; `SPEC_.md` "deliberate divergence on union drift-drop" |
+| Absent-`read_only` creatability inconsistency | **D-5: adopted `edit: true`** | group `D-5: an absent read_only child is creatable and reports edit:true` |
+| Direct write at a declared-absent `const` | **DIVERGENCE registered — PENDING-A52** | `authorization.dart` absent-const rung; pinned by the `PENDING-A52` group `A52-1..3` (p0-3e6) — proven RED by removing the rung, restored byte-exact; reference `294f3db` STORES the matching creation and answers a mismatch with `VALIDATION_ERROR` + `const@…` (measured twice, independently) |
+| Re-spelling a protected descendant (value vs bytes) | **DIVERGENCE registered — PENDING-A53** (ruling above, option (b)) | `authorization.dart` (:381/:430 corrected in p0-3e6 to cite A53, not D-6/D-5) |
+| `getTree remove_child` reading | **DIVERGENCE registered — PENDING-A54** (kept our KEYS reading) | `pipeline/get_tree.dart` projection + `SPEC_.md` entry with the measured discriminator |
+| Inline-container splice layout after C6 (was D5) | **DIVERGENCE registered — PENDING-A55** (layout-only, all outputs round-trip) | `mutations.dart` `_appendAfterUnseparated` doc; `docs/grammars.md` §4.6; 16 characterization cases |
+| Template brace-depth scan (4th reference class) | **NOT adopted** — explicit scope note | `SPEC_.md` C6 bullet; pinned as a non-goal in `json5_grammar_c6_test.dart`; `parser.dart` still ends the token at the first `}` |
+
+**Verification state of the P0 close.** At `67bd3f6` (post-commit, tree clean):
+core `dart analyze` → `No issues found!`; full `dart test` (baseline unset) → **+2385 ~1,
+0 failures** (the `~1` is the sanctioned no-clone skip); with
+`AISET_PYTHON_BASELINE` → **+2386, 0 failures, 0 "bytes differ"**;
+`dart test test/functional` → **+764**; `repository_hygiene_test` → **+8** (re-run after
+my `TEST.md`/`DOCUMENTS.md` prose edits). These are my own runs, not a subagent's
+report; after the p0-3e6 tail they are **+2388 ~1** / **+2389** (0 "bytes differ") /
+**+767**, with `dart analyze` and `repository_hygiene_test` re-run green. Flutter was not re-run in this tail (nothing here touches a flutter file).
+
+**Residual, deliberately carried past P0:** the A52/A53/A54/A55 shapes remain outside the
+corpus by design (each entry says so) — A52 is now pinned by unit tests instead
+(`PENDING-A52` group, `A52-1..3`, added in p0-3e6 together with the corrected
+`authorization.dart` attributions; my `SPEC_.md` A52 entry records the pin and the
+mutation proof); the `read_only`/`secret` value-vs-byte basis (A53) has exactly ONE
+discriminating pin in the tree — the merge "relaxation stays LOCAL" spelling case, which p0-3e6
+measured and named while correcting my own over-broad citation;
+`docs/grammars.md` §2.4's Web-decode gap is documented, not closed (a parser change + a
+Web-compiled regression test); `nodes.dart`'s former `TODO(S1-G)` markers are gone (D-2 landed).
 
 Sequencing rules. P0 → P1 → P2 → P3 is the core-parity spine; P4/P5 are **out of scope**
 (user decision 2026-12-05, recorded in `SPEC_.md`) and are not implemented in Dart. Each

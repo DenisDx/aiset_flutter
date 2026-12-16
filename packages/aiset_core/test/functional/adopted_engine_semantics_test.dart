@@ -40,6 +40,10 @@
 ///   both gates reading the document as it stands at their own
 ///   operation.
 /// * **C7h provenance records every contributing reference.**
+/// * **PENDING-A52 a direct write at a declared-but-ABSENT `const` is
+///   refused `FORBIDDEN`.** The registered divergence (`SPEC_.md`) that the
+///   C7f bullet leaves open: creation of a fixed value is
+///   refused here where the reference stores a matching one.
 ///
 /// Hermetic: no fixture file, no Python clone, no `AISET_PYTHON_BASELINE`.
 library;
@@ -1399,6 +1403,118 @@ void main() {
           reason: 'the sibling change is what the batch came for');
       expect(identical.$5, contains('cfix:  "C"'),
           reason: 'and the untouched fixed value keeps its own bytes');
+    });
+  });
+
+  group('PENDING-A52: a direct write at a declared-but-ABSENT const is refused',
+      () {
+    // `SPEC_.md` "Direct write at a declared-but-absent `const`: Dart
+    // refuses creation where the reference creates" (anchor
+    // PENDING-A52). C7f decided what happens to a fixed value that is
+    // PRESENT; this is the case C7f does NOT cover — the descriptor
+    // declares `const` but the document does not carry the key yet, so a
+    // `set` here is a CREATION. The reference
+    // creates the node when the submitted value matches and answers a
+    // mismatch with the validator's `const` issue; this engine refuses
+    // both with FORBIDDEN, because the capability surface already
+    // promises that (`edit: false`, `add: false` for an absent
+    // `const`, pinned by the D-5 group) and a tree that offered the
+    // write while the gate refused it is the F-V2B class of split this
+    // file exists to prevent.
+    //
+    // Measured on the executed baseline `294f3db` (fresh store per case):
+    // matching `"nope"` -> stored; mismatching `"bad"` ->
+    // `VALIDATION_ERROR` with a `const@/box/fixed` issue; an absent
+    // NON-const sibling -> stored. The last row is what makes
+    // cases 1-2 about `const` rather than about absence.
+    //
+    // Hermetic: no fixture file, no Python clone, no
+    // `AISET_PYTHON_BASELINE`.
+    const a52Descriptor = '{ descriptor_version: "1.0", project: "p",'
+        ' config_version: "1", root: { type: "object", children: {'
+        ' box: { type: "object", children: {'
+        '   fixed: { type: "string", const: "nope" },'
+        '   other: { type: "string" } } } } } }';
+    const a52Source = '{ box: { other: "here" } }';
+
+    Future<(bool stored, String? code, String message, List<String> rules,
+        String storedText)> set(String path, String valueText) async {
+      final storage = AisetMemoryStorage(initialText: a52Source);
+      final service = AisetService()
+        ..register(AisetDocumentRegistration(
+          documentId: 'cfg',
+          storage: storage,
+          descriptorSource: a52Descriptor,
+        ));
+      final pair =
+          (await service.load('cfg', principal: Principal.demo())).revisionPair;
+      final result = await service.applyOperations('cfg', [
+        AisetOperation(
+            kind: AisetOperationKind.set, path: path, valueText: valueText),
+      ], expected: pair, principal: Principal.demo());
+      return (
+        result.stored,
+        result.failure?.code,
+        result.failure?.message ?? '',
+        [for (final issue in result.issues) '${issue.rule}@${issue.path}'],
+        // A null here would make every byte assertion vacuous.
+        storage.text!,
+      );
+    }
+
+    test('A52-1: creating the fixed value with a MATCHING text is refused',
+        () async {
+      // The half the reference ACCEPTS. A registered
+      // divergence must be pinned on the side that
+      // diverges, or the registration has nothing behind it.
+      final (stored, code, message, rules, text) =
+          await set('/box/fixed', '"nope"');
+      expect(stored, isFalse,
+          reason: 'PENDING-A52: an absent `const` is not a creatable slot');
+      expect(code, equals(AisetErrorCode.forbidden),
+          reason: 'the boundary refusal, and not the validator\'s answer');
+      expect(message, contains('has a fixed value'));
+      expect(message, contains('/box/fixed'),
+          reason: 'SEC-01: the refusal names the pointer');
+      expect(message, isNot(contains('nope')),
+          reason: 'and never the submitted value');
+      expect(rules, isEmpty, reason: 'the gate answers before the validator');
+      expect(text, equals(a52Source),
+          reason: 'a refused batch stores nothing');
+    });
+
+    test('A52-2: a MISMATCHING text is refused by the gate, not by the '
+        'validator\'s `const` issue', () async {
+      // The discriminator that makes case 1 meaningful: had this rung not
+      // fired, the value would simply have been wrong and the
+      // validator would have reported it. The reference answers exactly
+      // that way (`VALIDATION_ERROR` + `const@/box/fixed`), so this
+      // assertion is the registered difference stated as a test.
+      final (stored, code, message, rules, text) =
+          await set('/box/fixed', '"bad"');
+      expect(stored, isFalse);
+      expect(code, equals(AisetErrorCode.forbidden),
+          reason: 'NOT VALIDATION_ERROR: the write gate owns this answer');
+      expect(message, contains('has a fixed value'));
+      expect(rules, isEmpty,
+          reason: 'no `const` issue is reported, so this is provably '
+              'not the validator\'s rejection');
+      expect(text, equals(a52Source));
+    });
+
+    test('A52-3: an absent NON-const sibling pointer still stores', () async {
+      // The non-vacuity control for cases 1-2: the same
+      // mechanism (a declared child the document does not carry) is
+      // accepted for an ordinary key, so the refusal above comes
+      // from the `const` rung and not from absence. Measured the same
+      // way in the reference, which also stores here.
+      final (stored, code, message, rules, text) =
+          await set('/box/other', '"there"');
+      expect(stored, isTrue, reason: 'creation at an ordinary key: $message');
+      expect(code, isNull);
+      expect(rules, isEmpty);
+      expect(text, equals('{ box: { other: "there" } }'),
+          reason: 'the value lands, and nothing else moves');
     });
   });
 }
