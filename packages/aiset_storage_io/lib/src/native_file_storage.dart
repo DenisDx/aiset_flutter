@@ -116,14 +116,20 @@ final class AisetNativeFileSettings {
   final AisetDurability? durability;
 }
 
-/// The native-file adapter: the [AisetStorage] port plus the optional
-/// [AisetBackupChain] surface, over one document file.
+/// The native-file adapter: the [AisetStorage] port plus the byte
+/// port [AisetOpaqueStorage] plus the optional [AisetBackupChain]
+/// surface, over one document file.
+///
+/// The two ports share one lock, one quota and one replace path, so
+/// an opaque blob gets exactly the durability and CAS guarantee the
+/// text document has; the only difference is that the
+/// opaque path never runs the UTF-8 codec.
 ///
 /// A freshly constructed adapter begins in a new editing session,
 /// like the baseline's fresh `Store` object (`backup_done = False`):
 /// the first committed write rotates the session-start bytes into the
 /// chain, and no later write in this session does again.
-final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
+final class AisetNativeFileStorage implements AisetStorage, AisetOpaqueStorage, AisetBackupChain {
   /// Opens the adapter for [documentPath]. The parent directory need
   /// not exist yet: the first committed write creates it, like the
   /// baseline. [onAudit], when given, receives the adapter's own
@@ -217,6 +223,10 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
       // The file stores whatever it is given; the library validates
       // locally, and that is not server-side protection.
       validationAuthority: ValidationAuthority.none,
+      // The same file, read and written as a byte blob that is
+      // never decoded, is what [AisetOpaqueStorage]
+      // offers over the identical lock, quota and durability path.
+      supportsOpaque: true,
       note:
           'native_file: cross-process CAS under a sidecar lock; isolates '
           'of one process must share one adapter per document; no change '
@@ -424,6 +434,116 @@ final class AisetNativeFileStorage implements AisetStorage, AisetBackupChain {
     // mark on the first save (verified by execution).
     return _atomicReplace(bytes);
   }
+
+  // -- the opaque port ---------------------------------------------------------
+
+  /// Reads the document as the byte blob of `spec_aiset_extensions.md`
+  /// A-P6: the file's bytes, verbatim, with no codec between the disk
+  /// and the caller.
+  ///
+  /// This is [read] with the `_decodeOrReport` step removed, and that
+  /// removal is the whole point — for an opaque body, bytes that are not
+  /// valid UTF-8 are a perfectly good encrypted vault, not the
+  /// `STORAGE_ERROR` the text port answers for them (A44). The
+  /// [Limits.maxFileSize] quota is enforced over the raw bytes, the same
+  /// precondition the text read applies.
+  ///
+  /// Outcomes mirror the port: no file is a thrown `NOT_FOUND`, an
+  /// unreadable file a thrown `STORAGE_ERROR` (never an absent
+  /// document, STO-05).
+  @override
+  Future<AisetOpaqueDocument> readBytes() async {
+    final bytes = await _readCurrentBytes();
+    if (bytes == null) {
+      throw AisetFailure(
+        AisetErrorCode.notFound,
+        'The document is not stored yet',
+        detail: 'no file at the registered location',
+      );
+    }
+    if (bytes.length > settings.limits.maxFileSize) {
+      throw AisetFailure(
+        AisetErrorCode.payloadTooLarge,
+        'The opaque document exceeds the ${settings.limits.maxFileSize}-byte limit',
+        detail: '${bytes.length} bytes',
+      );
+    }
+    return AisetOpaqueDocument(
+      bytes: bytes,
+      revision: sourceRevisionOfBytes(bytes),
+      metadata: const {'storage': 'native_file'},
+    );
+  }
+
+  /// Writes [bytes] over the file if the stored revision is still
+  /// [expectedRevision] (`AisetOpaqueStorage.compareAndSwapBytes`).
+  ///
+  /// The critical section is the text path's [_casLocked] — the same
+  /// single lock acquisition, the revision check inside it, the
+  /// one-rotation-per-session backup rule and the durability-ordered
+  /// atomic replace. Only the codec is absent: nothing here decodes
+  /// the current file or re-encodes the candidate, so an opaque write
+  /// lands byte-for-byte and a stale expectation refuses without
+  /// touching the file.
+  ///
+  /// The quota is checked before the lock is taken, so an oversized blob
+  /// can neither reach the file nor rotate a backup slot.
+  @override
+  Future<AisetCommitResult> compareAndSwapBytes({
+    required String expectedRevision,
+    required List<int> bytes,
+  }) async {
+    // DECISION(port-contract), in its byte form: a blank expected
+    // revision is the adapter's own precondition complaint, exactly as
+    // [compareAndSwap] answers it for text — `rejected`, zero bytes
+    // touched, never an unconditional overwrite.
+    if (expectedRevision.trim().isEmpty) {
+      return const AisetCommitResult(
+        AisetCommitStatus.rejected,
+        detail: 'a conditional write requires the expected revision',
+      );
+    }
+    final blob = _opaqueBlob(bytes);
+    if (blob.length > settings.limits.maxFileSize) {
+      return AisetCommitResult(
+        AisetCommitStatus.rejected,
+        detail: 'the opaque blob exceeds the ${settings.limits.maxFileSize}-byte limit',
+      );
+    }
+    return lock.hold(() => _casLocked(expectedRevision: expectedRevision, bytes: blob));
+  }
+
+  /// Stores [bytes] as the document's initial blob only if the file is
+  /// absent (`AisetOpaqueStorage.createIfAbsentBytes`, `SPEC.md`
+  /// amendment 11 create-if-absent).
+  ///
+  /// [_createIfAbsentLocked] is the text create's own critical section:
+  /// the exists-check and the create under one lock acquisition, so two
+  /// processes launching for the first time converge on the winner's
+  /// bytes and the loser reports [AisetCommitStatus.alreadyExists] with
+  /// its revision. An opaque create rotates no backup slot and
+  /// leaves the rotation armed, as the text create does.
+  @override
+  Future<AisetCommitResult> createIfAbsentBytes(List<int> bytes) async {
+    final blob = _opaqueBlob(bytes);
+    if (blob.length > settings.limits.maxFileSize) {
+      return AisetCommitResult(
+        AisetCommitStatus.rejected,
+        detail: 'the initial blob exceeds the ${settings.limits.maxFileSize}-byte limit',
+      );
+    }
+    return lock.hold(() => _createIfAbsentLocked(bytes: blob));
+  }
+
+  /// The candidate bytes as the write internals take them: a
+  /// `Uint8List` holding exactly the caller's bytes.
+  ///
+  /// A copy is taken when the caller handed a plain list, so a later
+  /// mutation of that list cannot change what the adapter believes it
+  /// wrote. No conversion of the CONTENT happens here: that is what
+  /// keeps the opaque path byte-exact.
+  Uint8List _opaqueBlob(List<int> bytes) =>
+      bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
 
   /// The temp-file-plus-rename replace, under the caller-held lock: hidden
   /// `.name.pid.attempt.tmp` in the SAME directory, write, flush,

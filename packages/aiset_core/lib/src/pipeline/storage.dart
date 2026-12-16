@@ -57,6 +57,7 @@ final class AisetStorageCapabilities {
     required this.loadLkg,
     required this.changeNotifications,
     this.validationAuthority = ValidationAuthority.descriptor,
+    this.supportsOpaque = false,
     this.note = '',
   });
 
@@ -94,6 +95,18 @@ final class AisetStorageCapabilities {
 
   /// How much of the validation this backend performs.
   final ValidationAuthority validationAuthority;
+
+  /// Whether this adapter also implements [AisetOpaqueStorage], i.e.
+  /// whether it can store and hand back a byte blob the pipeline never
+  /// parses (`spec_aiset_extensions.md` A-P6).
+  ///
+  /// The default is false, so an adapter that has not opted in says so,
+  /// and an opaque registration backed by such an adapter is refused
+  /// rather than quietly routed through the text port. This flag — not
+  /// [validationAuthority], which several text adapters already report as
+  /// [ValidationAuthority.none] — is what tells an opaque-capable
+  /// store apart.
+  final bool supportsOpaque;
 
   /// A short, value-free note about a limitation, shown by the UI
   /// instead of a silent downgrade.
@@ -319,4 +332,94 @@ abstract interface class AisetStorage {
   /// reached at all likewise throws `STORAGE_ERROR`: an unavailable
   /// store is never an absent document (STO-05).
   Future<AisetCommitResult> createIfAbsent(String sourceText);
+}
+
+/// One opaque read result: the exact stored bytes and the revision
+/// computed over them (`spec_aiset_extensions.md` A-P6).
+///
+/// The parallel of [AisetStoredDocument] for a body the pipeline never
+/// interprets. There is no text field on purpose: arbitrary bytes
+/// (an encrypted vault blob included) cannot be carried losslessly in a
+/// Dart `String`, and any conversion would be a parse the
+/// A-P6 contract forbids.
+final class AisetOpaqueDocument {
+  /// Creates an opaque read result.
+  const AisetOpaqueDocument({
+    required this.bytes,
+    required this.revision,
+    this.loadedFrom = 'file',
+    this.metadata = const {},
+  });
+
+  /// The stored bytes, verbatim: the adapter neither decodes nor
+  /// re-encodes them.
+  final List<int> bytes;
+
+  /// The revision the adapter computed for those bytes, with
+  /// [sourceRevisionOfBytes] in the built-in adapters so an opaque
+  /// revision and a text revision of the same bytes agree.
+  final String revision;
+
+  /// Where it came from, the same per-load provenance token as
+  /// [AisetStoredDocument.loadedFrom] and NOT the coarse
+  /// [StorageMode] the capabilities declare.
+  final String loadedFrom;
+
+  /// Permitted metadata. Physical secret paths are never part of it
+  /// (`SPEC.md` amendment 10).
+  final Map<String, Object?> metadata;
+
+  @override
+  String toString() => 'AisetOpaqueDocument(@ $revision, $loadedFrom)';
+}
+
+/// The byte port an opaque document writes and reads through
+/// (`spec_aiset_extensions.md` A-P6: "its bytes are not parsed or
+/// validated by aiset").
+///
+/// This is deliberately a SEPARATE interface rather than more members on
+/// [AisetStorage]: a text adapter gains nothing by it, and the capability
+/// [AisetStorageCapabilities.supportsOpaque] says honestly whether an
+/// adapter implements it. An opaque document has no schema, so
+/// [AisetStorageCapabilities.validationAuthority] is
+/// [ValidationAuthority.none] for its store: the library checks size and
+/// the revision protocol and NOTHING else, and never presents a
+/// partial check as validation.
+///
+/// The semantics mirror [AisetStorage] exactly, one level
+/// down (the same words apply with bytes for text):
+///
+/// * [readBytes] returns the stored bytes and the revision computed for
+///   them. A document that is not stored throws `NOT_FOUND`; a store that
+///   cannot be reached throws `STORAGE_ERROR` — an unavailable backend is
+///   never an absent document (STO-05).
+/// * [compareAndSwapBytes] writes only while the stored revision is still
+///   [expectedRevision] and reports [AisetCommitStatus.revisionConflict]
+///   or [AisetCommitStatus.rejected] without touching a byte.
+/// * [createIfAbsentBytes] stores the initial blob only while the document is
+///   absent, reporting [AisetCommitStatus.alreadyExists] with the EXISTING
+///   revision otherwise, exactly as [AisetStorage.createIfAbsent].
+/// * [capabilities] is the truth about what the adapter can promise, and
+///   must declare `supportsOpaque: true`.
+///
+/// Every write enforces [Limits.maxFileSize] before anything is stored; a
+/// blob over the limit is refused and the previous state stays intact.
+abstract interface class AisetOpaqueStorage {
+  /// The declared guarantees of this adapter, `supportsOpaque: true` included.
+  AisetStorageCapabilities get capabilities;
+
+  /// Reads the current bytes and revision.
+  Future<AisetOpaqueDocument> readBytes();
+
+  /// Writes [bytes] if the stored revision is still [expectedRevision].
+  Future<AisetCommitResult> compareAndSwapBytes({
+    required String expectedRevision,
+    required List<int> bytes,
+  });
+
+  /// Stores [bytes] as the document's initial blob, but ONLY if the
+  /// document is currently absent. The bytes are never interpreted:
+  /// whatever is handed here is what [readBytes] later returns,
+  /// byte for byte.
+  Future<AisetCommitResult> createIfAbsentBytes(List<int> bytes);
 }

@@ -125,7 +125,19 @@ pristine. Agents never run git write operations: every checkpoint below is a
 commit/tag the user makes.
 
 Checkpoint discipline. Each phase ends with the tree green and is a separate commit, so
-any phase can be abandoned without poisoning the rest. Before each long or risky
+any phase can be abandoned without poisoning the rest.
+**Batching method (user directive 2026-12-16, supersedes the one-commit-per-phase
+default BELOW for this batch only):** the user asked to do a
+**larger code section per iteration and verify once**, to save the repeated
+*full-suite* gates. Accordingly **P2 + P3 are implemented as sequential focused coder
+rounds but share ONE consolidated verification** (full core+oracle+all sibling suites,
+reviewer, tester, documenter) run once after both land, ending in ONE user commit.
+This relaxes the "abandonable per-phase commit" property for P2/P3
+(bisect surface becomes 2 phases wide); MITIGATION: each phase's tests
+live in its own file with a phase-prefixed group (`P2 …`, `P3 …`) so a failure localizes
+without bisecting, and a cheap targeted check (analyze + the just-changed files' suites)
+still runs after EACH round to stop compounding errors — only the EXPENSIVE full battery is
+deferred to the end. The design/requirements rows below are unchanged. Before each long or risky
 operation the coordinator appends a resume anchor to `memory/history.md` (tree md5s, suite
 state, in-flight sessions), because windows have died mid-cycle twice. Invariants re-checked at
 every checkpoint: `dart analyze` clean in all packages; `_commit(` in
@@ -136,12 +148,197 @@ pristine; `AGENTS.md`/`SPEC.md` untouched.
 | Phase | Capability (spec §) | Dart state today | Risk | Checkpoint |
 |---|---|---|---|---|
 | P0 **DONE 2026-12-16** | Compatibility re-anchor: regenerate `fixtures/BASELINE` + `fixtures/python_compat` from `0.1.1` (at planning time `BASELINE` pinned `d4adb45`, the known `corpus_generator_test` failure) | executed: `BASELINE` now pins `294f3db766…`, `counts.total = 1128` (measured today); the re-pin was approved by the user 2026-12-14 and run with the **oracle ON** | low, but it **rewrites committed compatibility expectations** → needs the user's explicit approval — given | gate achieved: `dart test` **+2385 ~1** (the `~1` is the sanctioned skip of `corpus_generator_test`'s byte-for-byte case when `AISET_PYTHON_BASELINE` is unset — `test/corpus_generator_test.dart:14-20,57`) and **+2386, 0 failures, 0 "bytes differ"** with it set |
-| P1 | A-P1 source-only seam: storage-independent validate + edit returning a source-preserving candidate | `validateDocumentSource` already validates text without storage; `buildCandidate` is internal; no public storage-free edit | low (additive API) | P1-commit |
+| P1 | A-P1 source-only seam: storage-independent validate + edit returning a source-preserving candidate | `validateDocumentSource` validates text but needs a registered, storage-backed document; `buildCandidate` is already public yet requires an `AisetDocumentRegistration` whose `storage` is a **required** ctor param → no registration-free edit entry point (measured at `1d4f4da`, see the P1 design section) | low (additive API) | P1-commit |
 | P2 | A-P6 opaque documents: arbitrary bytes, byte-exact create/read/CAS-replace, `validation authority = none`, no parsing/partial validation | `ValidationAuthority.none` exists; the storage port and `AisetStoredDocument` are **text-only** (`sourceText`) → a port extension is required | medium: touches the storage port and every adapter | P2-commit |
-| P3 | D4 / sensitive source policy: redacted source is explicitly read-only and never saveable as an original; `REDACTED` rejected in key fields (incl. template fallbacks and resolved values); encrypted values displayable without decrypting | redaction exists for value views (`views.dart`, `get_tree.dart`); **no** marker and no write rejection | medium, security-relevant | P3-commit |
+| P3 | D4 / sensitive source policy: redacted source is explicitly read-only and never saveable as an original; `REDACTED` rejected in key fields (incl. template fallbacks and resolved values); encrypted values displayable without decrypting | **MEASURED-DOWN 2026-12-16:** the "never saveable as original" half is ALREADY satisfied — Dart has no redacted-STRING surface (`REDACTED` grep=0) and `AisetSnapshot.sourceText` REFUSES rather than redacts (`principal.dart:224`); encrypted-display is covered by P2 opaque `readBytes`. Only the `REDACTED`-in-key-field write rung is real work | **small** (was "medium"; see the P3 design section) | P3-commit |
 | ~~P4~~ | ~~A-P2 per-principal/tenant resolution + A-P4 principal-specific descriptor views~~ | **EXCLUDED by user decision 2026-12-05** — Python/host-specific (`hosted.py`), not a core capability; recorded in `SPEC_.md`. A Dart host composes it from existing primitives (a distinct `AisetStorage` per tenant; descriptor `read_only`). | — | — |
 | ~~P5~~ | ~~A-P3 layered composition (user/published/private, per-layer revisions, mixed-layer rejection)~~ | **EXCLUDED by the same decision** — recorded in `SPEC_.md`. The existing `SPEC.md` §7 mounted-layers model stays as-is and is not extended toward the Python model. | — | — |
 | P6 | Part B Dart-specific: A-F1 composed `AppConfig` with a routed remote branch + honest two-phase partial-save and idempotent retry; A-F2 encrypting storage codec (`aiset_vault_v1`, scrypt n=32768/r=8/p=1, aes-256-gcm, key never to the server); A-F3 token-supplying remote adapter (omit `Authorization` when no token; run the 401 flow exactly once per session); A-F4 the `aiui_services` path convention | `aiset_remote` has profiles and static `headers` (auth is already host-supplied) but no token/refresh/401 lifecycle; no crypto dependency; no composed-multi-storage document | high: adds a cryptographic dependency and cross-implementation vectors | separate approved proposal, then its own loop |
+
+### P1 design — the string-based source seam (approved by the user 2026-12-16 "Да, продолжайте по плану")
+
+Requirement text: `spec_aiset_extensions.md` A-P1 (reference clone, read-only): operations that take and
+return the JSON5 **body as a plain string** without touching storage; the host owns persistence and
+revision/CAS; existing stores and APIs keep working with no regression.
+
+Measured premises (coordinator, `1d4f4da`, quoted from disk):
+
+* `buildCandidate` is **already public** (`aiset_core.dart:231`) and returns the already-public
+  `CandidateOutcome` (:218). Its body never reads `registration.storage`
+  (`candidate.dart:127-200`): the only registration fields it uses are `documentId`,
+  `descriptor`, `resolver`, `layers`.
+* `AisetDocumentRegistration` (`principal.dart:103-119`) makes `storage` a **required** positional-style
+  parameter, so a host holding only descriptor text + source text cannot construct it without fabricating
+  an `AisetStorage` (`AisetMemoryStorage` is exported, so the workaround exists — but it is
+  undocumented, and it hands a caller a storage object that the seam must never use).
+* The proposal's own P1 table row says "`buildCandidate` is internal" — **stale**; corrected
+  by the ledger note below. The gap that remains is the **registration requirement**, not visibility.
+* `validateDocumentSource` (`service.dart:996-1035`) is NOT the A-P1 seam: it resolves
+  `registrationOf(documentId)` and reports `revision`/`descriptorRevision` from `_states`/`_reload`, so it is bound to
+  a registered, storage-backed document.
+* `applyOperations(..., dryRun: true)` (`service.dart:706+`) is the closest existing preview, and it is the
+  consistency oracle for this phase: same engine, same candidate, plus a projection
+  (`_candidateForPrincipal`) and revision bookkeeping the source seam must not fake.
+
+Design decision (the whole point of the phase: **one engine, no second implementation**):
+
+1. Both seam entry points live **inside `lib/src/pipeline/candidate.dart`**, which is
+   `part of 'pipeline.dart'` (`candidate.dart:1`) — the **same Dart library** as `_resolveAndValidate`
+   (candidate.dart:275) and `_applyAuthorized` (**defined in `authorization.dart:59`, same
+   library**). Library privacy makes this the only honest placement: a new
+   file or a `package:`-level wrapper could not reach those private helpers and
+   would have to **reimplement** the candidate pipeline — the failure mode this phase must avoid. Consequence:
+   `aiset_core.dart:180` exports `src/pipeline/pipeline.dart` with a **`show` list**, so the two new names must be
+   added there explicitly (that list is also the audit trail of the public surface).
+2. The seam takes the same inputs the host already holds for `register`: `descriptorSource`
+   (+ optional `typedefSources`, `fragments` — the same composition the C4 revision covers),
+   optional `layers` / `resolver`, the `source` string, `operations`, `principal`, and
+   `limits` defaulting to `Limits.defaultProfile` (`service.dart:56`, `limits.dart:65`), plus an optional
+   `documentId` used only as the JSON5 `origin` label in messages (default a stable
+   non-path sentinel).
+3. Because `AisetDocumentRegistration` requires a storage, the seam builds one
+   with an internal **non-addressable** adapter that throws on every `read`/`compareAndSwap`/
+   `createIfAbsent`/`delete`, with a message naming the seam. It is private and never
+   exported: a source-seam caller structurally cannot reach storage through it, and an attempted
+   write fails loudly rather than reporting a fake success (`AGENTS.md`: never silently simulate
+   success). Registration itself compiles the descriptor exactly once, on the same
+   `compileDescriptor(...)` path the service uses (`principal.dart:115`). **Nature of the stub
+   (P1-F1, ruled):** because `buildCandidate` never reads `registration.storage`, this adapter is a
+   **structural guarantee and a future-change tripwire**, not a behavior observable today —
+   it is NOT to be given test-visible exposure, which would widen the public surface for a
+   path the design keeps unreachable on purpose.
+4. Public surface (additive only):
+   * `CandidateOutcome editSource({...})` — string in, source-preserving candidate string out, with the same
+     `issues` / `preservable`-equivalent signals as the registered pipeline (`preservationConflict`,
+     `vetoedOperation`, `failure`). Returning the existing `CandidateOutcome` is deliberate: a new result class
+     would duplicate its six fields for no gain.
+   * `AisetIssueList validateSource({... source ...})` — the descriptor/validation half over a candidate
+     string with no operations (parse error → a `parse` issue, mirroring
+     `service.dart:1007-1015`, never an exception).
+   Both are synchronous and storage-free by construction; neither reads
+   `_states`, `_reload`, `registrationOf`, or any `AisetStorage`.
+5. Permission model is **unchanged**: the seam runs the same `_authorize*` gates,
+   including `AisetPermission.validate`-style checks where the registered path applies them, and the
+   secret/`read_only`/`const` rungs of `authorization.dart`. The seam returns the
+   **un-projected** candidate text (the host persists what it asked for); it performs
+   no secret redaction and must not be presented as a client-safe projection.
+   Any host that shows the result to a client must project it with the existing view helpers.
+6. Out of scope for P1 (each needs its own decision): the trusted **composition primitive** from the
+   proposal's §"Source-only JSON5 operations" (merge-ordered sources → resolve → validate, may contain
+   secrets) — `merge`/`applyMountLayers`/`buildEffective` already exist publicly, so a
+   convenience wrapper is a separate, smaller call; a **compiled-descriptor overload of the
+   seam** (to avoid the per-call `compileDescriptor` cost the reviewer measured, ~108 ms at 600
+   keys) would expose `CompiledDescriptor`-as-input — a new surface decision, tracked under
+   R-P1-07; a **public pure projection helper** for un-projected seam output (reviewer
+   R-P1-04(b)) is a NEW secret-handling capability and must NOT be smuggled into P1;
+   opaque bytes (P2); sensitive-source policy (P3); tenant/layered models (excluded P4/P5).
+
+Acceptance (what makes this phase stable):
+
+* `editSource` and `validateSource` produce results identical to the registered pipeline for the same
+  inputs: pinned by a **cross-check test** comparing `editSource` against
+  `AisetService.applyOperations(dryRun: true)` (same `candidateText`, same issue set) on a
+  representative batch matrix — this is the guard against the seam drifting from the engine.
+* No storage access on the seam path: pinned by asserting the internal adapter throws if
+  reached, and by a test that registers nothing (`AisetService` untouched) yet edits/validates.
+* Existing behavior unchanged: the full suite stays green at
+  **+2388 ~1** (0 failures) plus any new cases, oracle-ON at **+2389** with 0 "bytes differ",
+  `test/functional` **+767**, `dart analyze` **No issues found!** — my own baseline at `1d4f4da`.
+  Flutter is untouched by P1 (core-only change), so the 26-issue flutter budget and ARB/goldens
+  261 must not move.
+* Zero corpus/fixture change (a P1 regression here would mean the seam diverged from the
+  engine, not that the corpus needs a re-pin).
+
+### P2 design (draft for approval) — opaque bytes, ADDITIVE-first
+
+Measured enablers (coordinator, `1d4f4da` + working tree):
+* `sourceRevisionOfBytes(List<int> bytes)` ALREADY EXISTS (`revision/revision.dart:44`) → the bytes→revision
+  primitive is not new work.
+* `ValidationAuthority.none` exists and is ALREADY emitted by the P1 seam stub → no new enum case.
+* `AisetStoredDocument` is `String sourceText` ONLY (storage.dart:156-200); `AisetStorage.compareAndSwap({
+  required String expectedRevision, required String sourceText})` / `createIfAbsent(String sourceText)` /
+  `read()→AisetStoredDocument` are text-typed. **8 implementers** (memory, +`_SourceSeamStorage`,
+  io native_file, web indexed_db + local_storage, host bridge, remote document_profile + service_profile).
+* All 8 adapter packages are **dart-only (0 flutter deps)** → their suites run under `dart test`
+  (no flutter-serialization budget), BUT `dart test` and `flutter test` must still never run concurrently.
+* Arbitrary bytes CANNOT be carried in a Dart `String` losslessly → a port extension is unavoidable somewhere.
+
+Design (chosen to MINIMIZE blast radius, i.e. the user's fewer-tests-per-iteration goal):
+* **Omit opaque from the JSON5 operation pipeline entirely.** A-P6 opaque docs accept only WHOLE-BODY
+  writes (`set`/replace of the byte blob) + byte-exact `read`, validated authority = `none`,
+  size limit only (`limits.maxFileSize`). No parse, no resolve, no preservation,
+  no `applyOperations` — so `buildCandidate`/`authorization`/`get_tree` are NOT on the opaque path.
+* **Additive bytes port, not a rewrite of `AisetStorage`.** Introduce a separate
+  interface (working name `AisetOpaqueStorage`) with byte methods
+  (`Future<OpaqueDocument> readBytes()`, `compareAndSwapBytes({required expectedRevision, required List<int> bytes})`,
+  `createIfAbsentBytes(List<int> bytes)`), advertised via a new `AisetStorageCapabilities` flag
+  (`supportsOpaque`, default false). Existing text adapters are **UNTOUCHED** (they simply
+  do not implement the opaque interface); only `AisetMemoryStorage` (+ optionally one file adapter)
+  gains an opaque sibling to make the path testable.
+* Registration gains an `opaque: bool` (and the doc carries bytes not text); the service
+  branches: an opaque document routes read/write to the bytes port, reports `validationAuthority: none`, and
+  REFUSES any operation/validation that implies parsing (loud `BAD_REQUEST`/`UNSUPPORTED_CAPABILITY`,
+  never a silent partial check — `AGENTS.md`).
+
+Coordinator architecture rulings (these are internal SHAPE decisions, not product
+requirements; the *what* is fixed by A-P6. Surfaced for the user's review at the
+end-of-batch gate, since the user directed a larger chunk per verification):
+* **D-A — RULED: separate `AisetOpaqueStorage` interface, additive.** Widening `AisetStorage`
+  would edit all 8 adapters + 25 `.sourceText` sites for capability NO text adapter needs;
+  the additive interface touches only the adapters that opt into opaque.
+  Also aligns with the user's fewer-tests goal (untouched adapters → their suites need no re-run).
+* **D-B — RULED: ship opaque support in `memory` (test reference) + ONE real adapter =
+  `aiset_storage_io` native file (dart-only, byte-exact, trivial to prove).** web/host/remote
+  opaque is DEFERRED: the encrypted-vault remote/host wiring is explicitly P6 (A-F2 crypto codec),
+  and web IndexedDB byte-carry is a separate platform decision. This keeps
+  P2 a core+io change (all `dart test`, no flutter budget) instead of an all-adapter sweep.
+* **D-C (new, the real crux) — opaque MUST bypass BOTH the JSON5 parse path and the
+  required compiled descriptor.** `AisetDocumentRegistration` forces `compileDescriptor` (:115) and the
+  service `_adoptRead` parses `stored.sourceText` into a `Json5Document` (:374).
+  An opaque vault has arbitrary (encrypted) bytes with NO schema. Ruling: an opaque registration carries
+  a **minimal placeholder descriptor** (so the type system + existing descriptor-revision
+  plumbing stay intact) that is NEVER used to validate the body, AND the service routes opaque
+  docs through a bytes read/write that skips `Json5Document(...)` entirely. `validationAuthority:
+  none` is reported; any operation/validation implying a parse is refused LOUDLY
+  (`AGENTS.md`: never simulate a partial check as validation).
+If the user rejects any of D-A/D-B/D-C at the review gate, the change is localized
+(D-A interface, D-B one adapter, D-C the service branch) — none of them bake into the corpus.
+
+**Design FROZEN by measurement (p2 coder returned `partial`
+with ZERO code — correct call — and REFUTED two premises above; I re-verified all of
+it on disk this turn). The next round implements this, re-deriving nothing:**
+* **CORRECTED:** "`ValidationAuthority.none` distinguishes opaque" is FALSE —
+  `memory_storage.dart:49` and `native_file_storage.dart:219` **already** declare `none`
+  (verified). So D-C's "reports none" is a no-op for the two chosen adapters. The
+  **only** discriminator is the NEW `supportsOpaque` flag. Honesty/regression
+  test must assert `supportsOpaque:false` on a text adapter and
+  `validationAuthority` **UNCHANGED** (may be `none`) — do NOT assert "descriptor".
+* **CORRECTED:** `AisetCommitStatus` has **5** members
+  (`committed, revisionConflict, rejected, uncertain, alreadyExists`) — there is **no `absent`** (verified).
+* **CORRECTED:** `Limits.maxFileSize` has **no reader in aiset_core** (only `limits.dart:24` decl;
+  io enforces its OWN copy at `native_file_storage.dart:262/298`). The **core memory opaque
+  store must implement the size check itself** — nothing inherits it.
+* **D-B(a) settled → SEPARATE class `AisetMemoryOpaqueStorage`** (NOT a `bool opaque` flag on
+  `AisetMemoryStorage`): the flag forces double-dispatch across ~8 members + 2 state reps
+  = regress risk on the hundreds of text cases. Separate class keeps `memory_storage.dart`
+  byte-identical. io carries BOTH interfaces on ONE class (no flag) — it must share the
+  lock/durability helpers.
+* **io is already byte-typed internally** (`_casLocked(Uint8List)`, `_createIfAbsentLocked(Uint8List)`,
+  `_atomicReplace`, `_readCurrentBytes()→Uint8List?`) → opaque path = thin wrappers under
+  the SAME `lock.hold`; byte-exactness is structural (no decode/encode).
+* **Gate = the `_reload` choke point (VERIFIED: 11 call sites).** One opaque check in
+  `_reload` (service.dart:356) refuses the whole parse-implying family at once
+  (load/get/getTree/applyOperations/validateOperations/setValue/validateValue/validateDocumentSource/
+  import/export/doctor/confirmApplied/revisionPair — 9 of the 11 are the
+  `_states[id] ?? await _reload(id)` form). Only **2** public methods read the placeholder
+  descriptor WITHOUT `_reload` and need explicit gates: `descriptorSourceOf` (:136) and `subscribe` (:219).
+  `loadLkg` is already inert for an opaque memory store (never reaches `_reload`; returns
+  `.unavailable` at the capability check) — note, don't re-gate.
+* **Permissions (mirrors the P1 seam reasoning):** `readOpaque`→`AisetPermission.readSource`
+  (the opaque body IS the raw stored source; there is no effective/parsed view); `writeOpaque`→
+  `AisetPermission.write` (durable whole-blob replacement = `applyOperations`' non-dry gate). A
+  non-`AisetOpaqueStorage` / `supportsOpaque:false` storage under an opaque registration throws
+  `UNSUPPORTED_CAPABILITY` — never falls back to the text port.
 
 ### P0 measured breakdown (coordinator, 2026-12-05, scratch-only — `fixtures/` untouched)
 
@@ -468,6 +665,128 @@ discriminating pin in the tree — the merge "relaxation stays LOCAL" spelling c
 measured and named while correcting my own over-broad citation;
 `docs/grammars.md` §2.4's Web-decode gap is documented, not closed (a parser change + a
 Web-compiled regression test); `nodes.dart`'s former `TODO(S1-G)` markers are gone (D-2 landed).
+
+### P1 result + coordinator rulings (2026-12-16; coder `p1-source-seam`, verified from disk by me)
+
+Status: **implemented, coordinator-verified; awaiting reviewer + the user's commit.**
+Tree: `candidate.dart` +249/−0 (**a single insertion-only hunk** — no existing line modified),
+`aiset_core.dart` +4/−1 (the −1 is `validateResolved;`→`validateResolved,` re-termination only),
+new `test/functional/source_seam_test.dart` (20 cases). `fixtures`/`tool` porcelain **0**.
+
+My own runs (serialization gate 0 before each; flutter NOT run — see the budget note):
+`dart analyze` **No issues found!**; isolated `source_seam_test` **+20**; full default `dart test`
+**+2408 ~1, 0 failures** (= 2388 + 20); oracle-ON **+2409, 0 failures, 0 "bytes differ"**.
+After the p1-fix review round (comment-only + 9 additive tests) MY re-runs at
+`3a36cbb9`/`3f4aa072`: analyze 0, `source_seam_test` **+29**, full default
+**+2417 ~1, 0 failures**, oracle-ON **+2418, 0 "bytes differ"**, `test/functional` **+796**,
+hygiene+package_rules **+11**; flutter files byte-identical to `8f7b139` (budget intact).
+
+Flutter-budget: `git diff 8f7b139 HEAD -- packages/aiset_flutter` is **EMPTY** (every flutter
+file is byte-identical to the revision where I measured flutter **+720** / analyze **26** / ARB **261**);
+combined with the suite's proven determinism this closes the question without a concurrent (forbidden)
+flutter run. `l10n` porcelain clean; both `app_localizations*.dart` present.
+
+Findings and my rulings (all four are the coder reporting honestly, not guessing):
+
+* **P1-F1 — the throwing storage stub.** RULING: **accept; do NOT widen the public surface to observe it**
+  (reviewer CONCURS and STRENGTHENS). Precise statement (tightened from my earlier
+  "dead code", which was too self-deprecating and could invite deletion): **no test distinguishes a
+  writable stub from a throwing stub TODAY** (reviewer reproduced mutation S5 — stub→writable
+  `AisetMemoryStorage` — SURVIVES 20/20, because `buildCandidate` has 0 `registration.storage` refs),
+  **while ANY future synchronous reach into `registration.storage` is caught by construction** — the
+  reviewer measured the mutation that matters (add `registration.storage.read()` in `editSource`): **rc=1,
+  all 20 seam cases RED**, with the diagnostic naming the seam. So it is a live tripwire for the realistic
+  regression, not inert decoration. A storage-free registration TYPE would require changing
+  `buildCandidate`'s parameter or duplicating the engine (breaks "one engine") or making `storage`
+  nullable (a SILENT absence — strictly worse than a throwing port). The stub is right for P1.
+* **P1-F2 — the seam gates on `AisetPermission.validate`, not `write`.** RULING: **confirm `validate`.**
+  The seam never persists; `editSource` mirrors `applyOperations(dryRun:true)` and `validateSource` mirrors
+  `validateDocumentSource`, both of which gate on `validate`. Gating a pure computation on `write` would
+  demand a permission whose subject (a store) the seam structurally lacks. The host that saves the returned text
+  does so OUTSIDE the library under its own authority — that boundary is stated in the dartdoc and is the correct
+  security posture for A-P1 ("the host owns persistence").
+* **P1-F3 — `editSource` with an EMPTY batch returns the identity candidate, where the SERVICE
+  answers `BAD_REQUEST`.** RULING: **keep engine-faithful (no new seam rule).** The service's
+  empty-batch rejection is a service-level input check that precedes the engine; making the seam reject
+  would invent a rule P1 forbids. Pinned as "identity, not a refusal".
+* **P1-F4 — `buildCandidate` THROWS `Json5ParseException` on an unparseable BASE source** (measured); `editSource`
+  inherits the throw, `validateSource` is the non-throwing entry (one `parse` issue, mirroring
+  `service.dart:1007-1015`). RULING: **record, no behavior change** — both contracts documented in dartdoc.
+  **Coverage correction (reviewer R-P1-10): I had recorded "pinned by T-B" on the coder's word and
+  it is FALSE** — T-B pins `validateSource`'s NON-throw; nothing pinned `editSource`'s throw (reviewer's
+  mutation X1 — `editSource` catching the parse error into a `parse` issue instead of throwing — SURVIVED
+  20/20). `editSource`'s throw is now pinned by a new case (added in the p1-fix round),
+  citing the concrete `Json5ParseException` (the documented contract, exported). This is a rule-43
+  miss of mine — the finding's VALUE is that it was checked.
+
+Coder's "premise audit" self-note (that `CandidateOutcome` has one more field than my proposal's
+"six") is **incorrect and harmless**: I recounted — the class has exactly **six** `final` fields
+(`candidateDocument` is one of them) plus two derived getters. No proposal change needed.
+
+### P3 design (draft) — scope MEASURED-DOWN, not implemented blind
+
+A-P6/A-P4 sensitive-source text (`spec_aiset_extensions.md` D4:276-284). I measured what Dart
+already does vs what the proposal row (line ~131, written at planning time)
+assumed was missing. Result: **most of the row is already satisfied by Dart's stricter
+posture**, so P3 shrinks to one small hardening + a recorded note. (This is the D-4
+pattern again: Dart strict where the reference is lenient.)
+
+Measured (coordinator, `1d4f4da` + working tree):
+* **"a redacted source is explicitly read-only and never saveable as an original" — ALREADY TRUE.**
+  Dart has NO redacted-STRING surface at all: `grep REDACTED packages/aiset_core/lib` = **0 files**;
+  `AisetSnapshot.sourceText` **REFUSES** (`SECRET_ACCESS_DENIED`, `principal.dart:224-229`) rather than
+  returning a redacted copy — so there is nothing to "mark read-only" and structurally no redacted
+  text that could be re-saved as an original. The requirement's DANGER
+  (redacted bytes leaking back as source) cannot occur on this architecture.
+  → RECORD as an invariant (ARCHITECTURE §3.3 + a SPEC_.md note), do NOT invent a redaction string.
+* **"writes reject `REDACTED` in key fields" — VALID, small, defense-in-depth.** Even though the
+  library never emits `REDACTED`, a HOST/client could paste a leaked redacted marker into
+  a key, then persist it as a real key. Add one authorization rung rejecting the sentinel in object-key
+  positions (`add`/`rename`/`set`-key), incl. template fallbacks + resolved values (resolver
+  `resolve.dart:202` `:-` fallback path). This closes the host-side hole.
+* **"encrypted values displayable without decrypting" — COVERED by P2**: opaque `readBytes`
+  returns the raw encrypted blob undecrypted. No new surface.
+* **"server-generated keys admin disclosure flow"** — this is the P4/P5 **EXCLUDED** model
+  (host-layer, not core; user decision 2026-12-05). The core's analog is governed `secret` nodes,
+  which already have `SECRET_ACCESS_DENIED`. Nothing to build.
+
+**P3 measurement FROZEN by the coordinator (2026-12-16, this turn,
+  after a design session died with an empty report — I did the remaining
+  reads myself rather than re-dispatch a designer):**
+* `REDACTED` exists in the reference ONLY in **`hosted.py`** (`_contains_marker` :309-316,
+  `_redact_keys` :492-501) — i.e. the very host layer the user excluded
+  (P4/P5). BUT the exclusion ruling in `SPEC_.md` **carves sensitive-source back IN**
+  verbatim: "every other item … (the source-only JSON5 seam, opaque/byte storage …, and the
+  **sensitive-source policy**) remains in scope". So P3 stays — it is NOT excluded.
+* The three D4 clauses map as follows (each verified):
+  - *"redacted source … never saveable as an original"* → **already satisfied by
+    refusal-by-design** (see [i] above: no redacted-string surface; `AisetSnapshot.sourceText`
+    THROWS `SECRET_ACCESS_DENIED`, principal.dart:223-232). Record as invariant.
+  - *"encrypted values displayable without decrypting"* → **covered by P2**
+    (opaque `readBytes` returns the raw encrypted blob undecrypted). No new core surface.
+  - *"Writes reject `REDACTED` in key fields"* → **the only real core work.** Measured
+    landing site: `authorization.dart` already has **7 secret-rung sites**
+    (:149, :270, :457, :565, :603, :635, :651) that check `node.secret &&
+    !principal.has(editSecret)` while holding the submitted `valueText` — the marker
+    check rides that existing shape rather than adding a new gate.
+    Template fallbacks ARE inspectable in the CST (`TemplateRef.defaultText`,
+    nodes.dart:310), matching the reference's own `value.default == "REDACTED"` test.
+* Scope guard the coder MUST respect: this is **hostile-input rejection**, NOT a
+  redaction feature. Do NOT introduce a `REDACTED` string into any read/view
+  path — that would *create* the redacted-source surface this design records as
+  deliberately absent (and would break the R-P1-04 posture discussion).
+* Honest open question for the user at the batch gate: given 2 of 3 D4 clauses are
+  already satisfied and the reference's own marker logic is host-layer (`hosted.py`), the
+  remaining core rung is thin defense-in-depth. Options: **(a)** implement the
+  small rung + record the two invariants (my recommendation: closes the "host pastes a
+  leaked redacted blob" hole cheaply); **(b)** defer it to `ROADMAP.md` with the evidence, closing
+  P3 as "already satisfied by architecture" for the rest.
+
+→ **P3 NET SCOPE: one `REDACTED`-in-key-field authorization rung (add/rename/set-key +
+template fallback), its tests, and a recorded invariant that the "never saveable as original"
+clause is satisfied by refusal-by-design.** Downgrade the proposal P3 row from "medium,
+security-relevant" to "small" with this evidence. Flag to the user at the batch gate
+(a scope shrink is a plan change, even a favorable one).
 
 Sequencing rules. P0 → P1 → P2 → P3 is the core-parity spine; P4/P5 are **out of scope**
 (user decision 2026-12-05, recorded in `SPEC_.md`) and are not implemented in Dart. Each

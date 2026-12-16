@@ -199,6 +199,329 @@ CandidateOutcome buildCandidate({
       candidateText: current, candidateDocument: candidate, issues: issues);
 }
 
+/// The `origin` label the source seam gives its documents when the host names
+/// no document id. A plain label, never a path: `SPEC.md`
+/// amendment 4 keeps paths out of user-facing identifiers, and this is the
+/// seam's ONLY use of an id.
+const String kSourceSeamOrigin = '<source>';
+
+// -- the string-based source seam (A-P1) ------------------------------------
+//
+// Validate or edit a JSON5 source the host holds as TEXT, with no storage and
+// no registration. A host that owns persistence keeps exactly four things —
+// descriptor text, source text, operations, principal — and `editSource` and
+// `validateSource` take just those, running the SAME candidate engine a
+// registered document runs.
+//
+// They live in this file because it is `part of 'pipeline.dart'`: the seam
+// reaches `_resolveAndValidate` and the private `CandidateOutcome` constructor,
+// which a separate file could not, and the alternative would be a SECOND
+// implementation of the pipeline — the failure mode this phase exists to avoid.
+// Both are purely additive: no registered path changed behavior.
+//
+// What the seam does NOT do, deliberately:
+//
+// * it touches no storage. Both build their registration over
+//   `_SourceSeamStorage`, whose every operation throws, so a seam call cannot
+//   read, write, or fake a revision, and cannot reach `AisetService`'s
+//   `_states`, `_reload` or `registrationOf`;
+// * it redacts nothing. The candidate text is the UN-PROJECTED engine output:
+//   `applyOperations` reports a secret-projected candidate to a principal that
+//   may not read secrets, and the seam has no such view. A host that shows a
+//   seam result to a client must project it first with the existing view
+//   helpers — a seam result is NOT client-safe;
+// * it persists nothing and reports no revision, changed paths, application
+//   state or audit record: the host owns those, which is the A-P1 contract.
+//
+// A malformed descriptor text throws `DescriptorException`
+// (`INVALID_DESCRIPTOR`), exactly as `AisetService.register` does, because both
+// construct the same `AisetDocumentRegistration`.
+//
+// Cost: a registration compiles its descriptor, so each seam call compiles it
+// again. Measured on a release build of this suite: at
+// 120 descriptor keys one `validateSource` call is about 9 ms of which the
+// `compileDescriptor` part is about 2.3 ms; at 600 keys the whole call is about
+// 10.5 ms with the compile part about 8.1 ms, i.e. the per-call compile
+// dominates as the descriptor grows. A
+// compiled-descriptor overload (accepting a `CompiledDescriptor` so a host
+// that validates repeatedly against one descriptor pays once) is deliberately
+// OUT of A-P1: it is a new public surface and a separate decision.
+
+/// One edit of a source TEXT, through the registered candidate engine, with no
+/// storage and no registration (`spec_aiset_extensions.md` A-P1).
+///
+/// Returns [buildCandidate]'s outcome UNCHANGED — same
+/// `candidateText`, `issues`, `preservationConflict`, `vetoedOperation` and
+/// `failure` a registered dry run produces for the same inputs — because a
+/// second result type would only duplicate its six fields.
+///
+/// Security: the candidate text is the UN-PROJECTED engine
+/// output. A `secret` value the batch did not address appears in it
+/// VERBATIM, even for a principal that lacks `read_secret` — unlike
+/// `AisetService.applyOperations`, which projects its candidate through
+/// `_candidateForPrincipal`. This result is therefore NOT client-safe; a host
+/// that presents it to a client must apply its own redaction first. (The
+/// registered read path takes the opposite posture and REFUSES
+/// an inaccessible raw source — `AisetSnapshot.rawSourceVisible`
+/// answers `SECRET_ACCESS_DENIED` — but reproducing that refusal here would be
+/// a behavior change and a projection capability is out of A-P1 scope, so the
+/// seam only warns.)
+///
+/// [documentId] labels PARSE failures — it is the `Json5Document` `origin`,
+/// so `Json5ParseException.toString()` ends with "in" and that
+/// label — and the parsed document's own `origin`. No `AisetIssue`
+/// message carries it. It addresses nothing, because there is nothing to
+/// address.
+///
+/// Authorization, stated exactly:
+///
+/// * the seam's OWN gate is `AisetPermission.validate`,
+///   checked up front and returned as `failure` — the identical gate
+///   `AisetService.applyOperations` applies to a dry run (and the
+///   same refusal shape: a value, never an exception). The seam
+///   requires NOT `AisetPermission.write` because it writes nothing: it cannot
+///   store, so demanding the write right would gate a pure
+///   computation on a permission whose subject the caller never touches.
+///   A host that then PERSISTS the returned text performs that
+///   write under its own authority, outside this library;
+/// * everything else is INHERITED, not re-implemented: the per-operation
+///   `secret`/`read_only`/`const`/fixed-children/fixed-child rungs and the
+///   secret batch redaction of `authorization.dart`, the D-3 pre-write
+///   depth veto, the resolve/validate stages and the comment-preservation
+///   refusal. This function adds no rule of its own beyond the gate above.
+///
+/// Reading a refusal: a `failure` with a NULL
+/// [CandidateOutcome.vetoedOperation] is the seam's OWN `validate` gate
+/// (measured: `FORBIDDEN`, `vetoedOperation: null`); a non-null
+/// [CandidateOutcome.vetoedOperation] names the 0-based operation an
+/// INHERITED per-operation rung refused (measured: a `read_only` write is
+/// `FORBIDDEN` with `vetoedOperation: 0`).
+///
+/// Not to be confused with its sibling, deliberately
+/// asymmetric in HOW the same gate is reported: [editSource] returns the
+/// refusal as a `failure` VALUE, mirroring `AisetService.applyOperations`
+/// (`_refused`), while [validateSource] THROWS it, mirroring
+/// `AisetService.validateDocumentSource` (`_require`). Each entry point copies
+/// the shape of the service surface it stands in for.
+///
+/// An unparseable [source] THROWS `Json5ParseException`, like
+/// [buildCandidate] it delegates to; a source that parses but is
+/// invalid comes back as error issues instead. [validateSource] is the entry
+/// point that reports a parse refusal as a `parse` issue.
+CandidateOutcome editSource({
+  required String descriptorSource,
+  required String source,
+  required List<AisetOperation> operations,
+  required Principal principal,
+  List<String> typedefSources = const [],
+  List<DescriptorFragment> fragments = const [],
+  List<MountLayer> layers = const [],
+  Resolver resolver = const Resolver(),
+  Limits limits = Limits.defaultProfile,
+  String documentId = kSourceSeamOrigin,
+}) {
+  final gate = _sourceSeamPermission(principal);
+  if (gate != null) {
+    // The same shape a registered dry run returns for a denied
+    // actor: no candidate, the denial as the answer of the whole call.
+    return CandidateOutcome._(issues: AisetIssueList(), failure: gate);
+  }
+  final registration = _sourceSeamRegistration(
+    descriptorSource: descriptorSource,
+    typedefSources: typedefSources,
+    fragments: fragments,
+    layers: layers,
+    resolver: resolver,
+    documentId: documentId,
+  );
+  return buildCandidate(
+    text: source,
+    operations: operations,
+    registration: registration,
+    principal: principal,
+    limits: limits,
+  );
+}
+
+/// The descriptor and validation half of the seam: the issues a
+/// host's source TEXT would get against [descriptorSource], with no operations,
+/// no storage and no registration (`spec_aiset_extensions.md` A-P1).
+///
+/// Same engine as the registered pipeline: [applyMountLayers] →
+/// `buildEffective` → the constraint walk (`_resolveAndValidate`, the very
+/// function `buildCandidate` calls). This is therefore the SAME
+/// descriptor/validation walk as `AisetService.validateDocumentSource`
+/// (that method's own line is the same `_resolveAndValidate`
+/// call), and pinned to agree with it on the case below.
+/// Limits default to [Limits.defaultProfile], the service's own default.
+///
+/// Known difference from [editSource], inherited and NOT a seam
+/// bug: `buildCandidate` (which [editSource] delegates to) applies one
+/// EXTRA pre-resolution `checkLimits` pass over the
+/// STORED tree and short-circuits on any hit, whereas
+/// `_resolveAndValidate` resolves first and returns the resolution
+/// errors before the constraint walk. So when one source has BOTH a
+/// stored-tree limit breach AND a resolution error, the two seam
+/// entries report DIFFERENT rules — measured, with
+/// `Limits(maxStringLength: 8)` and a `string` node whose `env`
+/// is `allowed: false`, on a source whose `e` is an env placeholder
+/// and whose `n` is a ten-rune string:
+/// [editSource] reports `max_string_length@/n` and
+/// [validateSource] reports `env_not_allowed@/e` (which is also what
+/// `validateDocumentSource` reports). The registered surface
+/// disagrees the same way (`applyOperations(dryRun: true)` vs
+/// `validateDocumentSource`), so neither entry point is wrong; a host that
+/// needs BOTH answers calls both. Note a stored `TemplateRef` is not
+/// measured by `checkLimits`, so a placeholder is not itself a
+/// stored-limit case.
+///
+/// Not to be confused with `AisetService.validateDocumentSource`,
+/// which this mirrors in shape but is NOT: that method needs a
+/// REGISTERED document (`registrationOf`), reads the stored revision, and
+/// returns an `AisetValidationResult`; [validateSource]
+/// needs neither a registration nor storage and returns the bare
+/// `AisetIssueList` so `hasErrors` is available.
+///
+/// A source this engine cannot PARSE returns ONE `parse` issue rather than
+/// throwing — the shape `AisetService.validateDocumentSource` uses for an
+/// external candidate, and what lets a host render "this text is not
+/// valid yet" without catching a library exception. (This is the
+/// deliberate opposite of [editSource], which throws,
+/// because it delegates to `buildCandidate`.)
+///
+/// Authorization: `AisetPermission.validate`, the permission
+/// `validateDocumentSource` requires, thrown as `AisetFailure`
+/// (`FORBIDDEN`) exactly as that method's `_require` does. The seam has no
+/// secret-projection view, so the issues it returns may QUOTE nothing but
+/// can name a secret PATH; a caller that shows the
+/// issue list to a client must apply the existing view helpers first.
+AisetIssueList validateSource({
+  required String descriptorSource,
+  required String source,
+  required Principal principal,
+  List<String> typedefSources = const [],
+  List<DescriptorFragment> fragments = const [],
+  List<MountLayer> layers = const [],
+  Resolver resolver = const Resolver(),
+  Limits limits = Limits.defaultProfile,
+  String documentId = kSourceSeamOrigin,
+}) {
+  final gate = _sourceSeamPermission(principal);
+  if (gate != null) throw gate;
+  final issues = AisetIssueList();
+  final Json5Document candidate;
+  try {
+    candidate = Json5Document(source, origin: documentId);
+  } on Json5SourceException catch (error) {
+    // A refusal to READ the text is an issue, not an
+    // exception: the caller asked what is wrong with it.
+    issues.of('parse', '', error.message);
+    return issues;
+  }
+  final registration = _sourceSeamRegistration(
+    descriptorSource: descriptorSource,
+    typedefSources: typedefSources,
+    fragments: fragments,
+    layers: layers,
+    resolver: resolver,
+    documentId: documentId,
+  );
+  issues.addAll(_resolveAndValidate(candidate.storedValue(), registration, limits));
+  return issues;
+}
+
+/// The seam's single up-front gate: `AisetPermission.validate`, or
+/// the refusal a caller who lacks it gets.
+///
+/// Both entry points run the SAME check because neither
+/// stores anything: `editSource` mirrors a registered DRY RUN
+/// (which the service gates on `validate`), and [validateSource]
+/// mirrors `validateDocumentSource` (which requires `validate`
+/// too). `AisetPermission.write` is deliberately NOT asked for — see
+/// [editSource].
+AisetFailure? _sourceSeamPermission(Principal principal) {
+  if (principal.has(AisetPermission.validate)) return null;
+  return AisetFailure(AisetErrorCode.forbidden,
+      'Principal \'${principal.id}\' lacks ${AisetPermission.validate}');
+}
+
+/// The registration the seam runs over: [storage] is the
+/// never-writable [_SourceSeamStorage], and the descriptor is
+/// compiled on the same `compileDescriptor` path `AisetService.register` uses.
+AisetDocumentRegistration _sourceSeamRegistration({
+  required String descriptorSource,
+  required List<String> typedefSources,
+  required List<DescriptorFragment> fragments,
+  required List<MountLayer> layers,
+  required Resolver resolver,
+  required String documentId,
+}) =>
+    AisetDocumentRegistration(
+      documentId: documentId,
+      storage: _SourceSeamStorage(),
+      descriptorSource: descriptorSource,
+      resolver: resolver,
+      typedefSources: typedefSources,
+      fragments: fragments,
+      layers: layers,
+    );
+
+/// The adapter that makes a source-seam registration structurally
+/// storage-free: every read and every write throws, so a seam path
+/// can neither observe nor fake stored bytes.
+///
+/// It is PRIVATE and never exported: no caller can obtain it, and
+/// `buildCandidate`/`applyOperations` never see it. Throwing rather than
+/// returning a benign value is required: never silently simulate
+/// success. An accidental reach into storage is a bug in the seam, and it
+/// must fail loudly instead of reporting a plausible revision.
+///
+/// [capabilities] is the ONE member that does not throw, because
+/// `AisetDocumentRegistration` construction may report the adapter's
+/// declared mode. It declares the truth: nothing is persistent, no
+/// conditional write exists, and no backend validates anything.
+final class _SourceSeamStorage implements AisetStorage {
+  static const String _refusal =
+      'the string-based source seam has no storage (A-P1): a source-seam '
+          'call must never read or write a stored document';
+
+  @override
+  AisetStorageCapabilities get capabilities => const AisetStorageCapabilities(
+        mode: StorageMode.memory,
+        persistent: false,
+        conditionalWrite: false,
+        crossContextConcurrency: false,
+        // false, not true: this adapter can never store, so it has
+        // no source-preservation to promise. Nothing in aiset_core reads this
+        // flag as a gate (hosts re-export it, e.g. `aiset_remote`
+        // and the bootstrap adapters), so this is a HONEST-DECLARATION
+        // fix, not an enforcement change.
+        sourcePreservation: false,
+        backup: false,
+        history: false,
+        loadLkg: false,
+        changeNotifications: false,
+        validationAuthority: ValidationAuthority.none,
+        note: 'source seam: no storage, writes throw',
+      );
+
+  @override
+  Future<AisetStoredDocument> read() => Future.error(AisetFailure(
+      AisetErrorCode.unsupportedCapability, 'read: $_refusal'));
+
+  @override
+  Future<AisetCommitResult> compareAndSwap({
+    required String expectedRevision,
+    required String sourceText,
+  }) =>
+      Future.error(AisetFailure(
+          AisetErrorCode.unsupportedCapability, 'compareAndSwap: $_refusal'));
+
+  @override
+  Future<AisetCommitResult> createIfAbsent(String sourceText) => Future.error(
+      AisetFailure(AisetErrorCode.unsupportedCapability, 'createIfAbsent: $_refusal'));
+}
+
 /// D-3 (`SPEC_.md` "Compatibility sync with aiset 0.1.1: adopted engine
 /// semantics"): the write path refuses a candidate that exceeds the
 /// structural depth limit BEFORE it is reported or committed, as an

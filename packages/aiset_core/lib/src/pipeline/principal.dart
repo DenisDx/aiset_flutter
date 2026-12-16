@@ -93,6 +93,25 @@ final class Principal {
   String toString() => 'Principal($id, ${permissions.length} permissions)';
 }
 
+/// The descriptor source an OPAQUE registration carries
+/// (`spec_aiset_extensions.md` A-P6).
+///
+/// [AisetDocumentRegistration] requires a descriptor source and
+/// compiles it, because the type system and the
+/// descriptor-revision plumbing of every other document
+/// depend on it. An opaque document has no schema — an encrypted vault blob
+/// has nothing for a descriptor to describe — so the host registers this
+/// placeholder instead. It is the smallest always
+/// valid descriptor: an empty object root.
+///
+/// The placeholder is NEVER used to validate, resolve, project or
+/// interpret the opaque body. Its only observable effect is
+/// [CompiledDescriptor.revision], which an opaque document reports the
+/// way it reports any other registration metadata.
+const String kOpaquePlaceholderDescriptor =
+    '{ descriptor_version: "1.0", project: "opaque", config_version: "1",'
+    ' root: { type: "object" } }';
+
 /// One registered document: its storage, its compiled descriptor and the
 /// resolver that answers its placeholders (`SPEC.md` amendments 2 and 14).
 ///
@@ -112,6 +131,7 @@ final class AisetDocumentRegistration {
     this.layers = const [],
     this.allowSingleWriterStorage = false,
     this.lastKnownGood,
+    this.opaque = false,
   }) : descriptor = compileDescriptor(
           descriptorSource,
           typedefSources: typedefSources,
@@ -163,6 +183,24 @@ final class AisetDocumentRegistration {
   /// missing capability is NEVER imitated by an empty success
   /// (`SPEC.md` amendment 11).
   final AisetLastKnownGoodLoader? lastKnownGood;
+
+  /// Whether the document's body is OPAQUE: bytes the engine
+  /// never parses or validates (`spec_aiset_extensions.md` A-P6).
+  ///
+  /// When true, the storage behind [storage] must implement
+  /// [AisetOpaqueStorage] — the byte port — and
+  /// [descriptorSource] is a placeholder, [kOpaquePlaceholderDescriptor].
+  /// The placeholder's `descriptor.revision` is still computed,
+  /// because every registration reports one, and it is NEVER used to
+  /// validate the opaque body: there is no schema to validate against,
+  /// and claiming a partial check as validation is what A-P6
+  /// forbids. Every parse-implying surface of
+  /// [AisetService] refuses such a document with
+  /// `UNSUPPORTED_CAPABILITY` instead of reading it as text.
+  ///
+  /// The default false is what every ordinary document keeps: an
+  /// existing registration site changes nothing.
+  final bool opaque;
 
   /// The revision of the mounted layer stack.
   String get layersRevision => computeLayerRevision(layers);

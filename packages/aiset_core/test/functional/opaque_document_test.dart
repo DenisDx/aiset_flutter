@@ -1,0 +1,1156 @@
+/// The opaque document mode (phase **P2**, `spec_aiset_extensions.md`
+/// A-P6, design frozen in `proposal_aiset_flutter_update1.md`
+/// "P2 design").
+///
+/// A document registered `opaque: true` holds bytes the engine
+/// NEVER parses or validates. This suite pins the three properties that
+/// make that promise worth shipping:
+///
+/// 1. **Byte exactness.** What goes into [AisetOpaqueStorage] comes back
+///    unchanged, including bytes no UTF-8 decoder accepts. Nothing on
+///    the path is a codec.
+/// 2. **The revision protocol.** The blob's identity is
+///    [sourceRevisionOfBytes] over exactly those bytes, so one CAS
+///    discipline covers text and opaque documents alike.
+/// 3. **The refusal of every parse-implying surface.** `load`, `get`,
+///    `applyOperations` and the rest answer `UNSUPPORTED_CAPABILITY`.
+///    The engine does not half-validate an encrypted vault:
+///    `AGENTS.md` forbids presenting a partial check as validation.
+///
+/// The size limit is the one policy the engine does enforce, and
+/// [Limits.maxFileSize] has NO reader in the core value walk: the store
+/// applies it itself, so the refusal-and-stores-nothing cases here are
+/// the whole of that guarantee for a memory document.
+///
+/// Hermetic: no fixture file, no Python clone, no `AISET_PYTHON_BASELINE`.
+library;
+
+import 'package:aiset_core/aiset_core.dart';
+import 'package:test/test.dart';
+
+/// A body no text port could carry: an over-long sequence, a lone
+/// continuation byte and a surrogate pair — the shape of an
+/// encrypted vault blob. This is what makes "byte-exact" a real claim
+/// rather than a round trip of ASCII.
+final List<int> vaultBytes = List<int>.unmodifiable(<int>[
+  0x00,
+  0x01,
+  0x02,
+  0xff,
+  0xfe,
+  0x80,
+  0xc3,
+  0x28,
+  0xed,
+  0xa0,
+  0x80,
+  0xf0,
+  0x9f,
+]);
+
+/// A second non-decodable blob of the same length, so a refused
+/// write can never be confused with the stored original.
+final List<int> otherVaultBytes = List<int>.unmodifiable(<int>[
+  0xfe,
+  0xfd,
+  0xfc,
+  0x00,
+  0x01,
+  0x02,
+  0x03,
+  0x04,
+  0x05,
+  0x06,
+  0x07,
+  0x08,
+  0x09,
+]);
+
+/// The descriptor revision [kOpaquePlaceholderDescriptor] compiles to.
+///
+/// Characterization pin, not a magic constant: the placeholder is a
+/// published const whose text hosts embed in their registrations, and
+/// its revision is echoed as `descriptorRevision` by every opaque
+/// write result. Re-spelling the const changes that
+/// revision, i.e. a wire-visible change, so it is asserted here.
+const String placeholderDescriptorRevision =
+    'sha256:7082d17ace1aa2cbd0d70b9fae49746b';
+
+/// The fully permitted host principal.
+final Principal host = Principal.demo();
+
+/// A service with one opaque document backed by [storage].
+AisetService serviceWith(AisetOpaqueStorage storage, {String id = 'vault'}) {
+  final service = AisetService();
+  service.register(
+    AisetDocumentRegistration(
+      documentId: id,
+      storage: storage as AisetStorage,
+      descriptorSource: kOpaquePlaceholderDescriptor,
+      opaque: true,
+    ),
+  );
+  return service;
+}
+
+/// A service holding one ordinary TEXT document, for the cases that have
+/// to prove P2 changed nothing on the text path.
+AisetService textService() {
+  final service = AisetService();
+  service.register(
+    AisetDocumentRegistration(
+      documentId: 'cfg',
+      storage: AisetMemoryStorage(initialText: '{ a: 1 }'),
+      descriptorSource:
+          '{ descriptor_version: "1.0", project: "p", config_version: "1",'
+          ' root: { type: "object", children: { a: { type: "int" } } } }',
+    ),
+  );
+  return service;
+}
+
+/// The revision pair a text write would need.
+const RevisionPair anyPair = RevisionPair(
+  source: 'sha256:none',
+  descriptor: 'sha256:none',
+);
+
+/// One set operation, for the write surfaces that take a batch.
+const AisetOperation setOp = AisetOperation(
+  kind: AisetOperationKind.set,
+  path: '/a',
+  valueText: '1',
+);
+
+/// Whether two byte lists hold the same bytes.
+///
+/// A `Uint8List` compares by identity, so `==` between a stored blob and
+/// a fresh list is false even for equal bytes: every byte-exactness
+/// expectation goes through this function, which is what keeps the pin
+/// able to fail.
+bool sameBytes(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// The stable code of the [AisetFailure] [body] throws, or `null` when
+/// it completes.
+///
+/// [body] may be synchronous: `descriptorSourceOf` and `subscribe`
+/// throw before any future exists, and a gate that only held for
+/// the async surfaces would be half the gate.
+Future<String?> failureCode(Object? Function() body) async {
+  try {
+    final value = body();
+    if (value is Future) await value;
+    return null;
+  } on AisetFailure catch (failure) {
+    return failure.code;
+  }
+}
+
+/// Asserts that running [body] throws an [AisetFailure] with [code].
+Future<void> expectCode(
+  Object? Function() body,
+  String code, {
+  String reason = '',
+}) async {
+  expect(await failureCode(body), code, reason: reason);
+}
+
+void main() {
+  group('P2: opaque memory round-trip', () {
+    test('an undecodable blob comes back byte for byte', () async {
+      final storage = AisetMemoryOpaqueStorage(initialBytes: vaultBytes);
+      final document = await storage.readBytes();
+      expect(
+        sameBytes(document.bytes, vaultBytes),
+        isTrue,
+        reason: 'no codec may touch an opaque body',
+      );
+      expect(
+        document.loadedFrom,
+        'memory',
+        reason: 'the per-load provenance token of this store',
+      );
+    });
+
+    test('the revision is sha256 over exactly those bytes', () async {
+      final storage = AisetMemoryOpaqueStorage(initialBytes: vaultBytes);
+      final document = await storage.readBytes();
+      expect(
+        document.revision,
+        sourceRevisionOfBytes(vaultBytes),
+        reason: 'one revision discipline for text and opaque documents',
+      );
+      expect(document.revision, storage.revision);
+    });
+
+    test('an empty document is a blob, not absence', () async {
+      // List<int>.empty() rather than the const default, so
+      // the case states the seed it means: a zero-byte vault that
+      // IS stored.
+      final storage = AisetMemoryOpaqueStorage(initialBytes: List<int>.empty());
+      expect(
+        storage.isAbsent,
+        isFalse,
+        reason: 'a zero-byte vault IS stored; absence is the `absent:` seed',
+      );
+      final document = await storage.readBytes();
+      expect(document.bytes, isEmpty);
+      expect(document.revision, sourceRevisionOfBytes(const <int>[]));
+    });
+
+    test('no text view exists on a byte store', () async {
+      // The three AisetStorage members are present only because
+      // AisetDocumentRegistration.storage takes that type. Answering a
+      // text read of a vault blob by decoding it would be the parse
+      // A-P6 forbids, so the refusal is loud and names the byte port.
+      final storage = AisetMemoryOpaqueStorage(initialBytes: vaultBytes);
+      await expectCode(
+        () => storage.read(),
+        AisetErrorCode.unsupportedCapability,
+      );
+      await expectCode(
+        () => storage.compareAndSwap(
+          expectedRevision: 'sha256:x',
+          sourceText: '{ a: 1 }',
+        ),
+        AisetErrorCode.unsupportedCapability,
+      );
+      await expectCode(
+        () => storage.createIfAbsent('{ a: 1 }'),
+        AisetErrorCode.unsupportedCapability,
+      );
+      expect(storage.capabilities.supportsOpaque, isTrue);
+    });
+
+    test('the store and the caller cannot mutate one another', () async {
+      // The copies are the contract: a host that reuses its encryption
+      // buffer must not rewrite a stored vault, and a caller that
+      // edits what [readBytes] handed back must not reach the store.
+      final seed = List<int>.of(vaultBytes);
+      final storage = AisetMemoryOpaqueStorage(initialBytes: seed);
+      seed[0] = 0x7f;
+      expect(
+        sameBytes(storage.bytes!, vaultBytes),
+        isTrue,
+        reason: 'the seed list is copied at construction',
+      );
+
+      final handed = await storage.readBytes();
+      handed.bytes[1] = 0x7f;
+      expect(
+        sameBytes((await storage.readBytes()).bytes, vaultBytes),
+        isTrue,
+        reason: 'the returned list is a copy',
+      );
+    });
+
+    test('the placeholder descriptor compiles and declares no schema', () {
+      expect(
+        descriptorRevision(kOpaquePlaceholderDescriptor),
+        placeholderDescriptorRevision,
+      );
+      final descriptor = compileDescriptor(kOpaquePlaceholderDescriptor);
+      expect(descriptor.root.type, 'object');
+      expect(
+        descriptor.root.children ?? const <String, DescriptorNode>{},
+        isEmpty,
+        reason: 'the placeholder validates nothing, so it declares no children',
+      );
+    });
+  });
+
+  group('P2: opaque memory compare-and-swap', () {
+    test('the current revision commits a whole-blob replacement', () async {
+      final storage = AisetMemoryOpaqueStorage(initialBytes: vaultBytes);
+      final result = await storage.compareAndSwapBytes(
+        expectedRevision: sourceRevisionOfBytes(vaultBytes),
+        bytes: otherVaultBytes,
+      );
+      expect(result.status, AisetCommitStatus.committed);
+      expect(result.revision, sourceRevisionOfBytes(otherVaultBytes));
+      expect(
+        sameBytes((await storage.readBytes()).bytes, otherVaultBytes),
+        isTrue,
+      );
+    });
+
+    test('a stale revision conflicts and stores nothing', () async {
+      final storage = AisetMemoryOpaqueStorage(initialBytes: vaultBytes);
+      final result = await storage.compareAndSwapBytes(
+        expectedRevision: sourceRevisionOfBytes(otherVaultBytes),
+        bytes: otherVaultBytes,
+      );
+      expect(result.status, AisetCommitStatus.revisionConflict);
+      expect(
+        result.revision,
+        sourceRevisionOfBytes(vaultBytes),
+        reason:
+            'the conflict reports what the store holds, which is what a '
+            'client needs to recover',
+      );
+      expect(
+        sameBytes((await storage.readBytes()).bytes, vaultBytes),
+        isTrue,
+        reason: 'a refused write touches no byte',
+      );
+    });
+
+    test('a create converges on the existing blob', () async {
+      final storage = AisetMemoryOpaqueStorage(initialBytes: vaultBytes);
+      final result = await storage.createIfAbsentBytes(otherVaultBytes);
+      expect(result.status, AisetCommitStatus.alreadyExists);
+      expect(result.revision, sourceRevisionOfBytes(vaultBytes));
+      expect(sameBytes((await storage.readBytes()).bytes, vaultBytes), isTrue);
+    });
+
+    test('a create confirms into an absent store', () async {
+      final storage = AisetMemoryOpaqueStorage(absent: true);
+      expect(storage.isAbsent, isTrue);
+      await expectCode(() => storage.readBytes(), AisetErrorCode.notFound);
+      final result = await storage.createIfAbsentBytes(vaultBytes);
+      expect(result.status, AisetCommitStatus.committed);
+      expect(sameBytes((await storage.readBytes()).bytes, vaultBytes), isTrue);
+    });
+  });
+
+  group('P2: the opaque size limit is enforced by the store', () {
+    test('a create over the limit is refused and stores nothing', () async {
+      final storage = AisetMemoryOpaqueStorage(
+        absent: true,
+        limits: const Limits(maxFileSize: 4),
+      );
+      final result = await storage.createIfAbsentBytes(vaultBytes);
+      expect(result.status, AisetCommitStatus.rejected);
+      expect(result.detail, contains('4-byte limit'));
+      expect(
+        storage.isAbsent,
+        isTrue,
+        reason: 'a refused create must not leave a partial document',
+      );
+    });
+
+    test('a compare-and-swap over the limit keeps the old blob', () async {
+      final storage = AisetMemoryOpaqueStorage(
+        initialBytes: vaultBytes,
+        limits: const Limits(maxFileSize: 4),
+      );
+      final result = await storage.compareAndSwapBytes(
+        expectedRevision: storage.revision!,
+        bytes: otherVaultBytes,
+      );
+      expect(result.status, AisetCommitStatus.rejected);
+      expect(
+        sameBytes((await storage.readBytes()).bytes, vaultBytes),
+        isTrue,
+        reason: 'the oversized candidate never reached the store',
+      );
+    });
+
+    test('a blob exactly at the limit is accepted', () async {
+      // The boundary is `> maxFileSize`, not `>=`: an adapter that
+      // off-by-one'd its quota would refuse a legal document.
+      final storage = AisetMemoryOpaqueStorage(
+        absent: true,
+        limits: Limits(maxFileSize: vaultBytes.length),
+      );
+      final result = await storage.createIfAbsentBytes(vaultBytes);
+      expect(result.status, AisetCommitStatus.committed);
+    });
+
+    test(
+      'a writeOpaque over the service limit is refused and stores nothing',
+      () async {
+        // The service does not re-check the quota — the store owns
+        // it — so this pins the wiring: the registration's adapter is
+        // the one that answers, and the refusal leaves the
+        // vault exactly as it was.
+        final storage = AisetMemoryOpaqueStorage(
+          initialBytes: vaultBytes,
+          limits: const Limits(maxFileSize: 8),
+        );
+        final service = serviceWith(storage);
+        final result = await service.writeOpaque(
+          'vault',
+          bytes: otherVaultBytes,
+          expectedRevision: sourceRevisionOfBytes(vaultBytes),
+          principal: host,
+        );
+        expect(result.status, AisetCommitStatus.rejected);
+        expect(
+          sameBytes(
+            (await service.readOpaque('vault', principal: host)).bytes,
+            vaultBytes,
+          ),
+          isTrue,
+        );
+      },
+    );
+  });
+
+  group('P2: the service routes opaque documents through the byte port', () {
+    test('readOpaque hands back the stored bytes', () async {
+      final service = serviceWith(
+        AisetMemoryOpaqueStorage(initialBytes: vaultBytes),
+      );
+      final document = await service.readOpaque('vault', principal: host);
+      expect(sameBytes(document.bytes, vaultBytes), isTrue);
+      expect(document.revision, sourceRevisionOfBytes(vaultBytes));
+    });
+
+    test(
+      'writeOpaque replaces the whole blob under the revision protocol',
+      () async {
+        final service = serviceWith(
+          AisetMemoryOpaqueStorage(initialBytes: vaultBytes),
+        );
+        final current = await service.readOpaque('vault', principal: host);
+        final result = await service.writeOpaque(
+          'vault',
+          bytes: otherVaultBytes,
+          expectedRevision: current.revision,
+          principal: host,
+        );
+        expect(result.status, AisetCommitStatus.committed);
+        expect(
+          sameBytes(
+            (await service.readOpaque('vault', principal: host)).bytes,
+            otherVaultBytes,
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'writeOpaque with a stale revision conflicts through the service',
+      () async {
+        final storage = AisetMemoryOpaqueStorage(initialBytes: vaultBytes);
+        final service = serviceWith(storage);
+        final result = await service.writeOpaque(
+          'vault',
+          bytes: otherVaultBytes,
+          expectedRevision: sourceRevisionOfBytes(otherVaultBytes),
+          principal: host,
+        );
+        expect(result.status, AisetCommitStatus.revisionConflict);
+        expect(sameBytes(storage.bytes!, vaultBytes), isTrue);
+      },
+    );
+
+    test(
+      'readOpaque is gated on the SOURCE permission, not the effective one',
+      () async {
+        // The opaque body IS the raw stored source. `readEffective` is the
+        // gate of load, which hands over a parsed and projected tree: no
+        // such view exists here, so a principal that holds only
+        // readEffective is refused and one that holds readSource is served.
+        final service = serviceWith(
+          AisetMemoryOpaqueStorage(initialBytes: vaultBytes),
+        );
+        await expectCode(
+          () => service.readOpaque(
+            'vault',
+            principal: Principal('viewer', {AisetPermission.readEffective}),
+          ),
+          AisetErrorCode.forbidden,
+          reason: 'readEffective must not buy the raw bytes',
+        );
+        final served = await service.readOpaque(
+          'vault',
+          principal: Principal('source', {AisetPermission.readSource}),
+        );
+        expect(sameBytes(served.bytes, vaultBytes), isTrue);
+      },
+    );
+
+    test('writeOpaque is gated on the write permission', () async {
+      // A durable whole-blob replacement is the same act
+      // applyOperations gates on `write` outside a dry run. Reading
+      // the source or running a validation does not license overwriting
+      // the vault.
+      final storage = AisetMemoryOpaqueStorage(initialBytes: vaultBytes);
+      final service = serviceWith(storage);
+      final current = sourceRevisionOfBytes(vaultBytes);
+      for (final permission in const [
+        AisetPermission.readSource,
+        AisetPermission.validate,
+        AisetPermission.readSecret,
+      ]) {
+        await expectCode(
+          () => service.writeOpaque(
+            'vault',
+            bytes: const <int>[0xff],
+            expectedRevision: current,
+            principal: Principal('p', {permission}),
+          ),
+          AisetErrorCode.forbidden,
+          reason: '$permission alone must not author a whole-blob write',
+        );
+        expect(
+          sameBytes(storage.bytes!, vaultBytes),
+          isTrue,
+          reason: 'a refused write stores nothing',
+        );
+      }
+      final writer = Principal('w', {AisetPermission.write});
+      final result = await service.writeOpaque(
+        'vault',
+        bytes: otherVaultBytes,
+        expectedRevision: current,
+        principal: writer,
+      );
+      expect(
+        result.status,
+        AisetCommitStatus.committed,
+        reason: 'write is the permission the gate needs',
+      );
+    });
+
+    test('an anonymous principal is refused both surfaces', () async {
+      final service = serviceWith(
+        AisetMemoryOpaqueStorage(initialBytes: vaultBytes),
+      );
+      final nobody = Principal.none('nobody');
+      await expectCode(
+        () => service.readOpaque('vault', principal: nobody),
+        AisetErrorCode.forbidden,
+      );
+      await expectCode(
+        () => service.writeOpaque(
+          'vault',
+          bytes: const <int>[1],
+          expectedRevision: 'x',
+          principal: nobody,
+        ),
+        AisetErrorCode.forbidden,
+      );
+    });
+
+    test('an unregistered document id is NOT_FOUND on both surfaces', () async {
+      final service = serviceWith(
+        AisetMemoryOpaqueStorage(initialBytes: vaultBytes),
+      );
+      await expectCode(
+        () => service.readOpaque('absent-doc', principal: host),
+        AisetErrorCode.notFound,
+      );
+      await expectCode(
+        () => service.writeOpaque(
+          'absent-doc',
+          bytes: const <int>[1],
+          expectedRevision: 'x',
+          principal: host,
+        ),
+        AisetErrorCode.notFound,
+      );
+    });
+
+    test('the byte surfaces refuse a TEXT document instead of bypassing the pipeline', () async {
+      // The mirror of the parse refusals: readOpaque/writeOpaque are the
+      // opaque surfaces, and using one on a text document would replace
+      // a preserved source behind the pipeline that owns it.
+      final service = textService();
+      await expectCode(
+        () => service.readOpaque('cfg', principal: host),
+        AisetErrorCode.badRequest,
+      );
+      await expectCode(
+        () => service.writeOpaque(
+          'cfg',
+          bytes: const <int>[1],
+          expectedRevision: 'x',
+          principal: host,
+        ),
+        AisetErrorCode.badRequest,
+      );
+      expect(
+        (await service.load('cfg', principal: host)).sourceRevision,
+        sourceRevisionOfText('{ a: 1 }'),
+        reason: 'the text path is untouched by the new surfaces',
+      );
+    });
+
+    test(
+      'an opaque registration on a text-only adapter is UNSUPPORTED_CAPABILITY',
+      () async {
+        // The failure mode this pin exists for is a SILENT FALLBACK to the
+        // text port: the bytes of a vault are not valid UTF-8 in general,
+        // so a fallback would either crash in a codec or hand out a
+        // decoded guess. Refusal is the only honest answer.
+        final service = AisetService();
+        service.register(
+          AisetDocumentRegistration(
+            documentId: 'misconfigured',
+            storage: AisetMemoryStorage(initialText: '{ a: 1 }'),
+            descriptorSource: kOpaquePlaceholderDescriptor,
+            opaque: true,
+          ),
+        );
+        await expectCode(
+          () => service.readOpaque('misconfigured', principal: host),
+          AisetErrorCode.unsupportedCapability,
+        );
+        await expectCode(
+          () => service.writeOpaque(
+            'misconfigured',
+            bytes: const <int>[1],
+            expectedRevision: 'x',
+            principal: host,
+          ),
+          AisetErrorCode.unsupportedCapability,
+        );
+      },
+    );
+
+    test(
+      'an undeclared byte port is refused even when the adapter implements it',
+      () async {
+        // An adapter that implements AisetOpaqueStorage but
+        // declares supportsOpaque: false is lying about one of the two,
+        // and the capability is the truth the pipeline is allowed to
+        // use (SPEC.md amendment 11): it is refused, never used.
+        final service = serviceWith(_UndeclaredOpaqueStorage());
+        await expectCode(
+          () => service.readOpaque('vault', principal: host),
+          AisetErrorCode.unsupportedCapability,
+        );
+        await expectCode(
+          () => service.writeOpaque(
+            'vault',
+            bytes: const <int>[1],
+            expectedRevision: 'x',
+            principal: host,
+          ),
+          AisetErrorCode.unsupportedCapability,
+        );
+      },
+    );
+
+    test(
+      'an opaque write is audited by size and outcome, never by content',
+      () async {
+        // SEC-02 / amendment 36: the audit trail may not carry
+        // configured values, and for an opaque document the value
+        // IS the whole encrypted blob.
+        final records = <Map<String, Object?>>[];
+        final service =
+            AisetService(
+              audit: (name, payload) =>
+                  records.add(<String, Object?>{'name': name, ...payload}),
+            )..register(
+              AisetDocumentRegistration(
+                documentId: 'vault',
+                storage: AisetMemoryOpaqueStorage(initialBytes: vaultBytes),
+                descriptorSource: kOpaquePlaceholderDescriptor,
+                opaque: true,
+              ),
+            );
+        final current = await service.readOpaque('vault', principal: host);
+        await service.writeOpaque(
+          'vault',
+          bytes: otherVaultBytes,
+          expectedRevision: current.revision,
+          principal: host,
+        );
+        final written = records
+            .where((r) => r['name'] == 'opaque_write')
+            .toList();
+        expect(
+          written,
+          hasLength(1),
+          reason: 'the whole-blob write is auditable',
+        );
+        expect(written.single['status'], AisetCommitStatus.committed.label);
+        expect(written.single['bytes'], otherVaultBytes.length);
+        for (final value in written.single.values) {
+          expect(
+            value,
+            isNot(isA<List<int>>()),
+            reason: 'the payload never carries the blob',
+          );
+        }
+        expect(
+          records.map((r) => r['name']),
+          isNot(contains('operations')),
+          reason: 'the text pipeline emitted no event for a byte write',
+        );
+      },
+    );
+  });
+
+  group('P2: every parse-implying surface refuses an opaque document', () {
+    late AisetService service;
+    late String stored;
+
+    setUp(() {
+      service = serviceWith(AisetMemoryOpaqueStorage(initialBytes: vaultBytes));
+      stored = sourceRevisionOfBytes(vaultBytes);
+    });
+
+    /// The one assertion of this group: [body] is refused with
+    /// `UNSUPPORTED_CAPABILITY`, the code that says "this build will not
+    /// do the thing you asked" instead of pretending a check ran.
+    Future<void> refuses(String label, Future<Object?> Function() body) =>
+        expectCode(
+          body,
+          AisetErrorCode.unsupportedCapability,
+          reason: '$label implies parsing the opaque body',
+        );
+
+    test(
+      'load',
+      () async => refuses('load', () => service.load('vault', principal: host)),
+    );
+    test(
+      'reread',
+      () async =>
+          refuses('reread', () => service.reread('vault', principal: host)),
+    );
+    test(
+      'get',
+      () async =>
+          refuses('get', () => service.get('vault', '', principal: host)),
+    );
+    test(
+      'getTree',
+      () async =>
+          refuses('getTree', () => service.getTree('vault', principal: host)),
+    );
+    test(
+      'applyOperations',
+      () async => refuses(
+        'applyOperations',
+        () => service.applyOperations(
+          'vault',
+          const [setOp],
+          expected: anyPair,
+          principal: host,
+        ),
+      ),
+    );
+    test(
+      'applyOperations dry run',
+      () async => refuses(
+        'applyOperations dry run',
+        () => service.applyOperations(
+          'vault',
+          const [setOp],
+          expected: anyPair,
+          principal: host,
+          dryRun: true,
+        ),
+      ),
+    );
+    test(
+      'validateOperations',
+      () async => refuses(
+        'validateOperations',
+        () => service.validateOperations(
+          'vault',
+          const [setOp],
+          expected: anyPair,
+          principal: host,
+        ),
+      ),
+    );
+    test(
+      'setValue',
+      () async => refuses(
+        'setValue',
+        () => service.setValue(
+          'vault',
+          '/a',
+          '1',
+          expected: anyPair,
+          principal: host,
+        ),
+      ),
+    );
+    test(
+      'validateValue',
+      () async => refuses(
+        'validateValue',
+        () => service.validateValue(
+          'vault',
+          '/a',
+          '1',
+          expected: anyPair,
+          principal: host,
+        ),
+      ),
+    );
+    test(
+      'validateDocumentSource',
+      () async => refuses(
+        'validateDocumentSource',
+        () => service.validateDocumentSource(
+          'vault',
+          '{ a: 1 }',
+          principal: host,
+        ),
+      ),
+    );
+    test(
+      'importDocument',
+      () async => refuses(
+        'importDocument',
+        () => service.importDocument('vault', '{ a: 1 }', principal: host),
+      ),
+    );
+    test(
+      'exportDocument',
+      () async => refuses(
+        'exportDocument',
+        () => service.exportDocument('vault', principal: host),
+      ),
+    );
+    test(
+      'doctor',
+      () async =>
+          refuses('doctor', () => service.doctor('vault', principal: host)),
+    );
+    test(
+      'confirmApplied',
+      () async => refuses(
+        'confirmApplied',
+        () => service.confirmApplied('vault', stored, principal: host),
+      ),
+    );
+    test(
+      'revisionPair',
+      () async => refuses(
+        'revisionPair',
+        () => service.revisionPair('vault', principal: host),
+      ),
+    );
+    test(
+      'descriptorSourceOf',
+      () async => refuses(
+        'descriptorSourceOf',
+        () async => service.descriptorSourceOf('vault', principal: host),
+      ),
+    );
+    test(
+      'subscribe',
+      () async => refuses(
+        'subscribe',
+        () async =>
+            service.subscribe('vault', const ['/a'], (_) {}, principal: host),
+      ),
+    );
+
+    test('a refused surface read nothing and wrote nothing', () async {
+      // The refusal must PRECEDE the store: an engine that reads the
+      // vault to discover it cannot parse it has already done
+      // the thing A-P6 forbids.
+      final storage = _CountingOpaqueStorage(vaultBytes);
+      final counting = serviceWith(storage);
+      await expectCode(
+        () => counting.load('vault', principal: host),
+        AisetErrorCode.unsupportedCapability,
+      );
+      await expectCode(
+        () => counting.exportDocument('vault', principal: host),
+        AisetErrorCode.unsupportedCapability,
+      );
+      await expectCode(
+        () => counting.descriptorSourceOf('vault', principal: host),
+        AisetErrorCode.unsupportedCapability,
+      );
+      await expectCode(
+        () async =>
+            counting.subscribe('vault', const ['/a'], (_) {}, principal: host),
+        AisetErrorCode.unsupportedCapability,
+      );
+      expect(storage.textReads, 0, reason: 'the text port was never entered');
+      expect(storage.bytesReads, 0, reason: 'not even the byte port was read');
+      expect(storage.writes, 0);
+    });
+
+    test('the refusal is per document, not per service', () async {
+      // One service holding an ordinary document and a vault: the opaque
+      // gate must not disable the text path.
+      final service = textService()
+        ..register(
+          AisetDocumentRegistration(
+            documentId: 'vault',
+            storage: AisetMemoryOpaqueStorage(initialBytes: vaultBytes),
+            descriptorSource: kOpaquePlaceholderDescriptor,
+            opaque: true,
+          ),
+        );
+      await expectCode(
+        () => service.load('vault', principal: host),
+        AisetErrorCode.unsupportedCapability,
+      );
+      expect(
+        (await service.load('cfg', principal: host)).sourceRevision,
+        sourceRevisionOfText('{ a: 1 }'),
+      );
+      expect(service.listDocuments(principal: host), ['cfg', 'vault']);
+    });
+
+    test('descriptorOf still reports the placeholder revision', () async {
+      // NOT a gate: the compiled placeholder is registration metadata,
+      // its revision is echoed by every opaque write result, and a host
+      // inspecting what it registered has to see it. What is pinned is
+      // that it is the placeholder and nothing derived from
+      // the body.
+      final service = serviceWith(
+        AisetMemoryOpaqueStorage(initialBytes: vaultBytes),
+      );
+      expect(
+        service.descriptorOf('vault').revision,
+        placeholderDescriptorRevision,
+      );
+    });
+
+    test(
+      'loadLkg stays inert for an opaque memory document (noted, not gated)',
+      () async {
+        // loadLkg is the one read path that does not go through _reload;
+        // it bails at the declared loadLkg capability, which the memory
+        // store answers false. Recorded so that wiring a
+        // backup-chain-capable opaque adapter — deferred to P6 — is
+        // recognized as the moment this surface needs its own gate.
+        final service = serviceWith(
+          AisetMemoryOpaqueStorage(initialBytes: vaultBytes),
+        );
+        final result = await service.loadLkg('vault', principal: host);
+        expect(result.outcome, AisetLoadLkgOutcome.unavailable);
+      },
+    );
+  });
+
+  group('P2: the text path is unchanged', () {
+    test('a text registration reports no opaque support', () {
+      // The regression guard for the default of the new capability flag.
+      // It is the FLAG that tells an opaque store apart, NOT
+      // validationAuthority: the memory and native-file adapters already
+      // declared `none` for their text documents long before P2, so
+      // asserting a change there would assert something that never was.
+      final capabilities = AisetMemoryStorage(initialText: '{ a: 1 }')
+          .capabilities;
+      expect(capabilities.supportsOpaque, isFalse);
+      expect(
+        capabilities.validationAuthority,
+        ValidationAuthority.none,
+        reason:
+            'unchanged: `none` was already the memory store\'s honest '
+            'answer and is not the opaque discriminator',
+      );
+    });
+
+    test('a capabilities literal that omits the flag stays false', () {
+      const capabilities = AisetStorageCapabilities(
+        mode: StorageMode.local,
+        persistent: true,
+        conditionalWrite: true,
+        crossContextConcurrency: true,
+        sourcePreservation: true,
+        backup: true,
+        history: false,
+        loadLkg: true,
+        changeNotifications: false,
+      );
+      expect(
+        capabilities.supportsOpaque,
+        isFalse,
+        reason:
+            'the adapters of the other packages declare no opaque support '
+            'and must not gain it by editing storage.dart',
+      );
+    });
+
+    test('the memory opaque store keeps every other memory promise', () {
+      final capabilities = AisetMemoryOpaqueStorage(absent: true).capabilities;
+      expect(capabilities.supportsOpaque, isTrue);
+      expect(capabilities.mode, StorageMode.memory);
+      expect(capabilities.persistent, isFalse);
+      expect(capabilities.conditionalWrite, isTrue);
+      expect(capabilities.crossContextConcurrency, isFalse);
+      expect(capabilities.backup, isFalse);
+      expect(capabilities.history, isFalse);
+      expect(
+        capabilities.loadLkg,
+        isFalse,
+        reason:
+            'no last-known-good promise, so service.loadLkg cannot become '
+            'a second, ungated read path for an opaque document',
+      );
+      expect(capabilities.changeNotifications, isFalse);
+      expect(
+        capabilities.validationAuthority,
+        ValidationAuthority.none,
+        reason: 'A-P6: an opaque store validates nothing',
+      );
+    });
+
+    test('an ordinary document still loads, edits and commits', () async {
+      final service = textService();
+      final snapshot = await service.load('cfg', principal: host);
+      final result = await service.setValue(
+        'cfg',
+        '/a',
+        '2',
+        expected: RevisionPair(
+          source: snapshot.sourceRevision,
+          descriptor: snapshot.descriptorRevision,
+        ),
+        principal: host,
+      );
+      expect(result.stored, isTrue);
+      expect(
+        (await service.load('cfg', principal: host)).sourceRevision,
+        result.revision,
+      );
+      expect(
+        service.descriptorSourceOf('cfg', principal: host),
+        contains('children'),
+      );
+    });
+
+    test('a text document still refuses an unauthorized reader', () async {
+      // The gate P2 added must not have loosened the gates
+      // that were already there.
+      final service = textService();
+      await expectCode(
+        () => service.load('cfg', principal: Principal.none('anon')),
+        AisetErrorCode.forbidden,
+      );
+    });
+  });
+}
+
+/// The opaque memory store with its port calls counted, for the case
+/// that has to prove a refusal happens BEFORE any read.
+///
+/// A delegating wrapper rather than a subclass:
+/// [AisetMemoryOpaqueStorage] is `final`, and unsealing a library
+/// class so one test can spy on it would widen the public contract for
+/// every host.
+final class _CountingOpaqueStorage implements AisetStorage, AisetOpaqueStorage {
+  /// Creates a counting store seeded with [bytes].
+  _CountingOpaqueStorage(List<int> bytes)
+    : _inner = AisetMemoryOpaqueStorage(initialBytes: bytes);
+
+  final AisetMemoryOpaqueStorage _inner;
+
+  /// How many times the text port was entered.
+  int textReads = 0;
+
+  /// How many times the byte port was read.
+  int bytesReads = 0;
+
+  /// How many times a byte write reached the store.
+  int writes = 0;
+
+  @override
+  AisetStorageCapabilities get capabilities => _inner.capabilities;
+
+  @override
+  Future<AisetStoredDocument> read() async {
+    textReads++;
+    return _inner.read();
+  }
+
+  @override
+  Future<AisetCommitResult> compareAndSwap({
+    required String expectedRevision,
+    required String sourceText,
+  }) => _inner.compareAndSwap(
+    expectedRevision: expectedRevision,
+    sourceText: sourceText,
+  );
+
+  @override
+  Future<AisetCommitResult> createIfAbsent(String sourceText) =>
+      _inner.createIfAbsent(sourceText);
+
+  @override
+  Future<AisetOpaqueDocument> readBytes() async {
+    bytesReads++;
+    return _inner.readBytes();
+  }
+
+  @override
+  Future<AisetCommitResult> compareAndSwapBytes({
+    required String expectedRevision,
+    required List<int> bytes,
+  }) async {
+    writes++;
+    return _inner.compareAndSwapBytes(
+      expectedRevision: expectedRevision,
+      bytes: bytes,
+    );
+  }
+
+  @override
+  Future<AisetCommitResult> createIfAbsentBytes(List<int> bytes) =>
+      _inner.createIfAbsentBytes(bytes);
+}
+
+/// An adapter that implements the byte port and does NOT
+/// declare it: the capability row is the truth the
+/// pipeline may use, so this store must never be
+/// reached through [AisetService].
+final class _UndeclaredOpaqueStorage
+    implements AisetStorage, AisetOpaqueStorage {
+  /// Creates the store; its bytes are irrelevant, it is never consulted.
+  _UndeclaredOpaqueStorage() : _inner = AisetMemoryOpaqueStorage(absent: true);
+
+  final AisetMemoryOpaqueStorage _inner;
+
+  @override
+  AisetStorageCapabilities get capabilities => AisetStorageCapabilities(
+    mode: StorageMode.memory,
+    persistent: false,
+    conditionalWrite: true,
+    crossContextConcurrency: false,
+    sourcePreservation: true,
+    backup: false,
+    history: false,
+    loadLkg: false,
+    changeNotifications: false,
+    validationAuthority: ValidationAuthority.none,
+    note: 'an adapter that implements the byte port and forgets to say so',
+  );
+
+  @override
+  Future<AisetStoredDocument> read() => _inner.read();
+
+  @override
+  Future<AisetCommitResult> compareAndSwap({
+    required String expectedRevision,
+    required String sourceText,
+  }) => _inner.compareAndSwap(
+    expectedRevision: expectedRevision,
+    sourceText: sourceText,
+  );
+
+  @override
+  Future<AisetCommitResult> createIfAbsent(String sourceText) =>
+      _inner.createIfAbsent(sourceText);
+
+  @override
+  Future<AisetOpaqueDocument> readBytes() => _inner.readBytes();
+
+  @override
+  Future<AisetCommitResult> compareAndSwapBytes({
+    required String expectedRevision,
+    required List<int> bytes,
+  }) => _inner.compareAndSwapBytes(
+    expectedRevision: expectedRevision,
+    bytes: bytes,
+  );
+
+  @override
+  Future<AisetCommitResult> createIfAbsentBytes(List<int> bytes) =>
+      _inner.createIfAbsentBytes(bytes);
+}

@@ -136,10 +136,27 @@ final class AisetService {
   String descriptorSourceOf(String documentId, {required Principal principal}) {
     final registration = registrationOf(documentId);
     _require(principal, AisetPermission.descriptorRaw);
+    // Gated explicitly because this is one of the two
+    // public surfaces that read the registration's descriptor WITHOUT
+    // [_reload]: for an opaque document the text returned here would
+    // be the placeholder, which is metadata
+    // about a schema that does not exist — honest hosts
+    // are refused, not misinformed (A-P6).
+    if (registration.opaque) _refuseOpaque(registration);
     return registration.descriptorSource;
   }
 
   /// The compiled descriptor of [documentId].
+  ///
+  /// For an opaque document this answers the placeholder
+  /// descriptor of [kOpaquePlaceholderDescriptor], and
+  /// nothing else on the opaque path consults it
+  /// (`spec_aiset_extensions.md` A-P6: the body has no
+  /// schema). Unlike [descriptorSourceOf] this is NOT
+  /// refused: the compiled descriptor is the registration's own
+  /// metadata, its revision is echoed by every write
+  /// result, and a host inspecting a registration needs to see what it
+  /// holds.
   CompiledDescriptor descriptorOf(String documentId) =>
       registrationOf(documentId).descriptor;
 
@@ -222,9 +239,18 @@ final class AisetService {
     ChangeListener listener, {
     required Principal principal,
   }) {
-    registrationOf(documentId);
-    _require(principal, AisetPermission.readEffective);
     final registration = registrationOf(documentId);
+    _require(principal, AisetPermission.readEffective);
+    // Gated explicitly: this is the other public surface that reads
+    // the registration's descriptor WITHOUT [_reload]. The
+    // secret filter below asks the DESCRIPTOR about a
+    // changed path, and an opaque document's descriptor is the
+    // placeholder: it declares nothing, so it would
+    // answer "not secret" for every path and
+    // silently promise a projection this document cannot
+    // have. A path list is meaningless for a byte blob in any
+    // case (A-P6).
+    if (registration.opaque) _refuseOpaque(registration);
     return _subscriptions.subscribe(documentId, paths, listener, permissionFilter: (changed) {
       if (principal.has(AisetPermission.readSecret)) return true;
       final node = registration.descriptor.nodeAt(changed);
@@ -355,7 +381,173 @@ final class AisetService {
 
   Future<AisetSnapshot> _reload(String documentId) async {
     final registration = registrationOf(documentId);
+    // The ONE choke point of every parse-implying read of this
+    // service (load, reread, get, getTree, applyOperations,
+    // validateOperations, setValue, validateValue, validateDocumentSource,
+    // importDocument, exportDocument, doctor, confirmApplied,
+    // revisionPair all reach the store through here), so refusing an
+    // opaque document here refuses the whole family at once and no
+    // new surface can quietly forget to (`spec_aiset_extensions.md`
+    // A-P6: the bytes are never parsed). `descriptorSourceOf` and
+    // `subscribe` read the registration without coming here and gate
+    // explicitly.
+    if (registration.opaque) _refuseOpaque(registration);
     return _adoptRead(registration, await registration.storage.read());
+  }
+
+  /// The A-P6 refusal of a parse-implying surface: an
+  /// opaque document has no tree to parse, no schema to
+  /// validate against and no source to hand out, so the
+  /// answer is a loud `UNSUPPORTED_CAPABILITY` and never a
+  /// partial check presented as one.
+  Never _refuseOpaque(AisetDocumentRegistration registration) {
+    throw AisetFailure(
+      AisetErrorCode.unsupportedCapability,
+      'Document \'${registration.documentId}\' is opaque: its bytes are never '
+          'parsed or validated',
+      detail: 'an opaque document (spec_aiset_extensions.md A-P6) is read and '
+          'replaced whole through readOpaque and writeOpaque; its descriptor '
+          'is the placeholder of kOpaquePlaceholderDescriptor and validates nothing',
+    );
+  }
+
+  /// The byte port of [registration], or a loud refusal.
+  ///
+  /// An opaque registration whose adapter does not implement
+  /// [AisetOpaqueStorage] — or declares
+  /// [AisetStorageCapabilities.supportsOpaque] false, i.e. advertises a
+  /// port it has not implemented — is a configuration error the
+  /// caller must see. It is NEVER routed through the text port:
+  /// decoding a vault blob to hand it out as text would be exactly
+  /// the parse A-P6 forbids, and it would fail on any byte
+  /// sequence that is not UTF-8.
+  AisetOpaqueStorage _opaqueStorageOf(AisetDocumentRegistration registration) {
+    final candidate = registration.storage;
+    if (candidate is! AisetOpaqueStorage) {
+      throw AisetFailure(
+        AisetErrorCode.unsupportedCapability,
+        'Document \'${registration.documentId}\' is registered opaque but its '
+            'storage adapter offers no byte port',
+        detail: 'the adapter must implement AisetOpaqueStorage and declare '
+            'supportsOpaque: true; the text port is never a fallback for an '
+            'opaque document',
+      );
+    }
+    // The `is` above already proved this; the explicit cast is
+    // what Dart's flow analysis needs for a static `AisetStorage`
+    // that also implements a second interface.
+    final storage = candidate as AisetOpaqueStorage;
+    if (!storage.capabilities.supportsOpaque) {
+      // The adapter implements the port but does not declare
+      // it: the capability is the truth the pipeline is allowed
+      // to use, so an undeclared port is refused rather than quietly
+      // used (`SPEC.md` amendment 11).
+      throw AisetFailure(
+        AisetErrorCode.unsupportedCapability,
+        'Document \'${registration.documentId}\' is registered opaque but its '
+            'adapter declares supportsOpaque: false',
+        detail: 'a capability an adapter does not declare is never used anyway '
+            '(`SPEC.md` amendment 11)',
+      );
+    }
+    return storage;
+  }
+
+  // -- the opaque port of A-P6 --------------------------------------------------
+
+  /// The stored bytes of the opaque document [documentId], verbatim
+  /// (`spec_aiset_extensions.md` A-P6).
+  ///
+  /// The whole contract is that nothing is interpreted: no decode,
+  /// no parse, no validation, no secret projection. The bytes are the
+  /// SOURCE surface, which is why [principal] needs
+  /// [AisetPermission.readSource] and not `readEffective` —
+  /// [load] answers `readEffective` because it hands over the
+  /// parsed, resolved, permission-projected tree, and an opaque
+  /// document has no such view. The revision is the
+  /// `sha256:` of exactly these bytes, the same token the text
+  /// port uses, so one client-side CAS loop serves both.
+  ///
+  /// Throws `FORBIDDEN` without the permission,
+  /// `NOT_FOUND` for an unregistered id, `UNSUPPORTED_CAPABILITY` for a
+  /// non-opaque registration or an adapter without the byte
+  /// port, and whatever the adapter reports for an absent or
+  /// unreachable document (`NOT_FOUND`, `STORAGE_ERROR`,
+  /// `PAYLOAD_TOO_LARGE`).
+  Future<AisetOpaqueDocument> readOpaque(
+    String documentId, {
+    required Principal principal,
+  }) async {
+    final registration = registrationOf(documentId);
+    _require(principal, AisetPermission.readSource);
+    if (!registration.opaque) {
+      throw AisetFailure(
+        AisetErrorCode.badRequest,
+        'Document \'$documentId\' is not registered opaque',
+        detail: 'read it with load, or register it with opaque: true; '
+            'reading a text document through the byte port would '
+            'hand out bytes the pipeline never agreed to store unparsed',
+      );
+    }
+    return _opaqueStorageOf(registration).readBytes();
+  }
+
+  /// Replaces the whole byte blob of the opaque document
+  /// [documentId] if its stored revision is still [expectedRevision]
+  /// (`spec_aiset_extensions.md` A-P6).
+  ///
+  /// The bytes are stored byte-for-byte: the engine adds no codec, no
+  /// reformat, no comment preservation, and no descriptor validation —
+  /// there is no schema here, and an empty
+  /// [AisetCommitResult] claim of "validated" would be the
+  /// partial check AGENTS.md and A-P6 forbid. The one limit the
+  /// engine does enforce is [Limits.maxFileSize], in the adapter.
+  ///
+  /// [principal] needs [AisetPermission.write]: this is a durable
+  /// replacement of the document, the same act
+  /// [applyOperations] gates on `write` outside a dry run. A
+  /// whole-blob write is the ONLY write an opaque document
+  /// has; the initial create is the host's own
+  /// [AisetOpaqueStorage.createIfAbsentBytes] on the adapter, which the
+  /// service does not wrap in P2.
+  ///
+  /// Outcomes come from the port: [AisetCommitStatus.committed],
+  /// [AisetCommitStatus.revisionConflict] (nothing written, the
+  /// current revision reported), [AisetCommitStatus.rejected]
+  /// (over the limit or a blank expectation) and
+  /// [AisetCommitStatus.uncertain]. Throws `FORBIDDEN`, `NOT_FOUND`,
+  /// or `UNSUPPORTED_CAPABILITY` as [readOpaque] does.
+  Future<AisetCommitResult> writeOpaque(
+    String documentId, {
+    required List<int> bytes,
+    required String expectedRevision,
+    required Principal principal,
+  }) async {
+    final registration = registrationOf(documentId);
+    _require(principal, AisetPermission.write);
+    if (!registration.opaque) {
+      throw AisetFailure(
+        AisetErrorCode.badRequest,
+        'Document \'$documentId\' is not registered opaque',
+        detail: 'write it with applyOperations, or register it with '
+            'opaque: true; a text document must never be replaced behind the '
+            'pipeline that preserves it',
+      );
+    }
+    final storage = _opaqueStorageOf(registration);
+    final result =
+        await storage.compareAndSwapBytes(expectedRevision: expectedRevision, bytes: bytes);
+    // Audited AFTER the attempt, the way `operations` reports a
+    // commit: the payload carries the outcome and the byte COUNT, never
+    // the bytes or any configured value (SEC-02, amendment 36).
+    _audit('opaque_write', {
+      'document': documentId,
+      'principal': principal.id,
+      'status': result.status.label,
+      'bytes': bytes.length,
+      if (result.revision != null) 'revision': result.revision,
+    });
+    return result;
   }
 
   /// Builds and caches the state from an [stored] document the
