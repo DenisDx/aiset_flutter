@@ -11,8 +11,10 @@ actual state as soon as the corresponding stage in `ROADMAP.md` lands; until the
 
 Behavioral authority: the **newest commit** of Python `aiset`, with its code and tests preferred
 over its prose documents (`S:32`). Current baseline pin: `main` @
-`d4adb45cff867811e69c7439f22a9df93b0d01a9` (2026-11-11, "regression fix") — the commit the
-compatibility corpus is generated against and `fixtures/BASELINE` records. The first batch of upstream
+`294f3db766c50d603db3d23de7760b23e511c5d3` — the commit the compatibility corpus is
+generated against and `fixtures/BASELINE` records (re-pinned by P0-c, 2026-12-14;
+the corpus previously recorded `d4adb45cff867811e69c7439f22a9df93b0d01a9`
+(2026-11-11, "regression fix")). The first batch of upstream
 defect reports (A1–A21 + F1) was implemented by the Python team between `cbb74c7` and this
 commit; the corpus divergences that closed as a result are listed in
 `proposal_stage2_core_pipeline.md`.
@@ -98,7 +100,7 @@ list. The Python project is a source of required behavior, not of structure (`S:
 
 | Boundary | Responsibility it encapsulates | Public surface | Must not know |
 |---|---|---|---|
-| core / json5 | Lossless JSON5 CST, byte-accurate splices, comment ownership, placeholder nodes. Status: implemented, corpus-verified against the baseline (1126-case generated corpus) | `parse`, `Json5Document.find` / `findParent` / `paths`, `applySet`, `applyAdd`, `applyRemove`, `applyMove`, `applyRename` | Flutter, files, HTTP |
+| core / json5 | Lossless JSON5 CST, byte-accurate splices, comment ownership, placeholder nodes. Status: implemented, verified by unit tests for the grammar frontier and corpus-verified against the baseline (1128-case generated corpus) | `parse`, `Json5Document.find` / `findParent` / `paths`, `applySet`, `applyAdd`, `applyRemove`, `applyMove`, `applyRename` | Flutter, files, HTTP |
 | core / descriptor | Compile envelope 1.0 plus `x_aiset_flutter`, typedefs, fragments, structural rules, diagnostics; resolve the two `description`/`title` forms with the stable `key` and open-standard tag lookup (`S:41`, `S:43`, `S:46`). Status: implemented 2026-11-13 | `compileDescriptor`, `validateDescriptor`, `nodeAt`, `descriptorRevision`, description resolution | Storage, rendering |
 | core / resolver | `${VAR}` single-pass resolution, precedence chain, conversion, provenance. Status: implemented 2026-11-13 | `resolveValue`, `buildEffective`, injected `Resolver` sources | Process environment, secret stores |
 | core / validator | Type, constraint, limit, union and dynamic-key checks; the accepted regex dialect and bounded-integer policy of `docs/grammars.md`; structured issues. Status: implemented 2026-11-13 | `validateValue`, `validateDocument`, `Limits` | Presentation |
@@ -185,7 +187,10 @@ Nothing is registered by data arriving from a server (`S:18`).
 ### 3.1 Principal representations
 
 - **JSON5 CST** — a `Document` owning the original text plus object, array, scalar and template nodes, with
-  member and item records carrying leading, mid and trailing comment lists and comma position. Every node keeps
+  member and item records carrying leading, mid and trailing comment lists, the C6 gap slots
+  (`MemberNode.keyTrivia`, `MemberNode.separatorTrivia`, `ItemNode.separatorTrivia` and the container
+  `beforeClose`), and comma position. Ownership is a role annotation (`CommentRole`) rather than per-role
+  lists; see `docs/grammars.md` §4.3. Every node keeps
   source offsets. Offsets are maintained in both UTF-8 byte and UTF-16 code-unit space so a splice and an error
   position stay correct across emoji and surrogate pairs (`S:3`).
 - **Compiled descriptor** — envelope metadata plus a node tree: type, constraints, default, enum, const,

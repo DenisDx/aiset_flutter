@@ -259,9 +259,11 @@ final class AisetNodeCapabilities {
   /// Whether a key may be removed from this object container: one of the keys the
   /// container GOVERNS and the document HAS passes the write path's removal rule.
   /// A declared child of a CLOSED object never does - it is a fixed member - so
-  /// a closed object answers false even though its own `edit` is true. The
-  /// executed `/logging/levels` row is `remove_child: true` with `remove: false` on
-  /// the container itself, so this is NOT the container's own removability.
+  /// a closed object answers false even though its own `edit` is true. This is the
+  /// container's KEY-LEVEL question, never its own removability: the pinned
+  /// `/box/levels` row reports `remove_child: true` while the same node's
+  /// `remove` is false (`test/functional/get_tree_test.dart`, test 10, with
+  /// test 18 attesting that `remove /box/levels/http` is accepted).
   final bool removeChild;
 
   /// The closed set of keys this object governs (`key_enum`):
@@ -1039,10 +1041,21 @@ final class _TreeWalk {
 
     // `add_child`/`remove_child` describe this object CONTAINER and answer the
     // two questions the write path answers for it: could one more key be
-    // CREATED here, and is one of the keys the document HAS removable. The
-    // executed `/logging/levels` row (`add_child: true, remove_child: true`
-    // with `remove: false` on the container itself) shows these are NOT the
-    // container's own add/remove.
+    // CREATED here, and is one of the keys the document HAS removable. Neither
+    // is the node's own `add`/`remove`, which address THIS position: the
+    // pinned `/box/fixed` row is `add_child: true` with `add: false`, and the
+    // pinned `/box/levels` row is `remove_child: true` with `remove: false`
+    // (`get_tree_test.dart` tests 8 and 10; test 18 attests each `true` as an
+    // operation `applyOperations` accepts). The baseline's object `remove_child`
+    // asks a DIFFERENT question - whether the container ITSELF is
+    // removable from its PARENT (`tree.py` `_parent_allows_removal`), and a
+    // top-level pointer has no parent there. Measured on `294f3db`: the
+    // same `key_enum` + `additional_children` container reports
+    // `remove_child: false` at `/levels` and true at `/box/levels`,
+    // while this projection reports true for both because it asks about the
+    // container's KEYS. The installed `tree_dyn_enum_subtree` row
+    // therefore records `remove_child: false` for its top-level `/levels`
+    // container and is NOT evidence for this field.
     var addChild = false;
     var removeChild = false;
     if (declared != null && (declared.type == 'object' || declared.type == 'union')) {

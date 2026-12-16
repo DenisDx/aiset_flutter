@@ -357,6 +357,26 @@ then the code/rule-name adoptions (**C7f**, **C7d**, **C7h**). **P0-c cannot be 
 final re-pin must be regenerated with the **oracle check ON** (my scratch runs used `--skip-oracle-check`, which `TEST.md` explicitly forbids
 for a real re-baseline, and I must not hand `fixtures/` a skipped-oracle `BASELINE`).
 
+**OPEN — found during the p0-3 review verification (coordinator, 2026-12-15), measured
+not inferred.** `authorization.dart:434` asks "was a protected descendant changed?" by **VALUE**
+(`sameTreeValue`), while the reference `_candidate_changed_paths`/`source_of` (`service.py:2115-2126`,
+`jsonsrc.py:617`) answers for **EVERY** path by **BYTES** of the value node. Measured on the
+clone at `294f3db` (fresh store per case): a `read_only` descendant re-spelled with the same
+value (`"keep"` → `'keep'`) → **reference `Forbidden`, Dart stores**; a `secret` descendant under
+a principal that HAS `edit_secret` → both store (agree). This is NOT a p0-3 regression
+(the value branch predates C7f) and it is **NOT ratified anywhere**: `SPEC_.md` D-5 ratifies the
+*creatability of an absent `read_only` node*, not the basis of this exemption, so the code comment calling it
+"the ratified D-6/D-5 reading" is a mis-attribution (mine: I believed the comment — the rule-43 class).
+The claim that a byte-parity change would move `op_set_container_untouched_readonly_child` is
+also NOT confirmed: that fixture submits a **byte-identical** descendant, so it
+passes either way. Real cost of parity is therefore a genuine acceptance narrowing
+(rewriting a protected descendant at all becomes refused). Options: **(a)** adopt byte-parity for
+`read_only`/`secret` too (full parity with the ratified reference target + consistency with
+the user's D-3 ruling; my recommendation), or **(b)** keep value-semantics and register a NAMED
+divergence (precedent: D-4 strictness in one direction). Behavior unchanged pending the user's decision;
+until decided this stays an unratified discrepancy, NOT a requirement, so it is deliberately not in
+`SPEC_.md`.
+
 Sequencing rules. P0 → P1 → P2 → P3 is the core-parity spine; P4/P5 are **out of scope**
 (user decision 2026-12-05, recorded in `SPEC_.md`) and are not implemented in Dart. Each
 remaining phase runs the full standard loop (coder → reviewer → tester → documenter → gate)

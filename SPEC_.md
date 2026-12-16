@@ -163,12 +163,18 @@ last former exception. C7a/D-6 and C8
 landed in the P0-1 stage (user commit `85a4ead`, reviewer-accepted); D-1, D-2,
 D-3 and D-5 landed in the P0-2a/P0-2b stages (reviewer p0-2b: no behavior bugs, a
 doc-comment/cleanup follow-up landed the same day); C4 and C7h are likewise
-implemented. C3's `bool` rule landed with the rest; C7f (a write that CHANGES a `const` value is
-refused `FORBIDDEN` by the write gate, retiring the
-validator-`VALIDATION_ERROR` reading — Python 0.1.1 `_authorize_source_candidate`)
-landed in p0-3d (2026-12-14): `authorization.dart` gained the direct-pointer rung and
-the descendant `!isMissing` guard, pinned by the
-`C7f` group in `test/functional/adopted_engine_semantics_test.dart`. C3's
+implemented. C3's `bool` rule landed with the rest; C7f (a
+write that CHANGES a `const` value is refused `FORBIDDEN` by the write gate, retiring the
+validator-`VALIDATION_ERROR` reading) landed in p0-3d and was finalized in p0-3e
+(user commit `8f7b139`, 2026-12-15): the "changed" test at both const gates is the value
+node's SOURCE BYTES (`_fixedValueRespelled`, the user's D-3 ruling of 2026-12-15 — an
+identical-value re-spelling such as `'nope'` for `"nope"` or `1.0` for `1` is refused,
+while padding around the node stays trivia and stores), the gate is SILENT for a
+submission the splice itself refuses (tri-state `_changesFixedValue`; unparseable text stays
+`VALIDATION_ERROR` + `operation`), authorization reads the RUNNING document per operation
+(`SPEC.md` §12 batch semantics), and all six refusal sites share `_refuseFixedValue`.
+Pinned by the `C7f` group (U1..U6 + U1b/U-batch/U-spell/U-pad) in
+`test/functional/adopted_engine_semantics_test.dart`. C3's
 **numeric-spelling** rule (the last bullet below) landed in p0-3a
 (user commit `e07cdca`, 2026-12-14): `valuesDiffer` now treats a pair of
 numerics of different stored kinds as a conflict resolved by `preference`,
@@ -238,6 +244,15 @@ Change:
   asserting a string-list shape; Python 0.1.1 converged on the
   record-list shape upstream, so the A22 divergence blocks are closed and the
   emission follows Python exactly. (C7h.)
+- Write-boundary `const` (`SPEC.md` §12): a write that changes a fixed value is
+  refused by the authorization gate with `FORBIDDEN`, not downstream by the validator's
+  `const` issue under `VALIDATION_ERROR`. "Changed" means the fixed value's SOURCE BYTES
+  moved (user ruling 2026-12-15, matching the reference's `source_of` byte comparison); a
+  submission the splice cannot interpret is not the gate's question; and in a batch each
+  operation is authorized against the document as it stands at that point, so a fixed value an
+  earlier operation created is already protected. The `read_only`/`secret`
+  descendant exemption remains VALUE-based — the difference against the reference's byte
+  test is registered as a divergence below, not silently unified. (C7f.)
 - JSON5 grammar accept/reject (C6): the parser follows **standard JSON5**,
   as Python 0.1.1 now does. Trivia (whitespace or a comment) before a `:`
   or before a `,` is **accepted** and preserved verbatim in the CST (key-side gap
@@ -259,8 +274,8 @@ Change:
   only where free to move; the truncated-input divergence
   (positioned rejection instead of Python's `IndexError`) and the
   whitespace set stay as registered. Pinned by
-  `test/json5_grammar_c6_test.dart` (22 cases) and the retargeted
-  `test/errors_test.dart`. (C6.)
+  `test/json5_grammar_c6_test.dart` (38 cases: 23 `test` + 15 `characterize`,
+  counted by a `-j1` run) and the retargeted `test/errors_test.dart` (19). (C6.)
 
 - Source-preservation on structural edits (C7a/D-6): the CST removal
   keeps a same-line comment attached to the entry it follows, so the
@@ -564,3 +579,133 @@ Reference: `proposal_ui_update1.md` §40 ruling + §7/§15 (ui-3 view-command pl
 shipped adaptive-glyph precedents `lib/l10n/app_en.arb` `glyphCopy`/`glyphExpanded`/`glyphCollapsed`
 and `test/editor_chrome_tooltip_test.dart`; the seam's host-capability probe
 `AisetChrome.modeOf` (`lib/src/widgets/chrome_presentation.dart`).
+
+## Direct write at a declared-but-absent `const`: Dart refuses creation where the reference creates
+
+Affected: `SPEC.md` §12 (the `const` boundary on writes); the C7f bullet of
+"Compatibility sync with aiset 0.1.1: adopted engine semantics" (that bullet is about a
+CHANGED fixed value and does not cover this case).
+
+Approval: coordinator registration under the standing P0 decision rule (user set
+2026-12-06, recorded in `proposal_aiset_flutter_update1.md`: each cluster is either adopted or
+registered as a divergence with evidence). The registered direction keeps the
+implemented behavior; it matches the D-4 precedent (strict fence kept) and the ratified D-5
+scoping, whose `edit: true` relaxation covers `read_only` alone.
+
+State: implemented (the behavior this registers is HEAD code; anchor `PENDING-A52`).
+
+Change: a `set` whose governed node declares `const` and is ABSENT from the
+document is refused `FORBIDDEN` in aiset-flutter (creation of a fixed value is not an editable slot).
+Python 0.1.1 creates the node when the submitted value MATCHES the fixed value and answers a
+mismatch with the validator's `const` issue. The capability surface already
+promises the refusal (an absent `const` child reports `add: false`, `edit: false`),
+so the strict answer keeps the tree and the write gate telling one story. Measured on the clone
+at `294f3db` (fresh store per case): matching → stored; mismatching → ValidationError.
+No test exercises the write: not corpus-visible (no fixture sets a const at an absent
+pointer) and `U2`'s `/fixed` is PRESENT, so the absent-const direct-write rung has no
+behavioral pin; the D-5 group pins only the CAPABILITY projection (`edit:false`
+for an absent `const`, the host-visible promise that motivates keeping this strict), not the refusal.
+The refusal lives in `authorization.dart` with a note calling it
+"PRE-EXISTING, UNREGISTERED"; that note is now superseded — this entry is the
+registration, and the code comment must be updated to point here (a small
+follow-up edit, not taken in this SPEC_ write since `authorization.dart` is a
+coder-owned lib file).
+
+## getTree `remove_child` describes the container's KEYS, not the container's own removability
+
+Affected: `SPEC.md` §12/§5 capability surface (`SPEC.md` does not define the
+field — verified: no `add_child`/`remove_child` occurrence in `SPEC.md`);
+the C7f bullet above (same family: a capability must not promise what the write
+path refuses).
+
+Approval: coordinator registration under the standing P0 decision rule (user set
+2026-12-06 in `proposal_aiset_flutter_update1.md`: each cluster is adopted or registered as a
+divergence with evidence), keeping the implemented behavior. Precedent: D-4 (keep strict,
+register) and the F-V2B-2 line of fixes, which reshaped `add_child` for exactly this reason.
+
+State: implemented (HEAD code; anchor `PENDING-A54`).
+
+Change: on an object/union container, aiset-flutter's `remove_child` answers
+"does this container have at least one key the write path would remove"
+(`_containerHasRemovableKey`). Python 0.1.1 answers a DIFFERENT question for the same
+field name — "is this CONTAINER itself removable from its parent"
+(`tree.py` `_parent_allows_removal`), so a top-level pointer has no parent and reports
+`remove_child: false` there. Measured on the clone at `294f3db`: one
+`key_enum` + `additional_children` container reports `remove_child: false` at `/levels`
+and `true` at `/box/levels`, and `false` when `required` even though its keys stay
+removable; the installed fixture `pipeline_views/tree_dyn_enum_subtree` records
+`remove_child: false` with `add_child: true` and `remove: false` on its top-level
+`/levels` container. The Dart field keeps its own documented meaning (the
+projection in `get_tree.dart`), and the container's own removability stays
+reported by the SAME row's `remove`. This entry exists because the two readings are
+easily confused: the installed `/levels` row is NOT evidence that Dart's
+`remove_child` mirrors the baseline, and a doc comment must not present it as such.
+
+Reference: `proposal_aiset_flutter_update1.md` (P0 decision rule);
+`packages/aiset_core/lib/src/pipeline/get_tree.dart` (the projection, whose comment
+now states the measured difference); pinned rows in
+`packages/aiset_core/test/functional/get_tree_test.dart` (tests 8, 10, 18 — the Dart-side
+meaning, attested against `applyOperations`); Python `src/aiset/tree.py`
+(`_parent_allows_removal`) at `294f3db`.
+
+## Unchanged-value re-spelling of a protected descendant: Dart stores where the reference refuses
+
+Affected: `SPEC.md` §12 ("the restrictions of … `read_only`, `secret` …
+carry over to all affected descendants when a write replaces a whole container";
+the project's amendment-8 both-sides reading); the C7f bullet above.
+
+Approval: coordinator registration under the same standing rule, keeping the implemented
+behavior. The value-based exemption is the reading the product already promises:
+the committed fixture `op_set_container_untouched_readonly_child` records
+`ok: true`, and the capability map expresses "untouched" as
+VALUE-identity. Adopting the reference's byte test here would narrow acceptance for hosts
+that re-serialize a whole object with different quoting or number spelling —
+a product-level change deliberately NOT taken; it needs the user's explicit
+ruling (the D-3 ruling of 2026-12-15 was scoped to the `const` boundary).
+
+State: implemented (the behavior this registers is HEAD code; anchor `PENDING-A53`).
+
+Change: for a container `set`, a descendant governed `read_only` (or `secret` without
+`editSecret`) is engaged only when the write changes its VALUE; a submission that rewrites the
+same value with different source bytes (e.g. `'keep'` for `"keep"`)
+stores. Python 0.1.1 compares the value node's source BYTES for every changed path and refuses the
+same submission `FORBIDDEN`. The `const` boundary deliberately does NOT
+share this exemption: a fixed value is protected byte-wise (C7f above), so the two gates answer
+different questions on purpose — "did the protected VALUE change" for
+read_only/secret, "did the fixed value's BYTES move" for const.
+
+## Inline-container splice layout after the C6 gaps: Dart keeps the pre-C6 comma
+placement where Python 0.1.1 moves it
+
+Affected: `SPEC.md` §3 (the source-preservation contract: unrelated bytes stay
+byte-identical and the result re-parses); the C6 bullet of "Compatibility sync with
+aiset 0.1.1: adopted engine semantics" (that bullet decides the accept/reject frontier
+and does NOT decide this layout).
+
+Approval: coordinator registration under the standing P0 decision rule (user set
+2026-12-06 in `proposal_aiset_flutter_update1.md`: each cluster is either adopted or
+registered as a divergence with evidence), keeping the implemented layout. Adopting the
+reference's arrangement is a preservation-semantics change and needs the user's explicit
+ruling; it is deliberately not taken here.
+
+State: implemented (the layout this registers is HEAD code; anchor `PENDING-A55`).
+
+Change: appending an entry to an INLINE container whose LAST entry already carries a
+comma plus gap trivia places the new separator differently from Python 0.1.1. Measured on
+the clone at `294f3db` (three shapes): `{ o: { x: 1 , } }` + `add /o/y = 2`
+→ Dart `{ o: { x: 1, y: 2 , } }`, reference `{ o: { x: 1 , y: 2 } }`;
+likewise with a comment in the gap (`{ o: { x: 1 /*c*/, } }`) and with a
+trailing comment (`{ o: { x: 1 , /*t*/ } }`). The difference is layout only: every
+output is accepted by BOTH engines, decodes to the same stored value
+(`{"o":{"x":1,"y":2}}`) and is lossless (`toSource()` equals the text). Array moves across
+gap comments are NOT divergent (byte-identical on the measured case). This is newly
+REACHABLE rather than newly WRONG: before C6 neither engine could parse those inputs at
+all. Characterized (not byte-pinned) by the 16-case D5 group in
+`test/json5_grammar_c6_test.dart`, which asserts store + re-parse + round-trip and
+deliberately asserts no layout claim; `docs/grammars.md` §4.6 states the same boundary.
+
+Reference: reviewer finding P03R-D5 and coder finding W6-ii of the p0-3 rounds;
+`packages/aiset_core/lib/src/json5/mutations.dart`, where the doc comment of
+`_appendAfterUnseparated` names the cluster ("that byte-only difference is registered as
+cluster D5, deliberately unresolved here") right after stating the A9 shape the two
+engines DO agree on; Python `src/aiset/jsonsrc.py` at `294f3db`.

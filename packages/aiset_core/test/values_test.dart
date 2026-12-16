@@ -60,7 +60,10 @@ void main() {
     expect(overflow['a'], equals(double.infinity));
     // Beyond int64 the value is kept exactly as a BigInt (the baseline keeps
     // an exact Python int; the raw source text is preserved either way).
-    // TODO(S1-G): bounded-integer policy.
+    // Parser-side exactness only: the policy is decision D-2 of
+    // `SPEC_.md` and `docs/grammars.md` §2.3 rules 2/3, and the over-range
+    // REFUSAL is pinned by the D-2 groups of
+    // `adopted_engine_semantics_test.dart`, not here.
     final huge = parse('{ a: 99999999999999999999 }').storedValue()! as Map<String, Object?>;
     expect(huge['a'], equals(BigInt.parse('99999999999999999999')));
   });

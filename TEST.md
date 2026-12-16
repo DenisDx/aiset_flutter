@@ -78,15 +78,15 @@ and runs with `dart test`. The `aiset_storage_io` multi-process CAS tests
 **must** run under `dart test`: under `flutter test` the VM-service banner
 pollutes the worker's stdout and those cases false-fail.
 
-The expected green count of each suite (counts measured at `1b10cd3`
-by this document's own run; the two `aiset_core` rows are **not** green —
-see the note under the table):
+The expected green count of each suite (counts measured at `8f7b139`
+by this document's own run; every row is green — the `aiset_core`
+two-row split is the baseline-oracle skip, explained under the table):
 
 | Suite | Command | Expected |
 |---|---|---|
-| `packages/aiset_core` | `dart test`, baseline unset | `+2359 ~1` — GREEN (the `~1` is the sanctioned no-clone skip) |
-| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2360` — GREEN; includes the byte-for-byte corpus-generator guard with the ORACLE ON |
-| `packages/aiset_core/test/functional` | `dart test test/functional` | `+755` — GREEN |
+| `packages/aiset_core` | `dart test`, baseline unset | `+2385 ~1` — GREEN (the `~1` is the sanctioned no-clone skip) |
+| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2386` — GREEN; includes the byte-for-byte corpus-generator guard with the ORACLE ON |
+| `packages/aiset_core/test/functional` | `dart test test/functional` | `+764` — GREEN |
 | `packages/aiset_functional` | `dart test` | `+92` |
 | `packages/aiset_storage_io` | `dart test` | `+92` |
 | `packages/aiset_storage_web` | `dart test` | `+73` |
@@ -135,6 +135,8 @@ dart test test/compat_corpus_test.dart --name "operations produce the expected s
 | Area | File(s) |
 |---|---|
 | JSON5 parse acceptance/rejection, values, round-trip | `compat_corpus_test.dart`, `lossless_test.dart`, `values_test.dart`, `round_trip_test.dart` |
+| JSON5 grammar frontier after C6 (trivia before `:`/`,` accepted; a missing `,` rejected with a positioned message), the comment-ownership slots, and the D5 splice characterization | `json5_grammar_c6_test.dart` (38) |
+| JSON5 error and acceptance detail (duplicate keys incl. cross-quoting, trailing content, template operators/names, non-finite and unsupported literals, escapes, unterminated constructs, positioned truncated rejection, astral-safe positions, origin labels) | `errors_test.dart` (19) |
 | Offsets (UTF-8 bytes vs UTF-16 code units), dual positions | `offsets_test.dart` |
 | Comment ownership model | `comment_ownership_test.dart` |
 | Mutation postconditions of the source engine | `mutation_postcondition_test.dart` |
@@ -142,7 +144,7 @@ dart test test/compat_corpus_test.dart --name "operations produce the expected s
 | Resolver, layers, provenance, six leaf states | `resolver_test.dart`, `resolver_corpus_test.dart` |
 | Value validator and resource-limit profile | `validator_corpus_test.dart` |
 | Merge base/update, input immutability, and the amendment-49 array modes with the §49.3 identity and partition order | `merge_corpus_test.dart`, `merge_array_mode_test.dart` |
-| Write pipeline: revisions/CAS, batches, dry run, rejections, views, callbacks, subscriptions | `pipeline_corpus_test.dart`, `storage_port_test.dart`, `errors_test.dart` |
+| Write pipeline: revisions/CAS, batches, dry run, rejections, views, callbacks, subscriptions | `pipeline_corpus_test.dart`, `storage_port_test.dart` |
 | Bootstrap source decision, seed/LKG | `bootstrap_test.dart`, `bootstrap_seed_lkg_test.dart`, `bootstrap_integration_test.dart` |
 | Repository hygiene (SEC-02 local-data scan, LIB-04 author neutrality), package rules | `repository_hygiene_test.dart`, `package_rules_test.dart` |
 | Corpus regeneration guard | `corpus_generator_test.dart` (skips without `AISET_PYTHON_BASELINE`) |
@@ -293,9 +295,9 @@ dart test test/functional     # cross-adapter suite; passes with
 | The `AuditSinkFailureListener` diagnostic that closes item 3's second half: the host hook receives the event **name** and the exception, never the payload, is not routed back to the failing sink, and a throwing listener itself cannot break the write result | `packages/aiset_core/test/functional/audit_sink_failure_diagnostic_test.dart` |
 
 After the P0-c re-pin (§2) the `aiset_core` suites are GREEN: `dart test
-test/functional` ends `+755` (0 failures), the full `dart test` ends `+2359 ~1`
+test/functional` ends `+764` (0 failures), the full `dart test` ends `+2385 ~1`
 with the baseline unset (the `~1` is the sanctioned skip of the generator's
-byte-for-byte case when `AISET_PYTHON_BASELINE` is not configured) and `+2360`
+byte-for-byte case when `AISET_PYTHON_BASELINE` is not configured) and `+2386`
 with it set, where that case PASSES — the corpus data now matches the `294f3db`
 clone. `aiset_functional` ends `+92` (hermetic, replays no baseline). Every other
 package, both examples and the whole `aiset_flutter` suite are green at the §2 counts.

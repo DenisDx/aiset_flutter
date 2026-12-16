@@ -29,7 +29,7 @@ and Import uses its file picker — a host seam always overrides it.
 | `docs/` | [`overview.md`](docs/overview.md) ·
              [`build-from-source.md`](docs/build-from-source.md) ·
              [`integration.md`](docs/integration.md) ·
-             [`grammars.md`](docs/grammars.md) (a technical record of the accepted regex dialect, the bounded-integer policy and the array-merge rules). |
+             [`grammars.md`](docs/grammars.md) (a technical record of the accepted regex dialect, the bounded-integer policy, the array-merge rules and the JSON5 accept/reject frontier with its comment-ownership model). |
 | `fixtures/` | The generated compatibility corpus and its provenance record. |
 | `TEST.md` | How to run every suite in this repository. |
 

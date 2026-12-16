@@ -65,11 +65,15 @@
 ///
 /// ## What this sweep claims, and against WHICH corpus
 /// `AISET_COMPAT_FIXTURES` lets this file run against another corpus
-/// generation. During the P0 sync the committed corpus
-/// (`fixtures/python_compat/`, `d4adb45`) and the engine are deliberately on
-/// DIFFERENT revisions: the engine already carries the adopted
-/// `0.1.1` semantics (`SPEC_.md` "adopted engine semantics") while the corpus
-/// still records the retired ones, until P0-c re-pins it.
+/// generation. During the P0 sync the engine and the committed
+/// corpus were deliberately on DIFFERENT revisions: the engine already
+/// carried the adopted `0.1.1` semantics (`SPEC_.md` "adopted engine
+/// semantics") while the corpus recorded the retired ones. P0-c has
+/// since re-pinned the committed corpus onto `294f3db`, so the
+/// stale-corpus wording below describes ONLY an external pre-P0-c
+/// generation supplied through that variable; the `sweep integrity`
+/// cured-state pin is what turns an accidental `fixtures/BASELINE`
+/// revert into a loud failure instead of a silent change of semantics.
 /// So the report case asserts the replayed counts as
 /// claims ABOUT THE CORPUS UNDER TEST — derived from the fixtures it
 /// loaded and from what this engine actually answered —
@@ -85,7 +89,8 @@
 /// subtraction leaves nothing. The
 /// `sweep integrity` register case derives that set from
 /// the fixtures it loaded, so the register cannot go inert.
-/// Against the committed stale corpus the gap must be EXACTLY the adopted
+/// Against an external pre-P0-c generation supplied through
+/// `AISET_COMPAT_FIXTURES` the gap must be EXACTLY the adopted
 /// clusters and nothing else. An unregistered
 /// disagreement FAILS the run in either direction.
 ///
@@ -241,8 +246,9 @@ Set<String> _idsWhere(String value) =>
 /// adopted engine must preserve: a removed entry's own comment was orphaned
 /// onto its neighbour and re-indented to column 1 (in two of them a comment
 /// was additionally duplicated or swallowed). `0.1.1` records the
-/// corrected bytes, so these ids are the expected byte gap against the
-/// COMMITTED stale corpus and must vanish against the cured one.
+/// corrected bytes, so these ids are the expected byte gap against a
+/// pre-P0-c (`d4adb45`) generation and vanish against the
+/// committed cured corpus.
 const Set<String> kOwnershipGapIds = {
   'remove_array_item_last_absorbs_separator',
   'remove_array_item_trailing_comment_survives',
@@ -258,9 +264,9 @@ const Set<String> kOwnershipGapIds = {
 /// semantics. `d4adb45` read only the target's index token and discarded its
 /// container, so a move whose target addresses a DIFFERENT array silently
 /// became a no-op; `0.1.1` refuses it `PathError`/`BAD_REQUEST`.
-/// The case is the expected CLASS gap against the committed stale
-/// corpus (which records the no-op as accepted) and must vanish
-/// against the cured one.
+/// The case is the expected CLASS gap against a pre-P0-c
+/// (`d4adb45`) corpus (which records the no-op as accepted) and
+/// vanishes against the committed cured one.
 const String kMoveGapId = 'move_target_uses_source_container';
 
 /// The JSON5 grammar cluster (audit **C6**) as it touches THIS file.
@@ -771,9 +777,13 @@ void main() {
       // really covers every fixture and every fixture lands in exactly
       // one bucket; (2) wherever this engine's ANSWER or BYTES disagree with
       // the recorded expectation, the disagreement is inside the declared
-      // adoption/deferral gap list — an unregistered new disagreement
-      // FAILS; (3) against the CURED corpus the adopted clusters' gap is
-      // fully CLOSED, so the remaining signal is exactly the deferred work.
+      // adoption/deferral gap list — an unregistered new
+      // disagreement FAILS; (3) against the CURED corpus the adopted
+      // clusters' gap is fully CLOSED and the expected
+      // signal is therefore nothing —
+      // `classGap.difference(kGrammarGapIds)` and `_byteGap`
+      // are both empty, which is what the report line prints as
+      // `recorded-vs-engine gap 0 named case(s), byte gap 0`.
       final operations = corpus.area('operations');
       final recorded = {
         for (final c in operations)
@@ -825,8 +835,10 @@ void main() {
               '${classGap.difference(declaredGap)}');
       if (_corpusIsCured(corpus)) {
         // The adopted semantics are fully converged with the
-        // cured expectations: the only class gap left is the DEFERRED
-        // grammar cluster, and the C7a/C8 gap is closed.
+        // cured expectations: the C7a/C8 gap is closed and no class gap
+        // remains once the C6 register - the operations case
+        // whose INPUT the adopted grammar refuses, derived and pinned by
+        // the `sweep integrity` register case above - is set aside.
         expect(classGap.difference(kGrammarGapIds), isEmpty,
             reason: 'against the cured corpus the adopted C7a and C8 '
                 'cases must agree with the recorded class; still '
@@ -835,7 +847,9 @@ void main() {
             reason: 'against the cured corpus every accepted operations case '
                 'must store the recorded bytes byte-for-byte; differs: $_byteGap');
       } else {
-        // Against the committed stale corpus the gap is EXACTLY the
+        // Reached ONLY for an external pre-P0-c generation
+        // supplied through `AISET_COMPAT_FIXTURES`: against
+        // such a stale corpus the gap is EXACTLY the
         // adopted clusters, in both directions: the adopted behavior must
         // be VISIBLE (a reverted C7a or C8 change would otherwise make
         // this file agree with the retired baseline again and
@@ -877,9 +891,14 @@ void main() {
           reason: 'every recorded rejection must answer with its pinned code');
 
       // (4) parse_accept: the documents read back through the service are
-      // exactly the documents this engine can read at all. The
-      // documents it cannot parse fail their OWN replay case (deferred
-      // cluster C6) — they are counted here, never quietly accepted.
+      // exactly the documents this engine can read at all. A document it
+      // cannot parse fails its OWN replay case (`load` throws), so it is
+      // never a quiet skip. C6 landed with p0-3b and the committed
+      // cured corpus keeps every `parse_accept` input readable, so there
+      // the remainder is empty (the report line prints 60 of 60) and
+      // this expect is what reconciles that population. The
+      // `sweep integrity` register case derives the same
+      // shape for the `operations` area, where one refused input does remain.
       final parseAccept = corpus.area('parse_accept');
       final readable = parseAccept.where((c) => _parses(c.input)).map((c) => c.id).toSet();
       expect(_tally['parse_accept.replayed'] ?? 0, equals(readable.length),

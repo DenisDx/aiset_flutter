@@ -229,9 +229,15 @@ final class NumberNode extends ValueNode {
 
   /// The parsed numeric value.
   ///
-  /// TODO(S1-G): the bounded-integer policy (baseline `MAX_EXACT_INT`) is
-  /// an open stage-1 decision; until it lands, integers that do not
-  /// fit the Dart 64-bit `int` are kept exactly as `BigInt`.
+  /// The bounded-integer policy landed: it is decision D-2 of `SPEC_.md`
+  /// "adopted engine semantics", and the rule is `docs/grammars.md` §2.3.
+  /// A literal the platform `int` refuses is kept exactly as a
+  /// `BigInt` (`parser.dart`); the refusal of a value outside
+  /// `minExactInt`/`maxExactInt` is applied by the validator (rule
+  /// `exact_range`) and by the descriptor's default check (`compile.dart`).
+  /// What stays open is not the decision but one platform behavior:
+  /// Web decoding, recorded in `docs/grammars.md` §2.4's implementation
+  /// status.
   final Object value;
 
   @override
