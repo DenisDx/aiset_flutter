@@ -34,8 +34,10 @@ mutating and re-encoding. On top of that tree it compiles the descriptor,
 resolves `${VAR}` placeholders, validates values, merges documents, and runs the whole
 **service pipeline**: authorize → check revisions → build the candidate → resolve → validate →
 preserve untouched bytes → probe → re-check → commit → run the application
-callback → audit. Every write in the system goes through that one path; there is no
-second door.
+callback → audit. Every write of a parsed document goes through that one path; there is no
+second door. The single exception is deliberate: an **opaque** document (see
+*Storage* below) is replaced whole through the storage byte port and never enters the
+pipeline, because a body the library must not parse is a body it cannot validate either.
 
 **`aiset_flutter` is the presentation layer.** A headless controller holds the editor semantics
 (the current view, the draft, validation, conflicts, permission queries) and widgets render it. The
@@ -71,6 +73,16 @@ until the host explicitly opts into the limited single-writer mode. The
 native-file adapter, by contrast, really does hold a cross-process lock, does
 an ordered durability sequence before the atomic rename, and does keep a
 `.back` backup chain.
+
+A document may also be declared **opaque** at registration. Its bytes are
+never parsed or validated: the library enforces only the size limit and the
+revision/CAS protocol, reports its validation authority as `none`, and refuses
+every surface that would imply a parse. That is the shape an encrypted vault
+needs — content with no schema, which only the host's own
+cipher layer interprets. An adapter that supports it implements the byte
+port alongside the text one and says so through the `supportsOpaque` capability;
+today the memory store and the native-file adapter do, and the others
+remain text-only.
 
 ## The editing loop: draft, validate, apply
 
@@ -132,6 +144,12 @@ explicit reveal; it is absent from effective payloads sent to clients, from the 
 from change events the principal may not see, from the default export, and from every
 AI-facing surface. There is no second redaction step anywhere: one authorization gate in
 the service projects every read surface, so a surface cannot forget to filter.
+
+And a source the principal may not read is **withheld**, not redacted: the raw-source view
+refuses rather than handing back a copy with the secrets blanked, so a redacted
+representation cannot be saved back as an original. The literal
+`REDACTED` therefore appears in this library only as an *input* it rejects — a key with
+that name is refused on every write route, including an import commit.
 
 Export is the deliberate exception: a copy **with** secrets in it needs both
 "may export secrets" and "may read secrets", and turning it on takes a separate confirmation tick.

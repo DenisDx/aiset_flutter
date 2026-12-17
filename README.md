@@ -243,6 +243,109 @@ Chrome text (labels, hints, refusals, empty states) comes entirely from the
 package's ARB resources — `app_en.arb` today, the other first-stage languages are pending —
 so adding a language does not require editing library code.
 
+### The source seam: `editSource` / `validateSource`
+
+A headless host that owns its own persistence and revision/CAS can validate
+or edit a JSON5 **source string** against a descriptor with no storage and
+no registration. `editSource` and `validateSource` (exported from
+`package:aiset_core/aiset_core.dart`) take exactly what the host already holds for a
+`register` call — `descriptorSource` (plus optional `typedefSources`,
+`fragments`, `layers`, `resolver`), the `source` string, the `principal`, `limits`,
+and for `editSource` the `operations` batch. `editSource` returns a source-preserving
+`CandidateOutcome`, `validateSource` an `AisetIssueList`; both default to
+`Limits.defaultProfile` and the `kSourceSeamOrigin` origin label. Neither touches a
+storage port and neither needs an `AisetService`. The two entry points mirror
+`AisetService.applyOperations(dryRun: true)` and `AisetService.validateDocumentSource`
+and are pinned to agree with them on the shared case matrix.
+
+Two contracts differ on purpose and are documented at the functions themselves. The
+seam's result is **UN-PROJECTED**: a `secret` value the batch did not address appears in
+`candidateText` verbatim even for a principal that lacks `read_secret`, so a host
+that shows a seam result to a client must apply its own redaction with the existing view
+helpers first (the registered read path takes the opposite posture and REFUSES an
+inaccessible raw source — see the marker note below). And the seam gates on
+`AisetPermission.validate`, not `write`: it persists nothing, so a refusal to
+write is not what the seam is checking. A host that then saves the returned
+text does so under its own authority, outside the library.
+
+An unparseable `source` **throws** `Json5ParseException` on `editSource`,
+exactly as `buildCandidate` does; `validateSource` reports the same case as
+one `parse` issue and never throws — the shape `validateDocumentSource` uses for
+an external candidate. `ARCHITECTURE.md` §3.3 records the invariants this rests on;
+the code's own dartdoc and the header of
+`packages/aiset_core/lib/src/pipeline/candidate.dart` state what the seam deliberately
+does not do. The requirement is tracked as **A-P1** of the compatibility update
+(`proposal_aiset_flutter_update1.md`).
+
+### Opaque documents
+
+A document may be registered `opaque: true` (`AisetDocumentRegistration`).
+Its **bytes are never parsed or validated** by aiset: the library enforces only
+`Limits.maxFileSize` — checked by the adapter, which is the only place that
+sees the bytes — and the revision/CAS protocol, and reports
+`AisetStorageCapabilities.validationAuthority` as `none` for its store. The
+discriminator between an opaque-capable store and a text-only one is the capability flag
+`supportsOpaque` (`false` by default, so an adapter that has not opted in says
+so); `validationAuthority` alone does not distinguish them because several text
+adapters already report `none`.
+
+Storage adapters that support the mode implement `AisetOpaqueStorage` alongside
+`AisetStorage` — the byte port is `readBytes` / `compareAndSwapBytes` / `createIfAbsentBytes`,
+returning `AisetOpaqueDocument` (bytes, revision, `loadedFrom`, metadata). Two adapters
+ship it today: `AisetMemoryOpaqueStorage` in `aiset_core` and the
+`aiset_storage_io` native file adapter, which carries both interfaces on one class so the
+opaque path shares the same cross-process lock, quota check and durability-ordered
+atomic replace as the text path. The remaining adapters (the two browser ones, the host
+bridge, the two remote profiles) stay text-only and simply do not implement the interface;
+the opaque blob is deliberately NOT carried through a Dart `String`, so a
+host that needs a byte-safe transport on the remote paths must design one
+(see `proposal_aiset_flutter_update1.md` D-B for the phasing).
+
+The service-side entry points are `AisetService.readOpaque(documentId, principal:)`
+(gated on `AisetPermission.readSource` — the body IS the raw stored source; there is no
+effective/parsed view) and `AisetService.writeOpaque(documentId, bytes:,
+expectedRevision:, principal:)` (gated on `AisetPermission.write` — the same gate
+`applyOperations` uses outside a dry run, because a whole-blob replacement is the same
+durable act). An opaque document's only write is the whole-blob replacement; the
+initial create is the host's own `AisetOpaqueStorage.createIfAbsentBytes` on the adapter,
+which the service does not wrap in the shipped core. A non-opaque registration reached
+through `readOpaque` / `writeOpaque` is refused `BAD_REQUEST`, and an opaque registration whose
+adapter does not implement the byte port (or declares `supportsOpaque: false`) is refused
+`UNSUPPORTED_CAPABILITY` — never silently routed through the text port.
+
+An opaque registration carries `kOpaquePlaceholderDescriptor` as its `descriptorSource`: the
+smallest always-valid descriptor (an empty object root), because `AisetDocumentRegistration`
+requires a compiled descriptor for its revision plumbing. That placeholder is NEVER used to
+validate, resolve, project or interpret the opaque body. Every parse-implying surface on
+`AisetService` (`load` / `reread` / `get` / `getTree` / `applyOperations` /
+`validateOperations` / `setValue` / `validateValue` / `validateDocumentSource` /
+`importDocument` / `exportDocument` / `doctor` / `confirmApplied` / `revisionPair`, and also
+`descriptorSourceOf` / `subscribe` / `loadLkg`) refuses an opaque registration with
+`UNSUPPORTED_CAPABILITY`. The requirement is tracked as **A-P6** of the compatibility
+update (`proposal_aiset_flutter_update1.md`).
+
+### The `REDACTED` key marker
+
+`REDACTED` as an object **key name** is rejected on every write route. An
+operation route (`set`, `add`, `rename`) answers the batch's one `operation` veto;
+the Import commit — merge or replace — answers the code-level `FORBIDDEN`
+its `read_only` and `const` gates use, because an import has no staged
+operation to blame. Either way the refusal names the position and never a value.
+This library never **produces** a redacted representation:
+`AisetSnapshot.sourceText` refuses an inaccessible raw source with `SECRET_ACCESS_DENIED`
+rather than returning a redacted copy, so there is no redacted string to
+leak back as an original. The marker can therefore only arrive from a host's own
+redacted view being pasted back as input, and the gate exists to stop that
+hostile input from silently persisting as a real key. It is rejection, not a redaction feature:
+nothing in a read, view, export or import-preview path emits or consults the
+marker. The refusal is asked only of the key NAME a write
+**creates**; overwriting or removing a `REDACTED` key the document
+already holds is allowed, so a host's legacy row stays repairable. The gate is
+policy, not an option a host turns on or off. The requirement is tracked as **D4** of
+the same compatibility update; `ARCHITECTURE.md` §3.2 and §3.3 point at the rungs in
+`packages/aiset_core/lib/src/pipeline/authorization.dart` and in the Import candidate gates
+of `service.dart`.
+
 ## Run the examples
 
 Both examples are ordinary Flutter apps.

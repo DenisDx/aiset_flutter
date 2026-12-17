@@ -89,6 +89,20 @@ aiset-flutter/
 `.dart` tree all now exist. Still not created: `docs/api/` (generated API
 reference) and `docs/compatibility-report.md`; `ROADMAP.md` §3 lists the remaining deliverables.
 
+The compatibility-spine surfaces (the A-P1 source seam, the A-P6 opaque byte port,
+the D4 redaction-marker gate) add **no new file** — each lives in an existing
+pipeline file, so the layout above is unchanged:
+
+| Surface | File |
+|---|---|
+| `editSource`, `validateSource`, `kSourceSeamOrigin`, the private `_SourceSeamStorage` | `packages/aiset_core/lib/src/pipeline/candidate.dart` (the seam is in this file because the file is `part of 'pipeline.dart'`, which is what reaches the private `_resolveAndValidate` and the private `CandidateOutcome` constructor) |
+| `AisetOpaqueStorage`, `AisetOpaqueDocument`, `AisetStorageCapabilities.supportsOpaque` | `packages/aiset_core/lib/src/pipeline/storage.dart` |
+| `AisetMemoryOpaqueStorage` (implements `AisetStorage` + `AisetOpaqueStorage`; the text members throw `UNSUPPORTED_CAPABILITY`) | `packages/aiset_core/lib/src/pipeline/memory_storage.dart` |
+| the io byte port on the same class as the text port (`readBytes`, `compareAndSwapBytes`, `createIfAbsentBytes`, `_opaqueBlob`) | `packages/aiset_storage_io/lib/src/native_file_storage.dart` |
+| `AisetDocumentRegistration.opaque`, `kOpaquePlaceholderDescriptor` | `packages/aiset_core/lib/src/pipeline/principal.dart` |
+| `AisetService.readOpaque` / `writeOpaque`, the `_reload` / `descriptorSourceOf` / `subscribe` / `loadLkg` opaque refusals, the Import marker sweep `_firstNewMarkerKey` | `packages/aiset_core/lib/src/pipeline/service.dart` |
+| the D4 marker gate `_redactionMarker` / `_refuseRedactionMarker` / `_refuseCreatedMarkerKeys` | `packages/aiset_core/lib/src/pipeline/authorization.dart` |
+
 ## 2. Logical component structure
 
 Dependency direction is strictly inward: UI and adapters depend on core; core depends on nothing but
@@ -105,7 +119,7 @@ list. The Python project is a source of required behavior, not of structure (`S:
 | core / resolver | `${VAR}` single-pass resolution, precedence chain, conversion, provenance. Status: implemented 2026-11-13 | `resolveValue`, `buildEffective`, injected `Resolver` sources | Process environment, secret stores |
 | core / validator | Type, constraint, limit, union and dynamic-key checks; the accepted regex dialect and bounded-integer policy of `docs/grammars.md`; structured issues. Status: implemented 2026-11-13 | `validateValue`, `validateDocument`, `Limits` | Presentation |
 | core / service + bootstrap | The one write path: authorize → revisions → candidate → resolve → validate → preserve → probe → recheck → commit → apply → audit (`S:8`), plus `AisetBootstrap` source selection deciding parameters before any storage call, seeding only on confirmed absence, honest LKG and first-run-blocked outcomes (`S:11`, A45). Import is the `SPEC.md` §12 surface: `importDocument` takes a `mode:` and a `review:` token; a dry run answers an `AisetImportReview` (the reviewed source/descriptor revision pair, the incoming and candidate digests, the option set) and the confirmed commit binds its CAS `expected` to that **reviewed** pair, so a base move between preview and commit is `REVISION_CONFLICT` and writes nothing. Before the commit the same path enforces the §12 boundary trio — `read_only` (`_firstReadOnlyChange`), `const` (`_firstConstDeletion` for the deletion direction; a const *value* change is refused by the ordinary candidate validation) and `secret` (`_firstSecretWrite` / `_firstSecretDeletion`) — and the host pre-commit probe (`_runProbes`) runs for a `replaceDocument` commit; merge stays probe-free for backward compatibility with the pre-existing headless merge callers (`DECISION(import-probe-parity)`). `preserveLocalSecrets: true` with `ImportMode.replaceDocument` is refused `BAD_REQUEST`, never silently ignored. Two further OPTIONAL parameters carry `SPEC_.md`'s import policies: `unknownNodes` (`ImportUnknownNodes` — `reject` the default, or `drop` / `keep` a node the descriptor does not declare) and `fillMissing` (a host map of JSON Pointer → JSON5 value text that CREATES declared nodes the candidate omits — never overriding a held value, a refused call writing nothing). With neither passed the call is byte-identical to the shipped one, including the empty-by-default pointer report lists on `AisetImportResult`. Neither policy crosses the boundary trio: a merged `drop` that would remove a stored position governed as `read_only`, or as `secret` without `editSecret`, is refused, and a `fill` into `read_only`/`const` is `FORBIDDEN`, into `secret` without `editSecret` `SECRET_ACCESS_DENIED`; every report is pointer-only (SEC-01). The policy inputs — including whether `fillMissing` was supplied at all — are digested into `AisetImportReview.policyDigest`, so a confirmation under a different policy is refused `BAD_REQUEST` with nothing written. An audit-sink exception is contained at the delivery boundary and reported to the optional `onAuditSinkFailure` hook, never routed back to the failing sink. **Documented, unresolved tension:** `SPEC.md` §12 phrases whole-document replacement as the import default, while the shipped default is `ImportMode.merge` (replacement is opt-in through `mode:`); which way V1.0.0 ships is a user decision recorded in `proposal_1.md`, not a choice this document or an agent may make. Status: implemented 2026-11-13; the §12 import gates, the review binding, the replacement mode and the audit diagnostic hook 2026-12-01 (`proposal_1.md`); the optional import policies and their review binding 2026-12-03 (`proposal_2.md`) | `AisetService`, `AisetDocumentRegistration`, `runAisetBootstrap` / `AisetBootstrapSession` (the `S:14` session contract, refined names), operations, doctor, subscribe, `ImportMode`, `ImportUnknownNodes`, `AisetImportReview`, `AisetImportPolicyDigest`, `AuditSinkFailureListener`. The `S:14` `rollback` operation is the adapter-level `restoreBackup` on the io package's `AisetBackupChain`; no service-level rollback command exists (the deferred `4e-core-rollback` slice) | Transport details, widgets |
-| core / storage port | Abstract adapter contract plus capability flags (`S:10`, `S:11`). Status: implemented — four members: capabilities, read, compareAndSwap, createIfAbsent (ratified decision A) | `AisetStorage`, `AisetStorageCapabilities`, `AisetCommitStatus` incl. `alreadyExists` | Concrete backends |
+| core / storage port | Abstract adapter contract plus capability flags (`S:10`, `S:11`). Status: implemented — four members: capabilities, read, compareAndSwap, createIfAbsent (ratified decision A). A **second, additive interface** `AisetOpaqueStorage` (the byte port of A-P6: `readBytes` / `compareAndSwapBytes` / `createIfAbsentBytes`) sits BESIDE `AisetStorage` rather than widening it, so an adapter opts in and the four text members are unchanged; `AisetStorageCapabilities.supportsOpaque` (default `false`) declares honestly whether an adapter implements it | `AisetStorage`, `AisetStorageCapabilities` incl. `supportsOpaque`, `AisetCommitStatus` incl. `alreadyExists`, `AisetOpaqueStorage`, `AisetOpaqueDocument` | Concrete backends |
 | `aiset_storage_io` | Native-file adapter: sidecar lock, atomic replace, backup `.back` chain (depth 5), LKG, conflicted copies, create-if-absent, and a pure-Dart FFI durability seam (ordered `syncFile`→rename→`syncDirectory`, honestly reported modes; TODO T-50/T-51 open). Status: implemented 2026-11-13 | the `local`/`native_file` adapter; `app_storage` (`S:10`) is this same adapter pointed at a private app directory, not a separate class — see `docs/integration.md` | Descriptor semantics |
 | `aiset_storage_web` | `web_local_storage` (honest: no conditional write, no cross-context claim; explicit single-writer opt-in gate) and `web_indexed_db` (single-transaction CAS; both claims true), quota/availability outcome classes, envelope codec. Status: implemented 2026-11-13 (fakes on VM; `dart compile js` proof for the real bindings) | same port | Cross-tab promises it cannot keep |
 | `aiset_remote` | HTTP clients for `aiset_service` and `document_api` profiles over an injectable transport: full 18-code envelope codec, timeout→uncertain on writes, A45 create-if-absent surfaced honestly as `UNSUPPORTED_CAPABILITY`. The response byte budget (`RemoteRequest.maxResponseBytes`) is enforced WHILE streaming by the transport (`BoundedBodyRead`) and is the CALLER's policy, not the transport's (`DECISION(response-budget)`): the two profiles pass their own `Limits` bound, and a transport that cannot honor it says so by ignoring it. Status: implemented 2026-11-13 (fake transports; live-server parity is stage 7); bounded response reading 2026-12-01 (`proposal_1.md` item 4) | same port plus profile config | Server-side file paths |
@@ -116,6 +130,44 @@ list. The Python project is a source of required behavior, not of structure (`S:
 | flutter / web default IO | `lib/src/io/` — the browser default behind the existing Export sink / Import reader seams (`proposal_ui_update1.md` §9, round ui-r4a), so a **web** host that wires no seam gets a working built-in for free. `web_io_facade.dart` is a conditional export on `dart.library.js_interop` (`webIoSupported` + `createWebExportSink` / `createWebImportReader`); `web_io_html.dart` is the only file that touches `package:web` + `dart:js_interop` (an in-memory `Blob` + `URL.createObjectURL` + a detached `<a download>` click, and a hidden `<input type="file">` whose `change`/`cancel` answers the file text or the IO-06 cancel); `web_io_stub.dart` answers `webIoSupported = false` on the VM and `UnsupportedError` from both factories; `web_io_binding.dart` holds the decision logic over an injectable `AisetWebIoChannel`, which is what makes that logic VM-testable with a fake channel. Engagement rule (`aiset_editor.dart`): a host-supplied seam always wins, the web default is used only where `webIoSupported` is true, so on desktop/Android with no seam the command stays a disabled §D0 entry — a native dialog needs a plugin and the library owns no host IO. `package:web` is a pub dependency of `aiset_flutter` (BSD-3, same justification and constraint as `aiset_storage_web`); it is bindings, not a plugin, so §9's posture and the renders-bare rule hold. **Verification boundary, stated not implied:** the decision logic is VM-proven (unavailable → `WEB_IO_UNAVAILABLE`, throw → `WEB_DOWNLOAD_FAILED_<type>`, `null` picker → IO-06 cancel, unreadable file → a refusal that propagates), the `package:web` layer is type-check-proven by `dart compile js` of the committed `packages/aiset_flutter/web/compile_smoke.dart` with wrong-arity negative controls, and the REAL browser runtime is UNVERIFIED in this environment (T-122). Status: implemented 2026-12-11. | `webIoSupported`, `createWebExportSink`, `createWebImportReader`, `AisetWebIoChannel`, `webExportSink`, `webImportReader`, `kWebIoUnavailableCode`, `kWebIoDownloadFailureCode` — none of them in the barrel | The barrel export (a host gets the default by supplying NO seam, never by importing this); a file path, a directory or a stored copy (the names it passes are §D1/§D2 LABELS); any claim of a verified browser run |
 | `aiset_ai` | Bounded session, tool loop, proposals, approval binding, secret redaction; **the connection API that wires the assistant into the ready UI** (`S:31`) | `AisetAiProvider`, `AisetAiAssistant`, `AisetProposal`, `AisetAiPanel`, assistant connection entry point | Direct storage writes, which are forbidden (`S:21`) |
 | `aiset_mcp` | **Deferred** (`S:33`): MCP facade over the existing service, permissions, revisions and codes, to be built only after Python ships one | optional entry point | A second validation path; building it ahead of the baseline |
+
+**The pipeline's two entry points beyond the registered service path.** The
+core/service boundary above is normally reached through
+`AisetService`, which owns the registration, the cached state, the revision pair
+and the storage port. The compatibility spine added two further public entry
+points into the same engine, and **both are additive on the text path**: neither changes
+an existing member's name or type, and a non-opaque document routed through the registered
+service behaves exactly as before — the only new checks in existing methods
+(`_reload`, `descriptorSourceOf`, `subscribe`, `loadLkg`) fire only when a host registers
+`opaque: true`. (The D4 marker gate described below is a separate, deliberate addition of
+policy to the existing write routes.) The two extensions to existing types are an
+added optional named parameter, `AisetDocumentRegistration.opaque` (default `false`), and an
+added optional capability flag, `AisetStorageCapabilities.supportsOpaque` (default `false`, so
+every pre-existing capabilities literal compiles and reads unchanged — pinned by a test).
+
+1. *The source seam* (`editSource`, `validateSource`) — a
+   registration-free, storage-free call into the candidate engine. The two
+   functions live inside `pipeline/candidate.dart` precisely because that file is
+   `part of 'pipeline.dart'`: the same-library reach to the private `_resolveAndValidate`
+   and the private `CandidateOutcome` constructor is what makes them reuse the one
+   engine instead of duplicating it, which was the phase's whole requirement (A-P1). Their
+   registration is built over the private, never-exported `_SourceSeamStorage` whose every
+   read and write throws, so a seam path structurally cannot observe or fake stored bytes; that
+   stub is a structural guarantee and a future-change tripwire, not
+   a behavior a test distinguishes today.
+2. *The opaque byte port* (`AisetOpaqueStorage`) — a second interface an
+   adapter implements **alongside** `AisetStorage` and advertises through the
+   `supportsOpaque` capability flag. Two adapters ship it: `AisetMemoryOpaqueStorage`
+   (a separate class, so `AisetMemoryStorage` is unchanged) and the
+   `aiset_storage_io` native file adapter (both interfaces on one class, so the byte path
+   shares the same lock, quota and durability helpers and simply runs no codec).
+   Widening `AisetStorage` itself was rejected: it would edit every implementer of
+   the port — the six shipped adapter classes (native file, both Web stores, the host
+   bridge, the two remote profiles) plus core's `AisetMemoryStorage`, its new opaque
+   sibling and the seam's own stub — for a capability no text adapter needs.
+
+`README.md` documents both from the host's side; the invariants that make them safe are
+§3.3 items 7–9.
 
 Autonomy boundaries. `aiset_core` is independently executable as a Dart library and is the only package that
 must compile without Flutter. Each storage adapter, the remote profiles, the AI packages and MCP are separately
@@ -208,9 +260,25 @@ Nothing is registered by data arriving from a server (`S:18`).
 - **Issues** — path, rule or code, severity, message, optional line and column. Errors carry one of the 18
   stable codes shared by exceptions and transport envelopes (`S:26`).
 - **Capabilities** — per node: edit, add, remove, reorder, add-child, remove-child, key options, key pattern,
-  unsupported reason. Per adapter: persistent, conditional write, cross-context concurrency, source
-  preservation, backup, history, load-LKG, change notifications, export access, validation authority
-  (`S:11`, `S:15`).
+  unsupported reason. Per adapter (`AisetStorageCapabilities`, verified against the
+  class): mode, persistent, conditional write, cross-context concurrency, source
+  preservation, backup, history, load-LKG, change notifications, validation authority,
+  `supportsOpaque` — whether the adapter also implements the byte port — and a value-free
+  limitation `note` (`S:11`, `S:15`). `validationAuthority` does NOT discriminate an opaque store:
+  the memory and native-file text adapters already declare `none`, so `supportsOpaque`
+  is the only honest flag.
+- **Stored document vs opaque document** — `AisetStoredDocument` carries
+  `sourceText` (a String the pipeline parses); `AisetOpaqueDocument`
+  is its sibling and carries `bytes` (`List<int>`), the revision computed by the same
+  `sourceRevisionOfBytes`, the per-load `loadedFrom` token and permitted metadata.
+  Bytes in, bytes out, never decoded: the type has no text field on
+  purpose, because arbitrary (e.g. encrypted) bytes cannot be carried losslessly
+  in a Dart `String` and any conversion would itself be the parse A-P6 forbids.
+  Both carry a `sha256:`-prefixed revision over the stored bytes — the text document's
+  comes from `sourceRevisionOfText` (the UTF-8 bytes of its text), the opaque one from
+  `sourceRevisionOfBytes` — so the two agree for the same bytes and one host-side
+  CAS loop serves a text document and an opaque vault alike
+  (`spec_aiset_extensions.md` A-P6).
 
 **User-facing text.** Two independent channels, deliberately not merged (`S:40`, `S:41`):
 library chrome — labels, buttons, hints, errors, confirmations — comes from the package's ARB
@@ -226,20 +294,31 @@ then English, with a reported fallback rather than a silent one.
 |---|---|---|---|---|
 | Initial load | Bootstrap parameters select an adapter; the adapter returns source text plus revision | parse → resolve → validate → build snapshots | none | Host, editor |
 | Edit | User gesture or AI proposal | binding command → staged operation in the draft | none until Apply | Editor, validation |
-| Apply | Draft plus expected revision pair | the full pipeline of `S:8` | one write through the selected adapter | Storage, audit, subscribers, host application handler |
+| Apply | Draft plus expected revision pair | the full pipeline of `S:8`. The authorization stage of `set`, `add` and `rename` additionally asks the D4 marker question of every object-key NAME the operation creates: `_refuseCreatedMarkerKeys` walks the submitted container (so a marker nested one level down is caught) and `_refuseRedactionMarker` refuses the leaf, as an `operation` veto naming the position and never a value (SEC-01). A name the document already holds is a value overwrite, not a creation, and is allowed — the repair route for a host's legacy row | one write through the selected adapter | Storage, audit, subscribers, host application handler |
 | Remote read and write | Backend API | envelope mapping; for `document_api` the candidate is built and validated locally; each route reads the answer under the caller's own byte bound (`RemoteRequest.maxResponseBytes` ← `Limits.maxFileSize` for the raw document route, `Limits.maxBodySize` for the envelope routes), enforced mid-stream by `BoundedBodyRead`, so a chunked response of unknown length cannot exhaust memory: the breach stops the read and answers the value-free `RemoteResponse.failed(kRemoteResponseTooLarge)` — a failed round trip with `transportCompleted: false`, no fabricated status and no response content, which the profiles map to UNCERTAIN on a write (re-read, never auto-repeat) and `STORAGE_ERROR` on a read (never absence) | backend storage | Same session contract as local |
 | Export | Current saved version | secret policy applied; no reformatting | delivered to the sink the editor resolves: your `AisetExportSink`, or on a web build with no seam the browser default of `lib/src/io/` (a `Blob` + object URL + a `<a download>` click — the platform picks the destination; no path is ever resolved or stored) | User |
-| Import | The JSON5 copy a reader answers with — your `AisetImportSourceReader`, or on a web build with no seam the browser file picker behind `lib/src/io/` (a `null` answer is the IO-06 cancel, an unreadable file throws so the panel paints a refusal, never a fabricated cancel) | size and encoding → parse → version → validate → the optional policy stage (`unknownNodes` drop/keep, `fillMissing`) → dry-run diff review → confirm | revision-checked commit via the current adapter. The dry run answers an `AisetImportReview` token (the reviewed source+descriptor revision pair, plus the incoming and candidate digests, the option set and the `policyDigest` of the policy inputs — never a configured value); the panel replays it on the confirmed commit and the CAS `expected` binds to the **reviewed** pair, so a base move between preview and commit is `REVISION_CONFLICT` and never a silent overwrite, and a confirmation under a policy the preview did not review is refused `BAD_REQUEST`. `ImportMode.merge` combines by the amendment-49 rules and retains an omitted key; `ImportMode.replaceDocument` stores the validated incoming source verbatim — its comments, placeholders and CRLF — and removes what it omits, under the same permission, §12 boundary (`secret` / `read_only` / `const`), probe and CAS checks. A `drop` reports `droppedUndeclared`, a `keep` reports `keptUndeclared`, a fill reports `filledFromHost` and `filledFromDefault` — pointers only, all four empty on the default path | Same as Apply, plus the host probe and audit surfaces |
+| Import | The JSON5 copy a reader answers with — your `AisetImportSourceReader`, or on a web build with no seam the browser file picker behind `lib/src/io/` (a `null` answer is the IO-06 cancel, an unreadable file throws so the panel paints a refusal, never a fabricated cancel) | size and encoding → parse → version → validate → the optional policy stage (`unknownNodes` drop/keep, `fillMissing`) → dry-run diff review → confirm | revision-checked commit via the current adapter. The dry run answers an `AisetImportReview` token (the reviewed source+descriptor revision pair, plus the incoming and candidate digests, the option set and the `policyDigest` of the policy inputs — never a configured value); the panel replays it on the confirmed commit and the CAS `expected` binds to the **reviewed** pair, so a base move between preview and commit is `REVISION_CONFLICT` and never a silent overwrite, and a confirmation under a policy the preview did not review is refused `BAD_REQUEST`. `ImportMode.merge` combines by the amendment-49 rules and retains an omitted key; `ImportMode.replaceDocument` stores the validated incoming source verbatim — its comments, placeholders and CRLF — and removes what it omits, under the same permission, §12 boundary (`secret` / `read_only` / `const`), probe and CAS checks, plus the D4 marker gate at the same commit-only site — `_firstNewMarkerKey` reports the outermost reserved key NAME the merged or replaced candidate CREATES and stores nothing; a marker the stored document already holds is treated as a value overwrite or a removal, i.e. it stays repairable (finding R5-01). A `drop` reports `droppedUndeclared`, a `keep` reports `keptUndeclared`, a fill reports `filledFromHost` and `filledFromDefault` — pointers only, all four empty on the default path | Same as Apply, plus the host probe and audit surfaces |
 | Live adoption (4f) | An external `ChangeEvent` (service-filtered for secrets, SEC-01) | `microtask` → controller `reload()`; self-echo dropped by the dirty check and revision guard | none — read-only reread | Every open editor bound to the same document, no Reload tap |
 | Audit failure diagnostic | A host audit sink that throws while the service delivers a post-commit event | the exception is contained at the one delivery boundary — the durable write result, the application state and the subscription delivery are untouched — and the event **name** plus the raw exception object go to the optional `AuditSinkFailureListener` (`onAuditSinkFailure`) | none | The host's own logging; the diagnostic is never routed back to the failing sink, and keeping it free of configuration values is the host's obligation |
 | Raw-source save (ui-r3) | The text the user typed into the raw **Source** panel (`source-edit`, refused with a localized guard while a draft is staged) | `Validate` = `importDocument(mode: ImportMode.replaceDocument, dryRun: true)`, whose `AisetImportReview` token the editor HOLDS (dropped on every keystroke); `Save` replays that held token — never a fresh preview | the same `importDocument` commit site as an Import (`_commit(` stays 3, no new write path), so the CAS pair, the §12 boundary trio and the probes all apply; a refused save keeps the edited buffer | Storage, audit, subscribers, every open editor |
+| Source seam (A-P1) | The descriptor text and the source TEXT the host already holds, plus operations and a principal | the SAME `buildCandidate` / `_resolveAndValidate` engine a registered document runs (`editSource` / `validateSource`, over the private throwing `_SourceSeamStorage`), with no storage call, no registration and no revision bookkeeping | none — the host persists the returned text under its own authority | The host's own preview, review or CLI surface. The result is UN-PROJECTED, so a host that shows it to a client must project it first |
+| Opaque byte read and write (A-P6) | A whole byte blob handed to `AisetService.writeOpaque`, or read back from `readOpaque` | NOTHING: no codec, no decode, no parse, no descriptor validation, no projection. The adapter enforces `Limits.maxFileSize` before any byte lands (both stores check a write; the io adapter also checks an over-limit `readBytes`, mirroring its text `read`), and the revision protocol is the text port's | one byte-exact conditional write through the adapter's byte port | The host's vault/cipher layer, which owns any envelope-shape check — the reference model splits that check into the host layer precisely because A-P6 forbids aiset from parsing (extensions document D3); the service audits `opaque_write` with the outcome and the byte COUNT only, never the bytes |
 | Doctor | Current document plus descriptor | report; explicitly enabled repair classes produce operations | only if the repaired candidate is valid | User, host |
 | AI loop | Provider stream | tool calls limited to read, validate, stage | none — staging only | Proposal review UI, then Apply |
 
 ### 3.3 Invariants that cross boundaries
 
 1. Only the service pipeline writes. Widgets, AI tools, extensions and the Config wrapper have no write path
-   around it (`S:14`, `S:21`).
+   around it (`S:14`, `S:21`). The one write that does not run the JSON5 candidate pipeline is the
+   opaque whole-blob replacement (item 7): it is an `AisetService` method gated on
+   `write` and conditional on the revision, but it calls
+   `AisetOpaqueStorage.compareAndSwapBytes` on the adapter directly — it takes neither
+   `_commit` nor the service's `_awaitWrite` serialization, because the body must not
+   enter the pipeline at all. Concurrency safety therefore comes entirely from the
+   adapter's own CAS (for io, the cross-process sidecar lock). The initial opaque create is
+   deliberately NOT service-wrapped in this phase — it is the host's
+   `AisetOpaqueStorage.createIfAbsentBytes`, the same create-if-absent contract `S:11` states
+   for the text port.
 2. A rejected, failed or dry-run operation leaves the source byte-for-byte identical (`S:3`).
 3. Every write is conditional on the source and descriptor revision pair (`S:8`).
 4. Secrets are absent from effective payloads sent to clients, from the search index, from events to
@@ -248,6 +327,25 @@ then English, with a reported fallback rather than a silent one.
    (`S:17`, HUI-09).
 6. An adapter reports only the guarantees it can honor; a missing capability is surfaced, not
    emulated (`S:11`).
+7. **Opaque bytes are never parsed.** Every parse-implying surface on `AisetService` refuses an
+   opaque registration with `UNSUPPORTED_CAPABILITY`: the `_reload` choke point covers the whole
+   family at once (load, reread, get, getTree, applyOperations, validateOperations, setValue,
+   validateValue, validateDocumentSource, importDocument, exportDocument, doctor, confirmApplied,
+   revisionPair) and the three surfaces that read the registration without `_reload` —
+   `descriptorSourceOf`, `subscribe`, `loadLkg` — gate explicitly. `service.dart` `_refuseOpaque`.
+8. **Redaction is refusal, not a redacted view.** `AisetSnapshot.sourceText` THROWS
+   `SECRET_ACCESS_DENIED` when `rawSourceVisible` is false; there is no redacted-string surface
+   anywhere in the library, and the `REDACTED` literal exists only as the private
+   `_redactionMarker` used to REJECT input on write paths (`authorization.dart`). Proof is by
+   surface, not by grep: the marker appears in no read/view/export path and is not exported.
+9. **Shared gates: new surfaces inherit.** A new write or read-body route MUST run through the shared
+   gates (`_applyAuthorized`, `_reload`, `_require`, plus the per-policy gates `_refuseRedactionMarker`,
+   `_firstReadOnlyChange`, `_firstConstDeletion`, `_firstNewMarkerKey`); a door that does not
+   call them silently exempts itself. Three instances of the pattern are on
+   record: R-P1-01 (2026-12-01, Import skipped the `read_only` gate), SEC-01 R2-01/02/03
+   (2026-11-14, `confirmApplied`, a secret ROOT node and the bootstrap `recoveredFromLkg`
+   snapshot each skipped the shared authorization), R5-01 (2026-12-16, Import skipped the D4
+   marker gate).
 
 ## 4. Runtime object model (entry points)
 
@@ -268,6 +366,26 @@ AisetService
          .droppedUndeclared / .keptUndeclared / .filledFromHost / .filledFromDefault
          pointer lists, empty on the default path)
   AisetService({…, onAuditSinkFailure: AuditSinkFailureListener?})
+    readOpaque(documentId, {required principal}) -> AisetOpaqueDocument
+      // opaque documents only (A-P6); gated on readSource; every parse-implying
+      // surface above refuses an opaque registration with UNSUPPORTED_CAPABILITY
+    writeOpaque(documentId, {required bytes, required expectedRevision,
+        required principal}) -> AisetCommitResult
+      // the ONLY write an opaque document has; gated on write; routed through
+      // AisetOpaqueStorage.compareAndSwapBytes on the adapter, so the
+      // `grep -c '_commit(' service.dart == 3` gate is unchanged
+editSource({required descriptorSource, required source, required operations,
+    required principal, typedefSources, fragments, layers, resolver,
+    limits = Limits.defaultProfile, documentId = kSourceSeamOrigin}) -> CandidateOutcome
+validateSource({required descriptorSource, required source, required principal,
+    typedefSources, fragments, layers, resolver, limits, documentId}) -> AisetIssueList
+  // the A-P1 source seam: the same engine with no storage and no registration,
+  // gated on validate; the returned text is UN-PROJECTED
+AisetOpaqueStorage / AisetOpaqueDocument / AisetMemoryOpaqueStorage
+  // the byte port (readBytes / compareAndSwapBytes / createIfAbsentBytes),
+  // advertised by AisetStorageCapabilities.supportsOpaque; memory + io ship it
+kOpaquePlaceholderDescriptor   // the descriptor an opaque registration carries
+kSourceSeamOrigin              // the default origin label of the source seam
 runAisetBootstrap(AisetBootstrap) -> AisetBootstrapResult (.session -> AisetBootstrapSession)
   AisetBootstrap({…, onAuditSinkFailure}) — the same optional audit-failure hook: it
   configures the service the bootstrap CONSTRUCTS, and guards the bootstrap's own audit

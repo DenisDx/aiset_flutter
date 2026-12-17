@@ -1,5 +1,14 @@
 part of 'pipeline.dart';
 
+// INVARIANT (sensitive source, `spec_aiset_extensions.md` D4): this library
+// refuses an inaccessible raw source rather than emitting a redacted copy —
+// `AisetSnapshot.sourceText` answers `SECRET_ACCESS_DENIED` — so no read,
+// view or export path produces a redaction marker. A caller that shows a
+// redacted representation to a user and accepts that text back as input must
+// not persist it as an original: [_refuseRedactionMarker] is the one gate that
+// rejects the sentinel in an object-key position. It is hostile-input
+// rejection, not a redaction feature.
+
 /// The authorization of one staged operation
 /// (`SPEC.md` amendments 4, 7, 8 and 9, SEC-01).
 ///
@@ -81,9 +90,15 @@ String _applyAuthorized(
       return _splice(document, () => document.applySet(operation.path, valueText));
 
     case AisetOperationKind.add:
-      _requireValueText(operation);
+      final valueText = _requireValueText(operation);
       _authorizeAdd(document, descriptor, operation.path, principal);
-      return _splice(document, () => document.applyAdd(operation.path, operation.valueText!));
+      // The name the operation creates is asked by `_authorizeAdd`
+      // (last, after the rights answers); the KEYS INSIDE the
+      // submitted value are asked here with the same walk `set`
+      // makes, so the same pasted blob cannot enter through
+      // `add` after being refused by `set`.
+      _refuseCreatedMarkerKeys(document, _addedPosition(document, operation.path), valueText);
+      return _splice(document, () => document.applyAdd(operation.path, valueText));
 
     case AisetOperationKind.remove:
       final (:parentPointer, :token) = splitPointer(operation.path);
@@ -156,6 +171,15 @@ String _applyRename(
   if (newKey != token && !(parent.children?.containsKey(newKey) ?? false)) {
     _authorizeNewKey(parent, newKey, parentPointer, principal);
   }
+  // The D4 marker question comes LAST: the protections above and the
+  // governance of `_authorizeNewKey` answer WHO may rename, and only
+  // then is the submitted NAME asked whether it is persistable, so a hostile
+  // key name never downgrades a `FORBIDDEN`/`SECRET_ACCESS_DENIED` into an
+  // `operation` issue. It is asked here rather than inside
+  // `_authorizeNewKey` because that gate is skipped when the parent DECLARES
+  // the target key, and a rename into a declared key still creates that name
+  // in the document. A rename that keeps the name creates no key.
+  if (newKey != token) _refuseRedactionMarker(newKey, parentPointer);
   // The renamed key must not collide, and the value it carries keeps
   // its own source bytes; `applyRename` refuses a duplicate.
   final renamed = _splice(document, () => document.applyRename(operation.path, newKey));
@@ -183,6 +207,69 @@ String _requireValueText(AisetOperation operation) {
     throw AisetVeto('value_text is required');
   }
   return valueText;
+}
+
+/// The redaction sentinel the sensitive-source rule refuses in a key position
+/// (`spec_aiset_extensions.md` D4: "Writes reject `REDACTED` in key fields").
+///
+/// This library never PRODUCES the marker: it refuses an
+/// inaccessible raw source instead of emitting a redacted copy
+/// (`AisetSnapshot.sourceText` answers `SECRET_ACCESS_DENIED`), so no read,
+/// view or export path carries it and the name is private here
+/// on purpose. It exists for one direction only — rejecting input that
+/// came from a host's own redacted representation (the reference's
+/// `hosted.py` `_contains_marker`/`_redact_keys`), which would otherwise be
+/// persisted as real data.
+const String _redactionMarker = 'REDACTED';
+
+/// Refuses a key that [keyName] creates when that name is the redaction
+/// marker.
+///
+/// A hostile caller or a buggy UI can copy a redacted representation and submit
+/// it as genuine input, storing the literal sentinel at a key position. That
+/// leaks nothing (the text is already a placeholder) but it silently corrupts
+/// the document with a marker that looks like data, so the write gate
+/// answers it as a problem with the operation: an
+/// [AisetVeto], reported as the batch's one `operation` issue
+/// (`SPEC.md` amendment 8).
+///
+/// The question is the KEY NAME and nothing else: no submitted value is
+/// scanned, the comparison is the exact marker spelled case-sensitively
+/// (no other variant is reserved), and a key that is only being
+/// overwritten is not refused — changing a value is not creating a marker.
+/// The message names the position and never a value (SEC-01).
+///
+/// Why no template-fallback branch is needed: an
+/// object key in this grammar is either an unquoted identifier run or
+/// a quoted string, and [keyName] is always the decoded
+/// label — a `String`, never a `TemplateRef`. A
+/// bare `${VAR}` token is not accepted in key position at all
+/// (the parser refuses it), and a quoted key that spells a placeholder keeps
+/// it as literal key text, so the `${VAR:-REDACTED}`
+/// form is a different name rather than a marker with a hidden default. The
+/// resolver's `:-` fallback answers a VALUE and can never name a key.
+/// Both halves are pinned in `redaction_marker_p3_test.dart`.
+///
+/// The reference asks a DIFFERENT position, and the difference is
+/// registered rather than hidden: `hosted.py` `_finish_write` re-reads
+/// the written candidate and refuses, with `Forbidden`, the sentinel
+/// anywhere in the VALUES under the host's registered server-key paths
+/// (`_contains_marker` recurses over dict values, list items,
+/// `TemplateRef.default` and marker-equal strings; it never reads a key
+/// NAME). This product has no host layer, no registered key paths and no
+/// redacted view to re-read — the excluded P4/P5 model — so the
+/// core answers the one position it does own: the NAME of a key
+/// an operation creates, per the frozen P3 design. The reference's
+/// rights-denial code is likewise not copied: an impossible
+/// NAME is a problem with the operation, while a secret
+/// path the caller may not write stays `SECRET_ACCESS_DENIED` above.
+void _refuseRedactionMarker(String keyName, String parentPointer) {
+  if (keyName != _redactionMarker) return;
+  // The position is spelled out in full: for a key nested
+  // inside a submitted container the parent alone would not say
+  // which name was refused.
+  throw AisetVeto('\'$_redactionMarker\' is reserved for a redacted representation and '
+      'cannot be a real key (D4) at \'$parentPointer/$_redactionMarker\'');
 }
 
 /// The node governing a dynamic key, when the parent declares one and the
@@ -291,7 +378,68 @@ void _authorizeWrite(
   if (node.hasConst && _changesFixedValue(document, pointer, valueText) == true) {
     _refuseFixedValue(pointer);
   }
+  // The D4 marker question is the LAST thing `set` asks: the protections
+  // above and the descendant walk answer the caller's rights over this
+  // position and over the value, and only then is a submitted NAME asked
+  // whether it is persistable, so a hostile key never downgrades a
+  // `FORBIDDEN`/`SECRET_ACCESS_DENIED` into an `operation` issue.
+  //
+  // Only a key this write CREATES is asked: a `set` that
+  // overwrites a name the object already holds changes a value and
+  // creates no marker (D4).
   _authorizeSubmittedSubtree(document, descriptor, pointer, valueText, principal);
+  _refuseCreatedMarkerKeys(document, pointer, valueText);
+}
+
+/// The source position an `add` writes its value to.
+///
+/// A named `add` creates its own key, so the value lands at the
+/// addressed pointer; the append token selects the position past the
+/// array's last item, which is where a key inside an
+/// appended object would be created. A container that is absent
+/// or not an array answers index 0: `_authorizeAdd` has already refused
+/// such an `add` before this is ever asked, so the value is unreachable
+/// rather than a guess.
+String _addedPosition(Json5Document document, String pointer) {
+  if (!pointer.endsWith('/$appendMarker')) return pointer;
+  final container = pointer.substring(0, pointer.length - '/$appendMarker'.length);
+  final items = nodeAt(document, container);
+  final index = items is ArrayNode ? items.items.length : 0;
+  return '$container/$index';
+}
+
+/// Refuses every key named by the redaction marker that writing
+/// [valueText] at [pointer] would CREATE.
+///
+/// The walk is the one the descendant gate above already makes
+/// ([submittedPaths]), so `set`-ing a whole container cannot smuggle the
+/// sentinel in one level down, where the addressed pointer alone shows
+/// nothing. The existence question is asked of [document] — the source
+/// as it stands at THIS operation, which is what `SPEC.md` §12
+/// requires — so a name the document does not hold yet is a
+/// creation, while a marker name the replaced position already carried
+/// is only being overwritten.
+///
+/// Silence is deliberate for a submission the splice itself refuses
+/// (unparseable text): the pipeline reports that refusal as its own
+/// answer, exactly as [_authorizeSubmittedSubtree] and
+/// [_changesFixedValue] stay quiet for the same reason.
+void _refuseCreatedMarkerKeys(Json5Document document, String pointer, String valueText) {
+  final Object? submitted;
+  try {
+    submitted = Json5Document(valueText, origin: '<value_text>').storedValue();
+  } on Json5SourceException {
+    return;
+  }
+  for (final path in submittedPaths(pointer, submitted)) {
+    final (:parentPointer, :token) = splitPointer(path);
+    if (token != _redactionMarker) continue;
+    // An absent container counts as not holding the name, because
+    // this write is what brings the name in.
+    final parent = nodeAt(document, parentPointer);
+    if (parent is ObjectNode && parent.member(token) != null) continue;
+    _refuseRedactionMarker(token, parentPointer);
+  }
 }
 
 /// The refusal every `const` gate answers with.
@@ -523,6 +671,21 @@ void _authorizeAdd(
   }
   final key = unescapePointerToken(pointer.substring(containerPointer.length + 1));
   _authorizeNewKey(container, key, containerPointer, principal);
+  // The D4 marker question is asked LAST, after the governance vetoes and
+  // `_authorizeNewKey` have answered whether this caller may put a key at
+  // this position at all, so a hostile name never downgrades a
+  // `FORBIDDEN`/`SECRET_ACCESS_DENIED` into an `operation` issue. Under an
+  // open `additional_children` parent that creation gate admits any name,
+  // and here the marker is the only thing that refuses it. The getTree
+  // capability probe routes through this same `_authorizeAdd`, so a
+  // reported `add_child` answer cannot drift from the operation's. An `add`
+  // naming a key the object already holds is refused by the splice as a
+  // duplicate; because this question is asked BEFORE the
+  // splice, an `add` of the marker reports the reserved-name reason even
+  // where that name is already stored — both refusals keep the batch
+  // unwritten, and the message names the position, never a value
+  // (SEC-01).
+  _refuseRedactionMarker(key, containerPointer);
 }
 
 /// The rules for a key an operation creates.

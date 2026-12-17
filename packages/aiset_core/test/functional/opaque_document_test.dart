@@ -14,8 +14,10 @@
 ///    discipline covers text and opaque documents alike.
 /// 3. **The refusal of every parse-implying surface.** `load`, `get`,
 ///    `applyOperations` and the rest answer `UNSUPPORTED_CAPABILITY`.
-///    The engine does not half-validate an encrypted vault:
-///    `AGENTS.md` forbids presenting a partial check as validation.
+///    The engine does not half-validate an encrypted vault: presenting
+///    a partial check as validation is what
+///    `spec_aiset_extensions.md` A-P6 and the project
+///    instruction code forbid.
 ///
 /// The size limit is the one policy the engine does enforce, and
 /// [Limits.maxFileSize] has NO reader in the core value walk: the store
@@ -686,22 +688,36 @@ void main() {
 
   group('P2: every parse-implying surface refuses an opaque document', () {
     late AisetService service;
+    late _CountingOpaqueStorage storage;
     late String stored;
 
     setUp(() {
-      service = serviceWith(AisetMemoryOpaqueStorage(initialBytes: vaultBytes));
+      storage = _CountingOpaqueStorage(vaultBytes);
+      service = serviceWith(storage);
       stored = sourceRevisionOfBytes(vaultBytes);
     });
 
-    /// The one assertion of this group: [body] is refused with
-    /// `UNSUPPORTED_CAPABILITY`, the code that says "this build will not
-    /// do the thing you asked" instead of pretending a check ran.
-    Future<void> refuses(String label, Future<Object?> Function() body) =>
-        expectCode(
-          body,
-          AisetErrorCode.unsupportedCapability,
-          reason: '$label implies parsing the opaque body',
-        );
+    /// The two assertions of this group, per surface: [body] is refused
+    /// with `UNSUPPORTED_CAPABILITY` — the code that says "this build
+    /// will not do the thing you asked" instead of pretending a check
+    /// ran — and the refusal happened BEFORE the store, i.e. the surface
+    /// did not read the vault in order to discover that it cannot
+    /// parse it. The second half is what makes each
+    /// case an individual pin of the gate rather than a
+    /// repeat of one shared assertion.
+    Future<void> refuses(String label, Future<Object?> Function() body) async {
+      final before = storage.portCalls;
+      await expectCode(
+        body,
+        AisetErrorCode.unsupportedCapability,
+        reason: '$label implies parsing the opaque body',
+      );
+      expect(
+        storage.portCalls,
+        before,
+        reason: '$label was refused without entering either port of the store',
+      );
+    }
 
     test(
       'load',
@@ -912,20 +928,89 @@ void main() {
     });
 
     test(
-      'loadLkg stays inert for an opaque memory document (noted, not gated)',
+      'loadLkg refuses an opaque memory document at its own gate',
       () async {
-        // loadLkg is the one read path that does not go through _reload;
-        // it bails at the declared loadLkg capability, which the memory
-        // store answers false. Recorded so that wiring a
-        // backup-chain-capable opaque adapter — deferred to P6 — is
-        // recognized as the moment this surface needs its own gate.
+        // loadLkg is the one read path that does not go through
+        // _reload, so it gates explicitly. The earlier
+        // note here said the surface was "inert" for an
+        // opaque document because it bails at the declared
+        // loadLkg capability: that was true ONLY of the memory
+        // store, which answers that flag false, and it was
+        // never a gate. An io adapter configured with a
+        // backup chain reports `loadLkg: true`, so a host wiring an
+        // opaque io + last-known-good vault would have had its
+        // bytes PARSED by `buildSnapshot` — the invariant
+        // A-P6 exists to hold. The case is therefore pinned
+        // against the refusal, not against a capability answer.
         final service = serviceWith(
           AisetMemoryOpaqueStorage(initialBytes: vaultBytes),
         );
-        final result = await service.loadLkg('vault', principal: host);
-        expect(result.outcome, AisetLoadLkgOutcome.unavailable);
+        await expectCode(
+          () => service.loadLkg('vault', principal: host),
+          AisetErrorCode.unsupportedCapability,
+          reason: 'the answer is the opaque refusal, never '
+              '`.unavailable` from the capability check that used to '
+              'stand in for a gate',
+        );
       },
     );
+
+    test('loadLkg refuses an opaque document whose store DOES '
+        'promise a last known good', () async {
+      // The case the capability answer could not cover, and the one
+      // that makes the gate real rather than incidental: the
+      // adapter DECLARES `loadLkg: true` and the host wires the
+      // seam, so the old code reached the seam and handed the
+      // recovered bytes to `buildSnapshot` — the full parse and
+      // descriptor-validation path. Here the seam is
+      // a VALID copy, so an ungated pipeline answers a
+      // successfully validated `AisetSnapshot` for an
+      // opaque vault. The gate must refuse BEFORE the
+      // capability check, the seam and any parse, and the
+      // refusal must not classify as any of the five
+      // outcomes.
+      final storage = _LkgCapableOpaqueStorage(vaultBytes);
+      var seamCalls = 0;
+      final service = AisetService()
+        ..register(
+          AisetDocumentRegistration(
+            documentId: 'vault',
+            storage: storage as AisetStorage,
+            descriptorSource: kOpaquePlaceholderDescriptor,
+            opaque: true,
+            lastKnownGood: () async {
+              seamCalls++;
+              // The shape `AisetService.loadLkg` builds a snapshot
+              // from: source text plus the revision token.
+              // `{}` is what the placeholder
+              // descriptor of an opaque registration would accept,
+              // i.e. the ungated path really does end in `recovered`
+              // rather than in a validation failure.
+              return const AisetStoredDocument(
+                sourceText: '{}',
+                revision: 'sha256:lkg-token',
+                loadedFrom: 'lkg',
+              );
+            },
+          ),
+        );
+
+      expect(
+        storage.capabilities.loadLkg,
+        isTrue,
+        reason: 'precondition: this adapter promises a fallback chain, so '
+            'the capability check alone cannot protect an opaque document',
+      );
+      await expectCode(
+        () => service.loadLkg('vault', principal: host),
+        AisetErrorCode.unsupportedCapability,
+        reason: 'a declared capability is not permission to '
+            'parse an opaque body',
+      );
+      expect(seamCalls, 0,
+          reason: 'the refusal precedes the seam: nothing was read '
+              'and nothing was parsed');
+    });
   });
 
   group('P2: the text path is unchanged', () {
@@ -1051,6 +1136,8 @@ final class _CountingOpaqueStorage implements AisetStorage, AisetOpaqueStorage {
   /// How many times a byte write reached the store.
   int writes = 0;
 
+  /// Every port call, the total a refusal must leave at zero.
+  int get portCalls => textReads + bytesReads + writes;
   @override
   AisetStorageCapabilities get capabilities => _inner.capabilities;
 
@@ -1090,6 +1177,74 @@ final class _CountingOpaqueStorage implements AisetStorage, AisetOpaqueStorage {
       bytes: bytes,
     );
   }
+
+  @override
+  Future<AisetCommitResult> createIfAbsentBytes(List<int> bytes) =>
+      _inner.createIfAbsentBytes(bytes);
+}
+
+/// An opaque byte store that DOES promise a last-known-good
+/// chain: the shape of the io adapter configured with a
+/// backup chain, which reports [AisetStorageCapabilities.loadLkg]
+/// `true`.
+///
+/// It exists because the capability flag is not a
+/// gate. The case that uses it proves
+/// `AisetService.loadLkg` refuses an opaque registration on its
+/// own terms, before the flag, before the seam and before any
+/// parse. The text port is delegated to the
+/// memory store, so nothing about the bytes changes: only the
+/// declared capability does.
+final class _LkgCapableOpaqueStorage implements AisetStorage, AisetOpaqueStorage {
+  /// Creates the store seeded with [bytes].
+  _LkgCapableOpaqueStorage(List<int> bytes)
+    : _inner = AisetMemoryOpaqueStorage(initialBytes: bytes);
+
+  final AisetMemoryOpaqueStorage _inner;
+
+  @override
+  AisetStorageCapabilities get capabilities => AisetStorageCapabilities(
+    mode: StorageMode.memory,
+    persistent: false,
+    conditionalWrite: true,
+    crossContextConcurrency: false,
+    sourcePreservation: true,
+    backup: true,
+    history: false,
+    loadLkg: true,
+    changeNotifications: false,
+    validationAuthority: ValidationAuthority.none,
+    supportsOpaque: true,
+    note: 'an opaque adapter wired with a backup chain, as io does',
+  );
+
+  @override
+  Future<AisetStoredDocument> read() => _inner.read();
+
+  @override
+  Future<AisetCommitResult> compareAndSwap({
+    required String expectedRevision,
+    required String sourceText,
+  }) => _inner.compareAndSwap(
+    expectedRevision: expectedRevision,
+    sourceText: sourceText,
+  );
+
+  @override
+  Future<AisetCommitResult> createIfAbsent(String sourceText) =>
+      _inner.createIfAbsent(sourceText);
+
+  @override
+  Future<AisetOpaqueDocument> readBytes() => _inner.readBytes();
+
+  @override
+  Future<AisetCommitResult> compareAndSwapBytes({
+    required String expectedRevision,
+    required List<int> bytes,
+  }) async => _inner.compareAndSwapBytes(
+    expectedRevision: expectedRevision,
+    bytes: bytes,
+  );
 
   @override
   Future<AisetCommitResult> createIfAbsentBytes(List<int> bytes) =>

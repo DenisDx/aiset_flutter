@@ -12,6 +12,7 @@ amendments pending consolidation in `SPEC_.md`.
 
 1. [What you add](#1-what-you-add)
 2. [Choose the storage mode and build the adapter](#2-choose-the-storage-mode-and-build-the-adapter)
+   ([when the library must not see the document at all](#when-the-library-must-not-see-the-document-at-all))
 3. [Run the bootstrap](#3-run-the-bootstrap)
 4. [Permissions](#4-permissions)
 5. [Build the controller](#5-build-the-controller)
@@ -262,6 +263,33 @@ Live interop against a running Python backend is a **later stage** in this proje
 plan: the client contract, the envelope codec and the 18 stable codes are implemented and
 tested against fakes, and the certification pass has not been run.
 
+### When the library must not see the document at all
+
+Two surfaces exist for a host whose storage relationship is looser than an adapter.
+
+**The source seam** is validation and editing over a JSON5 string you hold, with
+no adapter, no registration and no `AisetService`: `editSource` and `validateSource`
+(exported from `package:aiset_core/aiset_core.dart`) take the descriptor text, the source
+text, the `principal` (for `editSource`, also the operation batch) and the same composition
+parameters a registration takes — `typedefSources`, `fragments`, `layers`, `resolver` — plus
+a `limits` profile that defaults to `Limits.defaultProfile`. They run the same engine
+`applyOperations(dryRun: true)` runs and never touch a storage port; you own persistence,
+the revision pair and the initial create. The returned `candidateText` is **un-projected** —
+a `secret` the batch did not address appears in it verbatim — so a result shown to a client
+must be projected with the view helpers first, and `AisetPermission.validate` is the
+gate, not `write`. Where you do have a registered document, the service call remains the
+right one: it also reports the revision pair, the changed paths and the projection.
+
+**Opaque documents** are the other direction: a registered document whose bytes the
+library must never parse. Register it with `opaque: true` over an adapter
+that implements `AisetOpaqueStorage` and declares `supportsOpaque: true`, and use
+`AisetService.readOpaque` / `writeOpaque` (gated on `readSource` and `write`). Only the size
+limit and the revision/CAS protocol are enforced, and the reported validation authority is
+`none`; every surface that would imply a parse refuses with `UNSUPPORTED_CAPABILITY`.
+`AisetBootstrap` does not register an opaque document — the mode is built by constructing the
+`AisetDocumentRegistration` yourself. The host-facing description is the "Opaque documents"
+section of `README.md`.
+
 ## 3. Run the bootstrap
 
 One call decides the source from **parameters**, reads, registers, loads, and seeds only on
@@ -350,6 +378,7 @@ Two integration consequences:
 ```dart
 final controller = AisetEditorController.fromBootstrap(session);
 ```
+
 
 Two options worth knowing at construction: `initialSnapshot:` for a per-principal
 projection you loaded separately, and `locale:` / `translator:` /

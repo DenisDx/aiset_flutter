@@ -737,3 +737,19 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       (restored byte-identical with bare `flutter gen-l10n`). Concurrent
       `flutter test` from a COPY of the package is not fully isolated, because
       gen-l10n writes a tracked repo file.
+
+## Compatibility spine P1-P3 (2026-12-16)
+- [ ] **T-127 (batch in review)** P1 (source seam) committed in `298bb30`
+      after its own review cycle; P2 (opaque bytes, D-A/B/C design) and
+      P3 (sensitive-source `REDACTED`-key rung, scope measured-down) implemented on
+      top, uncommitted. Authoritative status/ledger/numbers:
+      `proposal_aiset_flutter_update1.md` ("P1 result + coordinator rulings",
+      "P2 design" + "Design FROZEN by measurement", "P3 design (draft)" + "P3 measurement
+      FROZEN", batch-gate checkpoint). Remaining in-batch steps: p23-reviewer
+      disposition → tester → one documenter pass for P1+P2+P3 (README/ARCHITECTURE
+      §3.3+§4/TEST.md +2495~1/+2496/+874/+111 io + coverage rows) → user commit
+      (MUST include the 2 dirty P2 files + `git add` the 2 untracked test files).
+      USER decisions pending at the gate: P3 option (a)
+      implemented-vs-(b) defer record; D-A/D-B/D-C internal-shape rulings;
+      plus the standing list (ui-5, F-2 §48.1, F-5, T-118/122/124,
+      3 PROVISIONAL SPEC_ entries).

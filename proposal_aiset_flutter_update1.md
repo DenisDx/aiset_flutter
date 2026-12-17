@@ -1,6 +1,6 @@
 # aiset-flutter compatibility update
 
-Status: in_progress (P0 COMPLETE 2026-12-16; P1-P3 not started, approve per phase)
+Status: in_progress (P0 COMPLETE + COMMITTED; P1 implemented+reviewed+committed in `298bb30`; P2+P3 implemented, batch gate GREEN, in consolidated review 2026-12-16)
 Approval: P0 approved and executed per the standing rule (user 2026-12-06 adopt-or-register
 per cluster; user decisions D-1..D-5 of 2026-12-06..12-15, all ratified in
 `SPEC_.md`; P0-c re-pin approved 2026-12-14 "Да, делайте"). The user closed the tail
@@ -149,8 +149,8 @@ pristine; `AGENTS.md`/`SPEC.md` untouched.
 |---|---|---|---|---|
 | P0 **DONE 2026-12-16** | Compatibility re-anchor: regenerate `fixtures/BASELINE` + `fixtures/python_compat` from `0.1.1` (at planning time `BASELINE` pinned `d4adb45`, the known `corpus_generator_test` failure) | executed: `BASELINE` now pins `294f3db766…`, `counts.total = 1128` (measured today); the re-pin was approved by the user 2026-12-14 and run with the **oracle ON** | low, but it **rewrites committed compatibility expectations** → needs the user's explicit approval — given | gate achieved: `dart test` **+2385 ~1** (the `~1` is the sanctioned skip of `corpus_generator_test`'s byte-for-byte case when `AISET_PYTHON_BASELINE` is unset — `test/corpus_generator_test.dart:14-20,57`) and **+2386, 0 failures, 0 "bytes differ"** with it set |
 | P1 | A-P1 source-only seam: storage-independent validate + edit returning a source-preserving candidate | `validateDocumentSource` validates text but needs a registered, storage-backed document; `buildCandidate` is already public yet requires an `AisetDocumentRegistration` whose `storage` is a **required** ctor param → no registration-free edit entry point (measured at `1d4f4da`, see the P1 design section) | low (additive API) | P1-commit |
-| P2 | A-P6 opaque documents: arbitrary bytes, byte-exact create/read/CAS-replace, `validation authority = none`, no parsing/partial validation | `ValidationAuthority.none` exists; the storage port and `AisetStoredDocument` are **text-only** (`sourceText`) → a port extension is required | medium: touches the storage port and every adapter | P2-commit |
-| P3 | D4 / sensitive source policy: redacted source is explicitly read-only and never saveable as an original; `REDACTED` rejected in key fields (incl. template fallbacks and resolved values); encrypted values displayable without decrypting | **MEASURED-DOWN 2026-12-16:** the "never saveable as original" half is ALREADY satisfied — Dart has no redacted-STRING surface (`REDACTED` grep=0) and `AisetSnapshot.sourceText` REFUSES rather than redacts (`principal.dart:224`); encrypted-display is covered by P2 opaque `readBytes`. Only the `REDACTED`-in-key-field write rung is real work | **small** (was "medium"; see the P3 design section) | P3-commit |
+| P2 **IMPLEMENTED 2026-12-16 (uncommitted, in batch review)** | A-P6 opaque documents: arbitrary bytes, byte-exact create/read/CAS-replace, `validation authority = none`, no parsing/partial validation | `ValidationAuthority.none` exists; the storage port and `AisetStoredDocument` are **text-only** (`sourceText`) → a port extension is required | medium: touches the storage port and every adapter | P2-commit |
+| P3 **IMPLEMENTED 2026-12-16 (uncommitted, in batch review)** | D4 / sensitive source policy: redacted source is explicitly read-only and never saveable as an original; `REDACTED` rejected in key fields (incl. template fallbacks and resolved values); encrypted values displayable without decrypting | **MEASURED-DOWN 2026-12-16:** the "never saveable as original" half is ALREADY satisfied — Dart has no redacted-STRING surface (`REDACTED` grep=0) and `AisetSnapshot.sourceText` REFUSES rather than redacts (`principal.dart:224`); encrypted-display is covered by P2 opaque `readBytes`. Only the `REDACTED`-in-key-field write rung is real work | **small** (was "medium"; see the P3 design section) | P3-commit |
 | ~~P4~~ | ~~A-P2 per-principal/tenant resolution + A-P4 principal-specific descriptor views~~ | **EXCLUDED by user decision 2026-12-05** — Python/host-specific (`hosted.py`), not a core capability; recorded in `SPEC_.md`. A Dart host composes it from existing primitives (a distinct `AisetStorage` per tenant; descriptor `read_only`). | — | — |
 | ~~P5~~ | ~~A-P3 layered composition (user/published/private, per-layer revisions, mixed-layer rejection)~~ | **EXCLUDED by the same decision** — recorded in `SPEC_.md`. The existing `SPEC.md` §7 mounted-layers model stays as-is and is not extended toward the Python model. | — | — |
 | P6 | Part B Dart-specific: A-F1 composed `AppConfig` with a routed remote branch + honest two-phase partial-save and idempotent retry; A-F2 encrypting storage codec (`aiset_vault_v1`, scrypt n=32768/r=8/p=1, aes-256-gcm, key never to the server); A-F3 token-supplying remote adapter (omit `Authorization` when no token; run the 401 flow exactly once per session); A-F4 the `aiui_services` path convention | `aiset_remote` has profiles and static `headers` (auth is already host-supplied) but no token/refresh/401 lifecycle; no crypto dependency; no composed-multi-storage document | high: adds a cryptographic dependency and cross-implementation vectors | separate approved proposal, then its own loop |
@@ -332,8 +332,7 @@ it on disk this turn). The next round implements this, re-deriving nothing:**
   import/export/doctor/confirmApplied/revisionPair — 9 of the 11 are the
   `_states[id] ?? await _reload(id)` form). Only **2** public methods read the placeholder
   descriptor WITHOUT `_reload` and need explicit gates: `descriptorSourceOf` (:136) and `subscribe` (:219).
-  `loadLkg` is already inert for an opaque memory store (never reaches `_reload`; returns
-  `.unavailable` at the capability check) — note, don't re-gate.
+  **R1-01 (p23-review, MEDIUM): my "already inert, don't re-gate" note was WRONG for the io adapter D-B ships.** It held only for memory (`memory_storage.dart` `loadLkg: false`); `native_file_storage.dart` sets `loadLkg: keepsChain` (true whenever the backup chain is enabled), and `loadLkg` reaches `buildSnapshot` -> `Json5Document(sourceText, ...)` = the full parse path. So an opaque io+keepsChain+`lastKnownGood` vault would get a PARSED view through the one surface P2 called inert. Not live in shipped P2 wiring (no opaque registration there combines io+keepsChain+LKG), but a latent A-P6 violation. **RULING: close it (p23-fix R1) — one `if (registration.opaque) _refuseOpaque(registration);` in `loadLkg` right after `registrationOf` and before the `capabilities.loadLkg` check, + a test over an opaque registration whose store reports `capabilities.loadLkg == true` asserting `UNSUPPORTED_CAPABILITY` (not `.unavailable`/`.recovered`).** Recurrence class: SEC-01 R2-0x (2026-11-14) and R5-01 (import) — a second read/write door that skipped the shared gate.
 * **Permissions (mirrors the P1 seam reasoning):** `readOpaque`→`AisetPermission.readSource`
   (the opaque body IS the raw stored source; there is no effective/parsed view); `writeOpaque`→
   `AisetPermission.write` (durable whole-blob replacement = `applyOperations`' non-dry gate). A
@@ -762,11 +761,12 @@ Measured (coordinator, `1d4f4da` + working tree):
   - *"redacted source … never saveable as an original"* → **already satisfied by
     refusal-by-design** (see [i] above: no redacted-string surface; `AisetSnapshot.sourceText`
     THROWS `SECRET_ACCESS_DENIED`, principal.dart:223-232). Record as invariant.
+    **Invariant-proof method correction (P3-F1):** my earlier "`grep REDACTED` in core lib = 0 files" proof is FALSE after P3 — the private const `_redactionMarker` + its dartdoc now live in `authorization.dart`. The invariant is proven BY SURFACE instead (verified by me at the batch gate): the marker appears in NO read/view/export path (`views.dart`/`get_tree.dart`/`export_document.dart`/`import_document.dart`/`service.dart` = 0 hits) and the const is private (not in the barrel).
   - *"encrypted values displayable without decrypting"* → **covered by P2**
     (opaque `readBytes` returns the raw encrypted blob undecrypted). No new core surface.
-  - *"Writes reject `REDACTED` in key fields"* → **the only real core work.** Measured
-    landing site: `authorization.dart` already has **7 secret-rung sites**
-    (:149, :270, :457, :565, :603, :635, :651) that check `node.secret &&
+  - *"Writes reject `REDACTED` in key fields"* → **the only real core work**, with a **registered POSITION difference (P3-F2, verified by me at `hosted.py:946-955` + `_contains_marker:303-316`)**: the reference scans the VALUES under the host's registered server-key paths (never a key NAME) and raises `Forbidden` from the HOST layer; the Dart core has no host layer / key-path registry (the excluded P4/P5 model), so it refuses the sentinel as a CREATED KEY NAME via `AisetVeto`. Both stop the marker persisting as real data; the mechanism differs, and the code doc states that rather than claiming "matches hosted.py". Measured
+    landing site: `authorization.dart` already has **8 secret-rung sites** (my list omitted the `_authorizeMove` `item.secret` rung; the P3 coder corrected this and I re-counted 8 at the batch gate)
+    (:164, :357, :605, :728, :766, :798, :814, :856 — the 8 re-counted at `298bb30`+dirty) that check `node.secret &&
     !principal.has(editSecret)` while holding the submitted `valueText` — the marker
     check rides that existing shape rather than adding a new gate.
     Template fallbacks ARE inspectable in the CST (`TemplateRef.defaultText`,
@@ -775,6 +775,33 @@ Measured (coordinator, `1d4f4da` + working tree):
   redaction feature. Do NOT introduce a `REDACTED` string into any read/view
   path — that would *create* the redacted-source surface this design records as
   deliberately absent (and would break the R-P1-04 posture discussion).
+* **R5-01 (p23-review, MEDIUM, verified by me): the import
+  `importDocument` write surface is a SEPARATE DOOR that does
+  not call `_applyAuthorized` (and therefore the D4 marker rung).
+  Consequence: `importDocument(mode:merge)` or `(mode:replaceDocument)`
+  with a blob containing a new `"REDACTED"` key **STORES** it, while `set`/
+  `add`/`rename` of the same blob refuse. Reviewer reproduced this; the
+  frozen-scope bullet above does not mention import, so
+  this was a gap in the design. **The class is RECURRING and this
+  is the third instance:** SEC-01 R2-01/02/03 (2026-11-14,
+  candidateText/confirmApplied/root-secret surfaces skipped the shared
+  gate); **R-P1-01 (2026-12-01 reviewer note, SAME Import door): Import
+  skipped the read_only gate** — LATER FIXED, `_firstReadOnlyChange` now
+  runs at the same commit-only site; and now R5-01 (D4
+  marker gate skipped the same Import door again). RULING: close, do NOT defer — the
+  precedent proves the pattern recurs whenever a NEW write gate
+  is added, and the fix (add the gate + tests) is cheap.
+  **RULING: close it (option a, reviewer-preferred):**
+  extend the P3 marker rung to the import candidate-gates
+  (`_firstReadOnlyChange`, `_firstConstDeletion`) and add
+  2-3 new cases to the P3 suite (import-merge,
+  import-replace, and a mutation-kill proof). `importDocument` is the
+  primary §12 write surface and the P3 rationale (a host
+  pasting back a redacted representation) is strongest
+  exactly here. The frozen-scope paragraph above remains
+  accurate (it says `add`/`set`/`rename` and template fallback;
+  it doesn't claim import is covered); this is an
+  ADDITIVE close, not a scope change.
 * Honest open question for the user at the batch gate: given 2 of 3 D4 clauses are
   already satisfied and the reference's own marker logic is host-layer (`hosted.py`), the
   remaining core rung is thin defense-in-depth. Options: **(a)** implement the
@@ -791,10 +818,20 @@ security-relevant" to "small" with this evidence. Flag to the user at the batch 
 Sequencing rules. P0 → P1 → P2 → P3 is the core-parity spine; P4/P5 are **out of scope**
 (user decision 2026-12-05, recorded in `SPEC_.md`) and are not implemented in Dart. Each
 remaining phase runs the full standard loop (coder → reviewer → tester → documenter → gate)
-on its own revision and ends at a **stable version**: the coordinator
-freezes and reports, then STOPS for the user to commit, and only continues on the user's
+on its own revision and ends at a **stable version**: the coordinator freezes and reports, then STOPS for the user to commit, and only continues on the user's
 go-ahead. P0 is independent and is the cheapest way to make the whole gate honest.
 P6 depends on P2/P3 and on the crypto and convention answers, and needs its own approval.
+
+(**Batch gate, coordinator-measured 2026-12-16 22:5xZ, tree = `298bb30` +
+4 dirty + 1 untracked:** core analyze 0, io analyze 0, full core default
+**+2495 ~1** 0 fail, oracle-ON **+2496** 0 "bytes differ", `test/functional` **+874**,
+P3 file isolated +27, source_seam +29, io full +111, siblings functional 92 / io 111 /
+web 73 / host 50 / remote 141; `fixtures`/`tool` clean; flutter NOT run —
+`git diff 8f7b139 -- packages/aiset_flutter examples` is EMPTY so the +720/analyze-26/ARB-261
+budget holds by byte-identity). ⚠ The batch commit MUST include the 2 dirty P2 files
+(`service.dart`, `opaque_document_test.dart` — they carry the LIB-04 fix that makes
+`298bb30` green again) and `git add` the 2 untracked test files (`source_seam_test.dart`,
+`redaction_marker_p3_test.dart`), or the phase acceptance silently vanishes.
 
 ## Acceptance and verification
 

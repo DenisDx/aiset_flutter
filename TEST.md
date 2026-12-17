@@ -78,17 +78,21 @@ and runs with `dart test`. The `aiset_storage_io` multi-process CAS tests
 **must** run under `dart test`: under `flutter test` the VM-service banner
 pollutes the worker's stdout and those cases false-fail.
 
-The expected green count of each suite (counts measured at `67bd3f6` + the p0-3e6 tail
-by this document's own run; every row is green — the `aiset_core`
-two-row split is the baseline-oracle skip, explained under the table):
+The expected green count of each suite (the `aiset_core`, `test/functional`
+and `aiset_storage_io` rows are the coordinator's measurements at `298bb30` + the
+batch P1+P2+P3 working tree; the four untouched sibling dart rows were last run
+at the batch gate on the same tree, before the final p23-fix round, which
+changed only `aiset_core` library and test files; the oracle row is annotated as a
+prediction, and the three `flutter test` rows are explained under the table; the
+`aiset_core` two-row split is the baseline-oracle skip):
 
 | Suite | Command | Expected |
 |---|---|---|
-| `packages/aiset_core` | `dart test`, baseline unset | `+2388 ~1` — GREEN (the `~1` is the sanctioned no-clone skip) |
-| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2389` — GREEN; includes the byte-for-byte corpus-generator guard with the ORACLE ON |
-| `packages/aiset_core/test/functional` | `dart test test/functional` | `+767` — GREEN |
+| `packages/aiset_core` | `dart test`, baseline unset | `+2504 ~1` — GREEN (the `~1` is the sanctioned no-clone skip) |
+| `packages/aiset_core` | `AISET_PYTHON_BASELINE=… dart test` | `+2505` — **arithmetic prediction**, not yet re-measured: `+2496` at the pre-p23-fix batch gate plus the 9 cases p23-fix added. Re-run with the oracle ON to confirm, together with the byte-for-byte corpus-generator guard |
+| `packages/aiset_core/test/functional` | `dart test test/functional` | `+883` — GREEN |
 | `packages/aiset_functional` | `dart test` | `+92` |
-| `packages/aiset_storage_io` | `dart test` | `+92` |
+| `packages/aiset_storage_io` | `dart test` | `+111` |
 | `packages/aiset_storage_web` | `dart test` | `+73` |
 | `packages/aiset_storage_host` | `dart test` | `+50` |
 | `packages/aiset_remote` | `dart test` | `+141` |
@@ -99,7 +103,11 @@ two-row split is the baseline-oracle skip, explained under the table):
 A run is green only at these counts with zero failures and no
 unexplained skip. A count that moved because a test was added is fine and belongs in
 this table; a count that moved because a test was weakened, skipped or deleted is a
-finding.
+finding. The three `flutter test` rows are the figures measured when
+the last flutter round closed: the whole batch touched no file under
+`packages/aiset_flutter` or `examples/`, so they hold by byte-identity
+(`git diff 8f7b139 -- packages/aiset_flutter examples` is empty) rather than by a
+fresh run.
 
 **`aiset_core` is GREEN after the P0-c re-pin (2026-12-14, user-approved).** The
   corpus expectations under `fixtures/python_compat/`, the `fixtures/BASELINE` record
@@ -155,6 +163,7 @@ dart test test/compat_corpus_test.dart --name "operations produce the expected s
 |---|---|---|
 | `aiset_storage_io` | atomic replace, cross-process compare-and-swap, lock timeout/contention, `.back` backup chain, last-known-good recovery, corrupt-document handling, durability ordering at each commit point, capability honesty, byte round-trip, two-writer race | `compare_and_swap_test.dart`, `lock_contention_test.dart`, `backup_chain_test.dart`, `corrupt_document_test.dart`, `durability_seam_test.dart`, `capabilities_test.dart`, `round_trip_test.dart`, `pipeline_integration_test.dart`, `race_worker.dart` (helper) |
 | `aiset_storage_web` | localStorage/IndexedDB adapters over fakes: persistence across adapter re-instantiation, CAS, absent-vs-corrupt, quota and availability, anti-inflation of declared guarantees, byte round-trip | `persistence_test.dart`, `compare_and_swap_test.dart`, `absent_vs_corrupt_test.dart`, `quota_and_availability_test.dart`, `anti_inflation_test.dart`, `capabilities_test.dart`, `round_trip_test.dart`, `pipeline_integration_test.dart` |
+| `aiset_storage_io` | opaque bytes through the byte port (batch P2, 19 cases): non-UTF-8 round-trip byte-for-byte, a `revisionConflict` CAS preserving the prior bytes, an over-limit `readBytes` / CAS / create refused (`PAYLOAD_TOO_LARGE` on the read, `AisetCommitStatus.rejected` on the writes), no codec on the opaque path, the capability flags (`supportsOpaque: true`, `validationAuthority` unchanged from the text adapter's `none`), the service-over-a-real-file path | `opaque_native_test.dart` |
 | `aiset_storage_host` | host-bridge reads/writes, create-if-absent through the host callback, host failure mapping | `host_bridge_test.dart`, `host_create_test.dart` |
 | `aiset_remote` | the `aiset_service` and `document_api` profiles: envelope codec, operation planning, revision handling, remote pipeline integration, and the per-request response byte budget enforced while the body is streamed (`proposal_1.md` item 4) | `envelope_codec_test.dart`, `operations_planner_test.dart`, `service_profile_test.dart`, `document_profile_test.dart`, `pipeline_integration_test.dart`, `transport_response_limit_test.dart` |
 
@@ -223,6 +232,12 @@ Report the actual outcome; never record an unchecked one as passing.
   slice is precisely a proposed third call site that needs explicit approval.
   No test asserts this today, so a run of `dart test` is not evidence for it.
   A proposed automated guard is tracked in `TODO.md` (T-40/T-41 class).
+  **The count does not cover the opaque byte port.** `writeOpaque` reaches
+  `AisetOpaqueStorage.compareAndSwapBytes` on the adapter directly and adds no `_commit(`
+  site — by design, since A-P6 forbids the pipeline from touching the body — so the grep
+  stays at 3 after phase P2 while `AisetService` gained a second write method. Reviewing a
+  new write route therefore means checking the shared gates
+  (`ARCHITECTURE.md` §3.3 items 1, 7 and 9), not only this count.
 * **The chrome-resource parity — an automated gate: the ARB file, the generated
   getters and the golden table must be the SAME 261 keys.** Run
   `cd packages/aiset_flutter && flutter test test/editor_ui1_scaffold_test.dart`
@@ -293,14 +308,27 @@ dart test test/functional     # cross-adapter suite; passes with
 | `proposal_2.md`, the host-parameterized import policies: default-parameter compatibility (a call passing neither policy behaves as before), `unknownNodes: drop` (the CST splice of a replacement, the both-sides filter of a merge, the `read_only`/`secret` guard on a stored-side removal, the changed-paths inclusion) and `unknownNodes: keep`, `fillMissing` from the host map and from the declared `default` (the both-sides scope of a merge) with the creation-only refusal, the boundary refusals (`FORBIDDEN`, `SECRET_ACCESS_DENIED`) and the malformed-pointer and missing-parent refusals, the review binding through `AisetImportReview.policyDigest`, and the pointer-only reporting of the four result lists (SEC-01) | `packages/aiset_core/test/functional/import_policies_test.dart` |
 | Audit-sink isolation (item 3): a host `audit` sink that throws after the CAS has landed still yields `stored: true` with the correct revision and application state, one write and one subscriber notification, and subscription delivery continues; a genuine pre-commit refusal stays a refusal | `packages/aiset_core/test/functional/audit_sink_isolation_test.dart` |
 | The `AuditSinkFailureListener` diagnostic that closes item 3's second half: the host hook receives the event **name** and the exception, never the payload, is not routed back to the failing sink, and a throwing listener itself cannot break the write result | `packages/aiset_core/test/functional/audit_sink_failure_diagnostic_test.dart` |
+| The A-P1 source-only seam (batch P1, 29 cases): the anti-drift cross-check that `editSource` agrees with `AisetService.applyOperations(dryRun: true)` on `candidateText`, the issue set and the refusal code across a representative batch matrix; that the seam path reaches no storage and works with nothing registered; the parse shape (`editSource` throws `Json5ParseException`, `validateSource` reports one `parse` issue and never throws) and the documented `validateSource` / `editSource` asymmetry; per-parameter threading of every composition input (`layers`, `typedefSources`, `fragments`, `resolver`, the caller's `Limits`, `documentId`); the seam's own `validate` gate and the un-projected-output posture | `packages/aiset_core/test/functional/source_seam_test.dart` |
+| The A-P6 opaque document over the memory port and the service routes (batch P2, 52 cases): byte-exact create/read/CAS and the `revisionConflict` path; the size limit enforced by the store itself (`Limits.maxFileSize` has no reader in `aiset_core`, so an opaque memory store must check it); every parse-implying surface refusing an opaque registration with `UNSUPPORTED_CAPABILITY` — the `_reload` family plus the explicit `descriptorSourceOf` / `subscribe` / `loadLkg` gates — each with the assertion that the port was NOT touched on refusal; honesty flags (`supportsOpaque: true` on the opaque stores, `false` on text stores, `validationAuthority` unchanged rather than used as the discriminator); the `readSource` / `write` permission gates; the text path staying unchanged | `packages/aiset_core/test/functional/opaque_document_test.dart` |
+| The D4 redaction-marker gate on the write routes (batch P3, 35 cases): `set` / `add` / `rename` refusing a created `REDACTED` key, including the nested keys inside a submitted container; the import merge and replace routes (the R5-01 close: the same question asked of the final candidate, refused as `FORBIDDEN` with a pointer-only detail rather than an `operation` veto); an already-existing marker key staying repairable (set-on-existing, an identity rename, `remove`); the marker as a VALUE storing normally and the near-spellings (`redacted`, `Redacted`, `REDACTED_`) staying user data (the gate asks the exact key name only); the precedence rule that the marker never outranks a `FORBIDDEN` / `SECRET_ACCESS_DENIED` answer; the template-fallback-in-key-position case pinned as a grammar-nonexistent shape (to prevent a future re-introduction); the `getTree` capability probe answering what the write answers | `packages/aiset_core/test/functional/redaction_marker_p3_test.dart` |
 
-After the P0-c re-pin (§2) the `aiset_core` suites are GREEN: `dart test
-test/functional` ends `+767` (0 failures), the full `dart test` ends `+2388 ~1`
+After the P0-c re-pin (§2) and the compatibility-spine batch (P1+P2+P3,
+`proposal_aiset_flutter_update1.md`) the `aiset_core` suites are GREEN: `dart test
+test/functional` ends `+883` (0 failures), the full `dart test` ends `+2504 ~1`
 with the baseline unset (the `~1` is the sanctioned skip of the generator's
-byte-for-byte case when `AISET_PYTHON_BASELINE` is not configured) and `+2389`
-with it set, where that case PASSES — the corpus data now matches the `294f3db`
-clone. `aiset_functional` ends `+92` (hermetic, replays no baseline). Every other
-package, both examples and the whole `aiset_flutter` suite are green at the §2 counts.
+byte-for-byte case when `AISET_PYTHON_BASELINE` is not configured); with it set
+the expected count is `+2505`, the arithmetic prediction of the row in §2 —
+that oracle-ON run is the one still to re-measure at this revision, and
+the corpus data itself is unchanged by the batch (no fixture moved).
+`aiset_functional` ends `+92` (hermetic, replays no baseline). Every other
+package, both examples and the whole `aiset_flutter` suite are green at the §2
+counts. The batch touched only `aiset_core` and `aiset_storage_io`:
+no file under `packages/aiset_flutter` or `examples/` changed, so the
+`aiset_flutter` `+720` count and its 26-issue `deprecated_member_use`
+analyze budget hold by byte-identity (`git diff 8f7b139 --
+packages/aiset_flutter examples` is empty), which is the same way the earlier
+phases closed the question without running a forbidden
+concurrent `flutter test`.
 
 The functional directory is described in
 `packages/aiset_core/test/functional/README.md`. The cross-adapter suite

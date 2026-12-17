@@ -388,9 +388,9 @@ final class AisetService {
     // revisionPair all reach the store through here), so refusing an
     // opaque document here refuses the whole family at once and no
     // new surface can quietly forget to (`spec_aiset_extensions.md`
-    // A-P6: the bytes are never parsed). `descriptorSourceOf` and
-    // `subscribe` read the registration without coming here and gate
-    // explicitly.
+    // A-P6: the bytes are never parsed). `descriptorSourceOf`,
+    // `subscribe` and `loadLkg` read the registration without coming here and
+    // gate explicitly.
     if (registration.opaque) _refuseOpaque(registration);
     return _adoptRead(registration, await registration.storage.read());
   }
@@ -498,9 +498,9 @@ final class AisetService {
   ///
   /// The bytes are stored byte-for-byte: the engine adds no codec, no
   /// reformat, no comment preservation, and no descriptor validation —
-  /// there is no schema here, and an empty
-  /// [AisetCommitResult] claim of "validated" would be the
-  /// partial check AGENTS.md and A-P6 forbid. The one limit the
+  /// there is no schema here, and claiming a
+  /// whole-blob write had been "validated" would be exactly the partial
+  /// check A-P6 forbids. The one limit the
   /// engine does enforce is [Limits.maxFileSize], in the adapter.
   ///
   /// [principal] needs [AisetPermission.write]: this is a durable
@@ -1910,6 +1910,65 @@ final class AisetService {
         );
       }
     }
+    // -- redaction-marker key gate (closing R5-01) ----
+    // `spec_aiset_extensions.md` D4 refuses the sentinel as a NAME a write
+    // creates, and the operation path asks that in
+    // `authorization.dart` (`_refuseCreatedMarkerKeys` for `set`, the rung of
+    // `add` and `rename`). Import is the other door the SAME pasted blob
+    // walks through: the candidate about to be stored is built from
+    // the incoming text without ever running a staged
+    // operation, so until R5-01 a document `{ box: { "REDACTED": 2 } }`
+    // imported as a merge or a replacement stored the marker while
+    // `set` of the identical blob refused it.
+    //
+    // The condition is the operation gate's, on the candidate instead of
+    // on a submitted value: a key named the marker the STORED tree does
+    // not already hold at the same position is a key this
+    // import CREATES, and is refused. A marker name the stored document
+    // already carries — a host's legacy row, seedable only through the
+    // storage port because no write path creates one — keeps its
+    // repair route: re-writing that value is not creating a
+    // marker, exactly as a `set` on an existing key is
+    // not.
+    //
+    // It runs on the FINAL candidate for BOTH modes and is
+    // deliberately NOT mode-guarded like the const gate: a merge's candidate
+    // carries an incoming marker key (Layer 1 stores the update side of an
+    // absent position) and a replacement's carries every name of the incoming
+    // file. The walk is CANDIDATE-driven, like
+    // `_firstSecretWrite`: the question is what this import
+    // brings in, so a marker name only the STORED tree holds is a
+    // removal — the other half of the repair route — and is never
+    // refused.
+    //
+    // Like the read_only and const gates this is a `!dryRun` commit
+    // gate — a preview writes nothing, so it is not gated — and the
+    // refusal is the FORBIDDEN class the two sibling import gates use,
+    // NOT an `AisetVeto`: the import call has no operation to blame
+    // and the shape an import refusal takes is the
+    // code-level one (`_importRefused`). The detail names the OUTERMOST
+    // offending pointer and never a value (SEC-01), and
+    // nothing is stored or delivered.
+    //
+    // This is hostile-input REJECTION, not a redaction feature:
+    // no read, view, export or import-preview path produces or consults
+    // the marker, and this sweep runs only here, at the
+    // commit-point candidate gates.
+    if (!dryRun) {
+      final markerHit = _firstNewMarkerKey(stored: storedTree, candidate: candidateTree);
+      if (markerHit != null) {
+        return _importRefused(
+          registration,
+          AisetFailure(
+            AisetErrorCode.forbidden,
+            'The imported candidate creates a \'$_redactionMarker\' key and D4 '
+                'reserves that name for a redacted representation',
+            detail: 'Path \'$markerHit\' creates the reserved name',
+          ),
+          validation: validation,
+        );
+      }
+    }
     // IO-04: the CANDIDATE is what has to satisfy the descriptor — the merged
     // tree of a merge, the incoming source of a replacement. This
     // is the same check the commit runs immediately before the conditional
@@ -2326,6 +2385,26 @@ final class AisetService {
   ///    `FORBIDDEN` [_require] throws. The permission was declared
   ///    unenforced until this surface landed (T-64), and neither the
   ///    capability nor the seam is consulted for a refused call;
+  /// 2a. an OPAQUE document is the `UNSUPPORTED_CAPABILITY`
+  ///    [_refuseOpaque] throws, checked immediately after the
+  ///    registration and before the capability and the seam. This is the
+  ///    surface [_reload] does not cover, and it must
+  ///    refuse for the same reason every other parse-implying
+  ///    surface does (`spec_aiset_extensions.md` A-P6: the
+  ///    bytes of an opaque document are never parsed): the
+  ///    candidate below is built by [buildSnapshot], i.e.
+  ///    the full JSON5 parse and descriptor validation path.
+  ///    An earlier note here called `loadLkg` "already inert" for an
+  ///    opaque document; that was true ONLY of the
+  ///    memory store, which declares [AisetStorageCapabilities.loadLkg]
+  ///    false and so answers `unavailable` before
+  ///    reaching anything. An io adapter configured with a backup
+  ///    chain reports `loadLkg` true, so a host wiring an
+  ///    opaque io+last-known-good vault would otherwise get a
+  ///    PARSED snapshot handed through this surface.
+  ///    The gate is therefore explicit, and
+  ///    consistent with [_reload] rather than delegated to a capability
+  ///    flag a different adapter may set differently.
   /// 3. [AisetLoadLkgOutcome.unavailable] — the adapter declares no
   ///    `load_lkg` capability, or the host wired no seam. A missing
   ///    capability is reported missing and NEVER imitated by an empty
@@ -2368,6 +2447,19 @@ final class AisetService {
   }) async {
     final registration = registrationOf(documentId);
     _require(principal, AisetPermission.loadLkg);
+    // The gate [_reload] would have run for every other
+    // read surface: `loadLkg` builds its candidate with
+    // [buildSnapshot] — the full parse and descriptor-validation path —
+    // so an opaque document must be refused HERE. The refusal
+    // sits after the permission check and before the
+    // capability check, exactly like the two other explicit
+    // gates of this service (`descriptorSourceOf` and
+    // `subscribe`), so the answer never depends on which
+    // capability flag the adapter happens to declare:
+    // memory says `loadLkg: false` and would have answered
+    // `unavailable`, an io adapter with a backup chain says true and
+    // would have PARSED the vault (A-P6).
+    if (registration.opaque) _refuseOpaque(registration);
 
     if (!registration.storage.capabilities.loadLkg) {
       return const AisetLoadLkgResult.unavailable(
@@ -3790,6 +3882,89 @@ String? _firstConstDeletion({
   }
 
   return walk(local, candidate, true, '');
+}
+
+/// The Import redaction-marker gate (closing finding R5-01): the outermost
+/// pointer whose NAME the candidate [candidate] creates as
+/// `_redactionMarker` and the stored tree [stored] does not already hold at
+/// the same position, or `null` when the candidate creates no reserved name.
+///
+/// `spec_aiset_extensions.md` D4 refuses the sentinel as the name of a key a
+/// write CREATES. `authorization.dart` asks that of every staged operation;
+/// this is the same question of the ONE remaining write route that builds a
+/// candidate without running one — Import, whose merged or replaced tree comes
+/// straight from the incoming text. The condition is deliberately the
+/// operation gate's: a marker name the stored document already carries is only
+/// being re-written (the repair route for a host's legacy row, reachable
+/// only through the storage port because no write path creates one), while a
+/// name the stored tree does not hold at that position is a creation and is
+/// reported.
+///
+/// The walk is CANDIDATE-driven, like [_firstSecretWrite]: the answer is about
+/// the tree about to be stored, so a name that appears only in the stored
+/// document and vanishes from the candidate is a removal, which D4
+/// never refuses (renaming or dropping the row is the other half of the same
+/// repair). Descent keeps the pointer position honest: an object child the
+/// stored tree lacks, and an array element past the stored array's end,
+/// both count as "not held", so a marker nested inside a
+/// container this import brings in is a creation one level down. The answer is
+/// a POINTER and no value leaves this function (SEC-01
+/// value-free discipline); the marker comparison is the exact,
+/// case-sensitive spelling, as it is in `authorization.dart`.
+String? _firstNewMarkerKey({required Object? stored, required Object? candidate}) {
+  String? walk(Object? candidateValue, Object? storedValue, bool storedHas, String pointer) {
+    if (isObjectValue(candidateValue)) {
+      final candidateMap = candidateValue! as Map<Object?, Object?>;
+      final Map<Object?, Object?>? storedMap =
+          storedHas && isObjectValue(storedValue) ? storedValue! as Map<Object?, Object?> : null;
+      // Whether THIS container already carries the reserved name. An absent
+      // stored container counts as not holding it, because this candidate
+      // is what brings the name in — the same reading
+      // `_refuseCreatedMarkerKeys` gives a submitted value whose parent does
+      // not exist yet.
+      final parentHolds = storedMap != null && mapHas(storedMap, _redactionMarker);
+      for (final entry in candidateMap.entries) {
+        final key = entry.key! as String;
+        if (key == _redactionMarker && !parentHolds) {
+          return '$pointer/$_redactionMarker';
+        }
+        final childHolds = storedMap != null && mapHas(storedMap, key);
+        final hit = walk(
+          entry.value,
+          childHolds ? storedMap[key] : null,
+          childHolds,
+          '$pointer/${escapeToken(key)}',
+        );
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+    if (isArrayValue(candidateValue)) {
+      // Position, as in the `read_only` and `const` gates: an element
+      // the stored array does not reach is a creation, and a marker key
+      // inside an object the stored document holds at the same
+      // index is answered by descending into it.
+      final candidateList = candidateValue! as List<Object?>;
+      final List<Object?>? storedList =
+          storedHas && isArrayValue(storedValue) ? storedValue! as List<Object?> : null;
+      for (var index = 0; index < candidateList.length; index++) {
+        final has = storedList != null && index < storedList.length;
+        final hit = walk(
+          candidateList[index],
+          has ? storedList[index] : null,
+          has,
+          '$pointer/$index',
+        );
+        if (hit != null) return hit;
+      }
+      return null;
+    }
+    // A scalar candidate holds no key, so there is
+    // nothing reserved to find below this position.
+    return null;
+  }
+
+  return walk(candidate, stored, true, '');
 }
 
 /// The outermost pointer at or below [pointer] whose governing node is
