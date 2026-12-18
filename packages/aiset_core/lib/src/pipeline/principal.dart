@@ -198,6 +198,14 @@ final class AisetDocumentRegistration {
   /// [AisetService] refuses such a document with
   /// `UNSUPPORTED_CAPABILITY` instead of reading it as text.
   ///
+  /// The flag is enforced at the ENGINE, not only at the service:
+  /// `buildCandidate`, `_resolveAndValidate` and
+  /// `validateResolved` in `candidate.dart` refuse an opaque
+  /// registration at their own head, with the same refusal. A
+  /// caller that reaches those public entry points directly —
+  /// bypassing `AisetService` — is refused too, so the invariant
+  /// does not depend on which door was used.
+  ///
   /// The default false is what every ordinary document keeps: an
   /// existing registration site changes nothing.
   final bool opaque;

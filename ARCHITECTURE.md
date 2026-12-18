@@ -101,6 +101,24 @@ pipeline file, so the layout above is unchanged:
 | the io byte port on the same class as the text port (`readBytes`, `compareAndSwapBytes`, `createIfAbsentBytes`, `_opaqueBlob`) | `packages/aiset_storage_io/lib/src/native_file_storage.dart` |
 | `AisetDocumentRegistration.opaque`, `kOpaquePlaceholderDescriptor` | `packages/aiset_core/lib/src/pipeline/principal.dart` |
 | `AisetService.readOpaque` / `writeOpaque`, the `_reload` / `descriptorSourceOf` / `subscribe` / `loadLkg` opaque refusals, the Import marker sweep `_firstNewMarkerKey` | `packages/aiset_core/lib/src/pipeline/service.dart` |
+| `_AisetSelectableCell` (a read-only display cell wrapped in `SelectableRegion` on a caller-owned `FocusNode(skipTraversal: true)`) and `_AisetCellSelectability` (binds the cell's own `RenderParagraph` to that region) | `packages/aiset_flutter/lib/src/widgets/editor_rows.dart` |
+Per-cell text selection has one constraint that is load-bearing and mutation-pinned. A
+`SelectableRegion` publishes a live `SelectionContainer` scope, and a `Text` that finds that scope
+switches to the framework's *selectable* branch, whose outermost render object is a `MouseRegion`
+above the paragraph. `Element.renderObject` resolves DOWN to that first render object and
+`SemanticsController.find` walks UP from it, so a keyed cell answers `RenderMouseRegion` where the
+painted-text barrier and the section-landmark read expect a `RenderParagraph` — a naive wrap broke ten
+committed tests. The cell therefore blanks the scope for its own subtree
+(`SelectionContainer.disabled`, keeping the plain `Text` branch, its key, its painted style and its
+semantics node exactly as they were) and re-registers the paragraph with the region through the
+public `RenderParagraph.registrar` setter, re-asserted post-frame because `RichText.updateRenderObject`
+clears it on every rebuild. That is why `aiset_editor.dart` carries a scoped
+`package:flutter/rendering.dart` import showing only `RenderParagraph, SelectionRegistrar`: the
+host-neutral rule against Material is untouched (`rendering.dart` re-exports no Material type), and a
+`Text` SUBCLASS was rejected on purpose — `find.byType(Text)` compares
+`runtimeType` exactly, so subclassing would silently drop cell text out of the
+rendered-text scans that guard secret non-disclosure.
+
 | the D4 marker gate `_redactionMarker` / `_refuseRedactionMarker` / `_refuseCreatedMarkerKeys` | `packages/aiset_core/lib/src/pipeline/authorization.dart` |
 
 ## 2. Logical component structure
@@ -332,7 +350,12 @@ then English, with a reported fallback rather than a silent one.
    family at once (load, reread, get, getTree, applyOperations, validateOperations, setValue,
    validateValue, validateDocumentSource, importDocument, exportDocument, doctor, confirmApplied,
    revisionPair) and the three surfaces that read the registration without `_reload` —
-   `descriptorSourceOf`, `subscribe`, `loadLkg` — gate explicitly. `service.dart` `_refuseOpaque`.
+   `descriptorSourceOf`, `subscribe`, `loadLkg` — gate explicitly. The invariant is ALSO enforced
+   one layer DOWN, at the engine's own doors (`candidate.dart`: `buildCandidate`,
+   `_resolveAndValidate`, `validateResolved`), so a public call that bypasses `AisetService`
+   cannot parse an opaque registration either. All seven refusal sites (4 service + 3 engine) share ONE
+   private helper of the `pipeline.dart` library (`_refuseOpaqueRegistration`;
+   the service's `_refuseOpaque` forwards to it), so the refusal text is single-sourced.
 8. **Redaction is refusal, not a redacted view.** `AisetSnapshot.sourceText` THROWS
    `SECRET_ACCESS_DENIED` when `rawSourceVisible` is false; there is no redacted-string surface
    anywhere in the library, and the `REDACTED` literal exists only as the private
@@ -341,8 +364,9 @@ then English, with a reported fallback rather than a silent one.
 9. **Shared gates: new surfaces inherit.** A new write or read-body route MUST run through the shared
    gates (`_applyAuthorized`, `_reload`, `_require`, plus the per-policy gates `_refuseRedactionMarker`,
    `_firstReadOnlyChange`, `_firstConstDeletion`, `_firstNewMarkerKey`); a door that does not
-   call them silently exempts itself. Three instances of the pattern are on
-   record: R-P1-01 (2026-12-01, Import skipped the `read_only` gate), SEC-01 R2-01/02/03
+   call them silently exempts itself. Four instances of the pattern are on
+   record — most recently BT-01 (2026-12-17, the opaque gate was service-level only while
+   the exported engine entries parsed opaque registrations; closed at the engine doors): R-P1-01 (2026-12-01, Import skipped the `read_only` gate), SEC-01 R2-01/02/03
    (2026-11-14, `confirmApplied`, a secret ROOT node and the bootstrap `recoveredFromLkg`
    snapshot each skipped the shared authorization), R5-01 (2026-12-16, Import skipped the D4
    marker gate).

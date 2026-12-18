@@ -535,15 +535,22 @@ final class AisetNativeFileStorage implements AisetStorage, AisetOpaqueStorage, 
     return lock.hold(() => _createIfAbsentLocked(bytes: blob));
   }
 
-  /// The candidate bytes as the write internals take them: a
-  /// `Uint8List` holding exactly the caller's bytes.
+  /// The candidate bytes as the write internals take them: a fresh
+  /// `Uint8List` holding exactly the caller's bytes at THIS instant.
   ///
-  /// A copy is taken when the caller handed a plain list, so a later
-  /// mutation of that list cannot change what the adapter believes it
-  /// wrote. No conversion of the CONTENT happens here: that is what
-  /// keeps the opaque path byte-exact.
-  Uint8List _opaqueBlob(List<int> bytes) =>
-      bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+  /// The adapter always snapshots the blob, so a buffer the caller
+  /// reuses (an encryption or compression scratch
+  /// array) can never desynchronise the bytes that reach the file from the
+  /// revision reported for them: [_atomicReplace] hashes the
+  /// candidate only AFTER the write, flush, `fsync`, rename
+  /// and directory-sync steps, so an aliased array a
+  /// caller mutates mid-write would otherwise be described by
+  /// a digest of bytes the file does not hold. A copy is
+  /// therefore taken in both branches, plain list and `Uint8List`.
+  ///
+  /// No conversion of the CONTENT happens here: the copy is byte-identical,
+  /// which is what keeps the opaque path byte-exact.
+  Uint8List _opaqueBlob(List<int> bytes) => Uint8List.fromList(bytes);
 
   /// The temp-file-plus-rename replace, under the caller-held lock: hidden
   /// `.name.pid.attempt.tmp` in the SAME directory, write, flush,

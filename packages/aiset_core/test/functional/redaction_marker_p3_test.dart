@@ -808,7 +808,434 @@ void main() {
           reason: 'the declared-but-absent child is still listed as a row');
     });
   });
+
+  // The BT-06 coverage round (batch-test): the five scenario
+  // families the P3 suite lacked. Every case whose answer depends on a
+  // NESTED position runs over a descriptor that actually GOVERNS that
+  // position — the BT-07 trap: a sparse descriptor refuses a deep
+  // pointer for the wrong reason (`not declared`) and the case
+  // passes vacuously even when the marker gate is deleted. Where a
+  // behaviour must be the marker's and nothing else, the case runs the
+  // same shape twice, once under the reserved name and once under
+  // `ZZZ`, and pins that the two answers DIFFER only in the
+  // one respect the gate owns.
+  group('P3: a `move` carries the names its item already holds', () {
+    // The governance this case needs is two levels deep:
+    // the array item must be an OBJECT and that object must admit a
+    // dynamic key, or `/arr/0/REDACTED` is never governed and the
+    // batch would be refused by the "not declared" veto whatever
+    // the marker gate did.
+    const arrayItemDescriptor = '''
+{ descriptor_version: "1.0", root: { type: "object", children: {
+    arr: { type: "array", apply: "live",
+           children: { type: "object", apply: "live",
+                       additional_children: { type: "any", apply: "live" } } } } } }
+''';
+
+    /// One `move` of the item at `/arr/1` (which carries
+    /// the key named [name]) to the front, over a descriptor that
+    /// governs that item and its dynamic key (BT-07).
+    Future<({bool stored, String text, String? code})> moveItemNamed(
+      String name,
+    ) async {
+      final store =
+          AisetMemoryStorage(initialText: '{ arr: [ { keep: 2 }, { "$name": 1 } ] }');
+      final service = AisetService()
+        ..register(AisetDocumentRegistration(
+          documentId: doc,
+          storage: store,
+          descriptorSource: arrayItemDescriptor,
+        ));
+      final result = await service.applyOperations(
+        doc,
+        [
+          const AisetOperation(
+              kind: AisetOperationKind.move, path: '/arr/0', from: '/arr/1'),
+        ],
+        expected: await service.revisionPair(doc, principal: actor),
+        principal: actor,
+      );
+      return (
+        stored: result.stored,
+        text: store.text!,
+        code: result.failure?.code,
+      );
+    }
+
+    test('a move of an item that HOLDS the marker key stores', () async {
+      // A reorder moves a whole item; it CREATES no key,
+      // because the name travels with bytes the document already
+      // holds. The gate is silent by construction:
+      // `_refuseCreatedMarkerKeys` never runs for `move`
+      // (`authorization.dart` asks the name only on `set`,
+      // `add` and `rename`) and the operation has no
+      // submitted value to walk. This is the D4 reading the
+      // suite already pins for `remove` and rename-away: the
+      // reserved name may be MOVED, it may not be
+      // CREATED.
+      final moved = await moveItemNamed(marker);
+      expect(moved.stored, isTrue, reason: 'stored=${moved.stored} ${moved.code}');
+      expect(moved.text, contains('"$marker"'),
+          reason: 'the row survives the reorder: ${moved.text}');
+      expect(moved.text, '{ arr: [{ "$marker": 1 }, { keep: 2 }] }',
+          reason: 'the reorder is the one the caller asked for');
+    });
+
+    test('the differential control: the same move under `ZZZ`',
+        () async {
+      // Same descriptor, same operation, same positions, only the key
+      // name differs, and the answer is the same in kind and in
+      // shape: both store, and both leave the moved bytes in the
+      // target position. Without this row the case above
+      // could pass on a gate that simply never sees arrays.
+      final control = await moveItemNamed('ZZZ');
+      final named = await moveItemNamed(marker);
+      expect(control.stored, isTrue, reason: control.text);
+      expect(control.text, '{ arr: [{ "ZZZ": 1 }, { keep: 2 }] }',
+          reason: 'the control ran the identical reorder: ${control.text}');
+      expect(control.stored, equals(named.stored),
+          reason: 'the marker name changes nothing about a reorder');
+    });
+  });
+
+  group('P3: the source seam refuses a created marker key too', () {
+    // `editSource` is the second door the same
+    // submitted batch walks through: a host that owns its
+    // persistence edits text with the seam instead of
+    // `applyOperations`. The seam has no gate of its
+    // own (A-P1 says it INHERITS the authorization rungs) —
+    // so what this case pins is the anti-drift property
+    // T-A exists for: an inherited rung that refuses on the
+    // service route must refuse on the seam route as well, on the
+    // identical position and reason.
+    //
+    // The descriptor DECLARES the marker child, exactly like the
+    // capability-probe case above: under a declared child
+    // governance says "permitted", so the ONLY thing that can
+    // refuse this `add` is the D4 rung. `ZZZ` is the
+    // differential control with the same declaration.
+    const declaredChildren = '''
+{ descriptor_version: "1.0", root: { type: "object", children: {
+    cfg: { type: "object", apply: "live", children: {
+             "$marker": { type: "int" }, ZZZ: { type: "int" } } } } } }
+''';
+
+    CandidateOutcome seamAdd(String name) => editSource(
+          descriptorSource: declaredChildren,
+          source: '{ cfg: { } }',
+          operations: [
+            AisetOperation(
+                kind: AisetOperationKind.add, path: '/cfg/$name', valueText: '1'),
+          ],
+          principal: actor,
+        );
+
+    test('a seam `add` of the declared marker child is vetoed', () {
+      final outcome = seamAdd(marker);
+      expect(outcome.candidateText, isNull,
+          reason: 'the seam stores nothing it would not store '
+              'through the service: ${outcome.candidateText}');
+      expect(outcome.vetoedOperation, 0,
+          reason: 'the refusal is the inherited per-operation rung, not '
+              'the seam\'s own gate: ${outcome.failure}');
+      expect(issuePathsOf(outcome), equals(['operation@/cfg/$marker']));
+      expect(outcome.issues.items.single.message, contains('is reserved'),
+          reason: 'the D4 veto, byte for byte as the service route '
+              'reports it: ${outcome.issues.items.single.message}');
+      expect(outcome.issues.items.single.message, contains('/cfg/$marker'),
+          reason: 'and it names the position');
+    });
+
+    test('the differential control: a seam `add` of `ZZZ` stores', () {
+      // Same descriptor, same operation shape, one byte of the NAME
+      // different. This is what makes the case above a pin of
+      // the RUNG rather than a pin of the seam being broken: a
+      // seam that refused every new key would look identical
+      // without it.
+      final control = seamAdd('ZZZ');
+      expect(control.vetoedOperation, isNull, reason: '${control.issues}');
+      expect(control.hasErrors, isFalse, reason: '${control.issues}');
+      expect(control.candidateText, isNotNull);
+      expect(control.candidateText, contains('ZZZ: 1'));
+    });
+  });
+
+  group('P3: the import gates outrank the marker sweep', () {
+    // The ordering rule the operation route already follows
+    // ("the gate never outranks another answer") and the import route
+    // must follow too: the commit-point gates run in the
+    // shipped order read_only → const → marker → candidate
+    // re-validation (`service.dart`'s import body), so a
+    // descriptor boundary answer is never downgraded
+    // into the reserved-name refusal. A caller who
+    // hits BOTH problems is told about the one the
+    // descriptor owns, which is the actionable answer.
+    //
+    // BT-07 discipline: the descriptor governs EVERY position these
+    // cases write or delete — `/box` with its dynamic child,
+    // `/ro` as a declared `read_only` int, `/k` as a declared
+    // `const` int — so no case can be passing because a
+    // pointer happens to be undeclared.
+    const boundaryDescriptor = '''
+{ descriptor_version: "1.0", root: { type: "object", children: {
+    box: { type: "object", apply: "live", additional_children: { type: "any" } },
+    ro:  { type: "int", apply: "live", read_only: true },
+    k:   { type: "int", apply: "live", const: 7 } } } }
+''';
+    const boundaryStored = '{ box: { keep: 1 }, ro: 1, k: 7 }';
+
+    /// One import of [incoming] over [boundaryStored], returning the
+    /// answer the whole call reports.
+    Future<({bool stored, String? code, String? detail, List<String> rules})>
+        importBoundary(String incoming, {ImportMode mode = ImportMode.merge}) async {
+      final store = AisetMemoryStorage(initialText: boundaryStored);
+      final service = AisetService()
+        ..register(AisetDocumentRegistration(
+          documentId: doc,
+          storage: store,
+          descriptorSource: boundaryDescriptor,
+        ));
+      final result = await service.importDocument(
+        doc,
+        incoming,
+        principal: actor,
+        mode: mode,
+        preference: MergePreference.update,
+      );
+      return (
+        stored: result.stored,
+        code: result.failure?.code,
+        detail: result.failure?.detail,
+        rules: [
+          for (final issue in result.failure?.issues ?? <AisetIssue>[])
+            '${issue.rule}@${issue.path}',
+        ],
+      );
+    }
+
+    test('a marker blob that ALSO changes a read-only path keeps its '
+        'read_only answer', () async {
+      final hit = await importBoundary(
+          '{ box: { keep: 1, "$marker": 2 }, ro: 2, k: 7 }');
+      expect(hit.code, equals('FORBIDDEN'));
+      expect(hit.detail, contains('/ro'),
+          reason: 'the §12 read_only boundary is the answer, not the '
+              'reserved name: ${hit.detail}');
+      expect(hit.detail, isNot(contains(marker)),
+          reason: 'and the marker is never even mentioned');
+      expect(hit.stored, isFalse);
+
+      // The differential control, in the same case so the two
+      // refusals can be compared byte for byte: both names hit the
+      // read_only gate first, so both answers are the identical
+      // pointer-only text. The marker's OWN refusal is pinned
+      // by the import group above (there `ZZZ` stores while
+      // the marker is refused); THIS group is about precedence, and a
+      // `ZZZ` row that did NOT get the same answer would mean
+      // the read_only gate is name-sensitive.
+      final control =
+          await importBoundary('{ box: { keep: 1, ZZZ: 2 }, ro: 2, k: 7 }');
+      expect(control.code, equals('FORBIDDEN'));
+      expect(control.detail, equals(hit.detail),
+          reason: 'the two refusals are the same pointer-only text: '
+              '${control.detail} vs ${hit.detail}');
+
+      // And the sweep is NOT dead in this scenario: the
+      // same file with the read_only path left alone is refused BY
+      // THE MARKER GATE. So the answer above is the ORDER of two
+      // live gates and not a marker gate that never
+      // ran — which is what a precedence pin has to prove about
+      // itself, or the whole group would survive the deletion
+      // of the sweep.
+      final markerAlone = await importBoundary(
+          '{ box: { keep: 1, "$marker": 2 }, ro: 1, k: 7 }');
+      expect(markerAlone.code, equals('FORBIDDEN'));
+      expect(markerAlone.detail, contains('/box/$marker'),
+          reason: 'with the boundary untouched the reserved name is the '
+              'answer: ${markerAlone.detail}');
+    });
+
+    test('a marker blob that ALSO deletes a const path keeps its const '
+        'answer', () async {
+      // `replaceDocument` is the mode that genuinely deletes
+      // what the incoming file omits, and the const gate is
+      // mode-guarded to it. The incoming file here both creates the
+      // reserved name and drops `/k`; the const boundary is
+      // the answer.
+      final hit = await importBoundary(
+        '{ box: { keep: 1, "$marker": 2 }, ro: 1 }',
+        mode: ImportMode.replaceDocument,
+      );
+      expect(hit.code, equals('FORBIDDEN'));
+      expect(hit.detail, contains('/k'),
+          reason: 'the const deletion outranks the created name: '
+              '${hit.detail}');
+      expect(hit.detail, isNot(contains(marker)));
+      expect(hit.stored, isFalse);
+    });
+
+    test('the differential control: the same replacement under `ZZZ`',
+        () async {
+      final control = await importBoundary(
+        '{ box: { keep: 1, ZZZ: 2 }, ro: 1 }',
+        mode: ImportMode.replaceDocument,
+      );
+      expect(control.code, equals('FORBIDDEN'));
+      expect(control.detail, contains('/k'));
+    });
+
+    test('a marker blob that is ALSO descriptor-invalid answers '
+        'VALIDATION_ERROR, not FORBIDDEN', () async {
+      // The precedence the tester measured and the coordinator
+      // ruled BY DESIGN: an incoming source that does not validate is
+      // refused at the very first stage of the import, long before
+      // any candidate gate runs, so the caller sees the type error
+      // and not the reserved name. Both facts are pinned: the code
+      // is `VALIDATION_ERROR` and the issue is the declared
+      // type violation at `/k` — never an `operation` issue and never
+      // the marker pointer.
+      final hit = await importBoundary(
+        '{ box: { keep: 1, "$marker": 2 }, ro: 1, k: "nope" }',
+        mode: ImportMode.replaceDocument,
+      );
+      expect(hit.code, equals('VALIDATION_ERROR'),
+          reason: 'the candidate check is not the marker sweep: '
+              '${hit.code} ${hit.detail}');
+      expect(hit.rules, equals(['type@/k']), reason: '${hit.rules}');
+      expect(hit.stored, isFalse);
+    });
+
+    test('the differential control: the same invalid file under '
+        '`ZZZ`', () async {
+      final control = await importBoundary(
+        '{ box: { keep: 1, ZZZ: 2 }, ro: 1, k: "nope" }',
+        mode: ImportMode.replaceDocument,
+      );
+      expect(control.code, equals('VALIDATION_ERROR'));
+      expect(control.rules, equals(['type@/k']));
+    });
+  });
+
+  group('P3: the remaining import shapes', () {
+    /// The import answer for [incoming] over [initial] under [descriptor].
+    Future<({bool stored, String? code, String? detail, String text})> importOver(
+      String initial,
+      String incoming,
+      String descriptor, {
+      ImportMode mode = ImportMode.merge,
+    }) async {
+      final store = AisetMemoryStorage(initialText: initial);
+      final service = AisetService()
+        ..register(AisetDocumentRegistration(
+          documentId: doc,
+          storage: store,
+          descriptorSource: descriptor,
+        ));
+      final result = await service.importDocument(
+        doc,
+        incoming,
+        principal: actor,
+        mode: mode,
+        preference: MergePreference.update,
+      );
+      return (
+        stored: result.stored,
+        code: result.failure?.code,
+        detail: result.failure?.detail,
+        text: store.text!,
+      );
+    }
+
+    test('a `replaceDocument` that DROPS the stored marker row stores',
+        () async {
+      // Removal is not creation, and this is the import half of
+      // the repair route the suite already pins on the operation route
+      // (`remove`, rename-away, and the
+      // "re-write the existing row" import cases). The
+      // sweep descends the CANDIDATE, so a name only the
+      // stored tree holds vanishes from the walk and answers
+      // nothing. Without that reading, a host holding a legacy
+      // marker row could never delete it through an import —
+      // the mode that exists precisely for replacing a whole file.
+      final hit = await importOver(
+        storedDoc(),
+        '{ box: { keep: 1 }, mark: { }, fixed: { open: 1 }, roBox: { }, '
+        'secBox: { }, arr: [1] }',
+        descriptorSource,
+        mode: ImportMode.replaceDocument,
+      );
+      expect(hit.stored, isTrue,
+          reason: 'a removal must stay possible: ${hit.code} '
+              '${hit.detail}');
+      expect(hit.text, isNot(contains(marker)), reason: hit.text);
+      expect(hit.code, isNull);
+    });
+
+    test('the differential control: the same replacement drops `ZZZ`',
+        () async {
+      // The ordinary name is dropped by the same file in
+      // the same mode, so the case above is a pin of the
+      // removal-is-not-creation rule and not of a replacement that
+      // happens to ignore the `mark` subtree.
+      final control = await importOver(
+        storedDoc().replaceAll('"$marker"', '"ZZZ"'),
+        '{ box: { keep: 1 }, mark: { }, fixed: { open: 1 }, roBox: { }, '
+        'secBox: { }, arr: [1] }',
+        descriptorSource,
+        mode: ImportMode.replaceDocument,
+      );
+      expect(control.stored, isTrue, reason: '${control.code} ${control.detail}');
+      expect(control.text, isNot(contains('ZZZ')), reason: control.text);
+    });
+
+    test('a marker key inside a NEW array item is refused one level down',
+        () async {
+      // The merge's Layer 1 stores an array element the
+      // base does not reach, so `/arr/1` is a position THIS import
+      // brings in and every name inside it is a creation. The walk
+      // must follow the array index and not stop at the item,
+      // which is the import analogue of the operation route's
+      // `/arr/-` case.
+      //
+      // BT-07: the array's item node is an object with
+      // `additional_children`, so the deep position is governed and
+      // the refusal can only come from the name.
+      const arrayItemDescriptor = '''
+{ descriptor_version: "1.0", root: { type: "object", children: {
+    arr: { type: "array", apply: "live",
+           children: { type: "object", apply: "live",
+                       additional_children: { type: "any", apply: "live" } } } } } }
+''';
+      final hit = await importOver(
+        '{ arr: [ { keep: 1 } ] }',
+        '{ arr: [ { keep: 1 }, { "$marker": 3 } ] }',
+        arrayItemDescriptor,
+      );
+      expect(hit.stored, isFalse, reason: '${hit.code} ${hit.detail}');
+      expect(hit.code, equals('FORBIDDEN'));
+      expect(hit.detail, contains('/arr/1/$marker'),
+          reason: 'the pointer is the created name inside the new item: '
+              '${hit.detail}');
+      expect(hit.text, '{ arr: [ { keep: 1 } ] }',
+          reason: 'a pre-commit refusal leaves the source byte-identical');
+
+      // The differential control: the identical import under an
+      // ordinary name stores, so the refusal is the name and not the
+      // new array position.
+      final control = await importOver(
+        '{ arr: [ { keep: 1 } ] }',
+        '{ arr: [ { keep: 1 }, { ZZZ: 3 } ] }',
+        arrayItemDescriptor,
+      );
+      expect(control.stored, isTrue, reason: '${control.code} ${control.detail}');
+      expect(control.text, contains('ZZZ'), reason: control.text);
+    });
+  });
 }
+
+/// The rule@path spellings of a seam outcome's issues.
+List<String> issuePathsOf(CandidateOutcome outcome) =>
+    [for (final issue in outcome.issues.items) '${issue.rule}@${issue.path}'];
 
 /// The row [path] of a tree, searching children and items.
 AisetTreeNode? _descend(AisetTreeNode node, String path) {

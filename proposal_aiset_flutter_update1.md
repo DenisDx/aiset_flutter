@@ -1,6 +1,6 @@
 # aiset-flutter compatibility update
 
-Status: in_progress (P0 COMPLETE + COMMITTED; P1 implemented+reviewed+committed in `298bb30`; P2+P3 implemented, batch gate GREEN, in consolidated review 2026-12-16)
+Status: in_progress — **the spine P0–P3 is complete**: P0+P1 committed (`1d4f4da`/`298bb30`), P2+P3+p23-fix committed (`388c3e6`), and the bt-fix round (BT-01/02/03 BLOCK closes + BT-06 coverage + doc-only clauses) sits VERIFIED in the working tree (coordinator battery: core +2523 ~1, oracle +2524 / 0 "bytes differ", functional +902, io +113) awaiting the user commit. Next phase: P6 (`proposal_aiset_p6_vault.md`, draft — needs user approval + decisions D1–D5).
 Approval: P0 approved and executed per the standing rule (user 2026-12-06 adopt-or-register
 per cluster; user decisions D-1..D-5 of 2026-12-06..12-15, all ratified in
 `SPEC_.md`; P0-c re-pin approved 2026-12-14 "Да, делайте"). The user closed the tail
@@ -257,8 +257,10 @@ Measured enablers (coordinator, `1d4f4da` + working tree):
 * `ValidationAuthority.none` exists and is ALREADY emitted by the P1 seam stub → no new enum case.
 * `AisetStoredDocument` is `String sourceText` ONLY (storage.dart:156-200); `AisetStorage.compareAndSwap({
   required String expectedRevision, required String sourceText})` / `createIfAbsent(String sourceText)` /
-  `read()→AisetStoredDocument` are text-typed. **8 implementers** (memory, +`_SourceSeamStorage`,
-  io native_file, web indexed_db + local_storage, host bridge, remote document_profile + service_profile).
+  `read()→AisetStoredDocument` are text-typed. **9 implementing classes** (re-counted after P2 landed: text memory,
+  `AisetMemoryOpaqueStorage` [new, dual-port], io native_file [dual-port], web indexed_db +
+  local_storage, host bridge, remote document_profile + service_profile, `_SourceSeamStorage`;
+  11 `implements`-clause matches across 8 files).
 * All 8 adapter packages are **dart-only (0 flutter deps)** → their suites run under `dart test`
   (no flutter-serialization budget), BUT `dart test` and `flutter test` must still never run concurrently.
 * Arbitrary bytes CANNOT be carried in a Dart `String` losslessly → a port extension is unavoidable somewhere.
@@ -304,6 +306,54 @@ end-of-batch gate, since the user directed a larger chunk per verification):
 If the user rejects any of D-A/D-B/D-C at the review gate, the change is localized
 (D-A interface, D-B one adapter, D-C the service branch) — none of them bake into the corpus.
 
+**Batch-review dispositions (p23-review + batch-test, coordinator rulings
+2026-12-17):**
+* **NIT-2 (io opaque CAS rotates the backup chain with vault blobs)** — accepted as designed
+  (D-B chose io for exactly that durability parity), RECORDED as a host-facing fact:
+  prior encrypted blobs persist in `.back` slots, which the host's trust/retention model must
+  account for. (documenter places it in integration/P6 notes.)
+* **BT-04 (opaque io `readBytes` has no LKG branch; an oversized file makes a host-wired
+  `lastKnownGood` seam throw outside the five outcomes)** — NOT this batch (the engine/service
+  gate from BT-01 refuses opaque registrations at `loadLkg` anyway); recorded as a
+  P6/A-F2 vault-design input ("encrypted blob exceeds the plaintext quota" is an EXPECTED
+  case for a vault).
+* **BT-05 (memory opaque CAS seeds on absent; io refuses)** — documented posture of a test
+  double; the interface dartdoc now states the durable rule (CAS onto absent MUST refuse)
+  so a host modeling its store on the memory reference cannot inherit seed-on-absent silently.
+* **DOC-03 (`_commit(` == 3 invariant does not count `writeOpaque`)** — ACCEPTED as designed
+  and verified by me: `_awaitWrite` serializes only in-isolate cached state (`_states`/
+  `_activeTrees`/in-flight flags), which an opaque document NEVER populates (every `_reload`
+  route refuses); durability + CAS are the adapter's contract (io: cross-process sidecar lock). The
+  invariant line above gains this qualifier so the next audit does not file it as a
+  fourth skipped door.
+* **BT-03 (io `_opaqueBlob` kept a caller `Uint8List` by identity; revision hashed after
+  awaits ⇒ a mutating caller desynchronises revision from file; tester: 3983/4000)** —
+  BLOCK per batch-test, FIXED in `bt-fix`: unconditional `Uint8List.fromList` snapshot.
+  This was P2-introduced; the text path is structurally immune. Test-shape lesson
+  (BT-FIX-01, generalizes): a caller scribble AFTER the future completes is VACUOUS
+  (the digest is taken inside the awaited commit); the discriminating witness mutates
+  MID-COMMIT via the adapter's own durability seam (`syncFile` runs after write,
+  before rename). `bt-fix` keeps both cases and cites the mid-commit one;
+  mutation `m-alias` reverts the identity form and goes RED only on it.
+* **BT-01/BT-02 (opaque gate was service-level only; public `buildCandidate`/validation funnel
+  parsed opaque registrations; seam + placeholder could call an opaque body "valid")** —
+  BLOCK per batch-test, FIXED in `bt-fix` (three engine doors, no new public surface; seam
+  dartdoc + README state the text-only scope — the seam builds `opaque:false` registrations so
+  runtime self-detection is impossible; BT-02 closes as a DOCUMENTED BOUNDARY, not a fake check).
+  Honest coverage note from `bt-fix`: deleting the funnel guard (b) alone
+  SURVIVES today — every public route refuses earlier; it is defense-in-depth for a
+  future caller and is claimed as exactly that in its comment, not as a behavior pin.
+* **BT-06/BT-07 (coverage gaps + the sparse-descriptor verification trap)** — all five
+  scenario families (move-carrying-marker, seam-route declared marker, import gate
+  precedence trio, replaceDocument marker-drop, marker-in-new-array-item) shipped in
+  `bt-fix` (12 new cases), each with its ZZZ differential control per BT-07.
+  Finding BT-FIX-04 recorded from the same round: the import gate order is
+  secret → read_only → const → marker → revalidation, with descriptor VALIDATION_ERROR
+  upstream of all four — pinned so the next reader does not "fix" it.
+* **NIT-1 (memory opaque `readBytes` does not re-check the limit)** — accepted: writes
+  self-enforce (the ONLY core enforcement that exists), so an API-entered blob cannot exceed the
+  limit; documented in the class dartdoc per `bt-fix` FIX 4.
+
 **Design FROZEN by measurement (p2 coder returned `partial`
 with ZERO code — correct call — and REFUTED two premises above; I re-verified all of
 it on disk this turn). The next round implements this, re-deriving nothing:**
@@ -331,7 +381,7 @@ it on disk this turn). The next round implements this, re-deriving nothing:**
   (load/get/getTree/applyOperations/validateOperations/setValue/validateValue/validateDocumentSource/
   import/export/doctor/confirmApplied/revisionPair — 9 of the 11 are the
   `_states[id] ?? await _reload(id)` form). Only **2** public methods read the placeholder
-  descriptor WITHOUT `_reload` and need explicit gates: `descriptorSourceOf` (:136) and `subscribe` (:219).
+  descriptor WITHOUT `_reload` and needed explicit gates: `descriptorSourceOf` (:136), `subscribe` (:219) — and after batch-test R1-01/p23-fix, `loadLkg` is the THIRD such gate (closed in p23-fix, pinned with a store that declares `loadLkg: true`). **Engine backstop (batch-test BT-01, CLOSED in `bt-fix`):** the invariant now ALSO holds at THREE engine doors — `buildCandidate` (head, before any parse), the shared `_resolveAndValidate` funnel, and `validateResolved` (which does NOT route through the funnel — it is its callee; the coder caught my brief missing this and gated it per the stated contingency). All seven refusal sites (4 service + 3 engine, plus the 2 inverted byte-surface guards in `readOpaque`/`writeOpaque`), via one shared private `_refuseOpaqueRegistration` in the part library refuse with byte-identical text, pinned by 'the engine refusal is the service refusal, byte for byte' (mutation `d-refusal-wording-drifts` KILLS it).
   **R1-01 (p23-review, MEDIUM): my "already inert, don't re-gate" note was WRONG for the io adapter D-B ships.** It held only for memory (`memory_storage.dart` `loadLkg: false`); `native_file_storage.dart` sets `loadLkg: keepsChain` (true whenever the backup chain is enabled), and `loadLkg` reaches `buildSnapshot` -> `Json5Document(sourceText, ...)` = the full parse path. So an opaque io+keepsChain+`lastKnownGood` vault would get a PARSED view through the one surface P2 called inert. Not live in shipped P2 wiring (no opaque registration there combines io+keepsChain+LKG), but a latent A-P6 violation. **RULING: close it (p23-fix R1) — one `if (registration.opaque) _refuseOpaque(registration);` in `loadLkg` right after `registrationOf` and before the `capabilities.loadLkg` check, + a test over an opaque registration whose store reports `capabilities.loadLkg == true` asserting `UNSUPPORTED_CAPABILITY` (not `.unavailable`/`.recovered`).** Recurrence class: SEC-01 R2-0x (2026-11-14) and R5-01 (import) — a second read/write door that skipped the shared gate.
 * **Permissions (mirrors the P1 seam reasoning):** `readOpaque`→`AisetPermission.readSource`
   (the opaque body IS the raw stored source; there is no effective/parsed view); `writeOpaque`→
@@ -667,7 +717,7 @@ Web-compiled regression test); `nodes.dart`'s former `TODO(S1-G)` markers are go
 
 ### P1 result + coordinator rulings (2026-12-16; coder `p1-source-seam`, verified from disk by me)
 
-Status: **implemented, coordinator-verified; awaiting reviewer + the user's commit.**
+Status: **implemented, reviewed (p1-review) and COMMITTED in `298bb30`** — the two dirty P2 files in the current tree carry its post-review LIB-04 / test-strengthening follow-ups.
 Tree: `candidate.dart` +249/−0 (**a single insertion-only hunk** — no existing line modified),
 `aiset_core.dart` +4/−1 (the −1 is `validateResolved;`→`validateResolved,` re-termination only),
 new `test/functional/source_seam_test.dart` (20 cases). `fixtures`/`tool` porcelain **0**.
@@ -802,12 +852,14 @@ Measured (coordinator, `1d4f4da` + working tree):
   accurate (it says `add`/`set`/`rename` and template fallback;
   it doesn't claim import is covered); this is an
   ADDITIVE close, not a scope change.
-* Honest open question for the user at the batch gate: given 2 of 3 D4 clauses are
-  already satisfied and the reference's own marker logic is host-layer (`hosted.py`), the
-  remaining core rung is thin defense-in-depth. Options: **(a)** implement the
-  small rung + record the two invariants (my recommendation: closes the "host pastes a
-  leaked redacted blob" hole cheaply); **(b)** defer it to `ROADMAP.md` with the evidence, closing
-  P3 as "already satisfied by architecture" for the rest.
+* **RULING (coordinator, 2026-12-17): option (a) — implemented.**
+  The created-key-name rung shipped in P3 (`authorization.dart`), the import door was added
+  after p23-review R5-01 (`service.dart` `_firstNewMarkerKey`, commit-only, both modes), and
+  the two already-satisfied clauses are recorded as invariants (ARCHITECTURE §3.3). The user's
+  2026-12-16 batch go-ahead covers this choice; the position difference vs `hosted.py`
+  (key NAME here vs VALUE scan there, P3-F2) is registered in the code doc, and
+  BT-08 (a hostile DESCRIPTOR may declare the marker name) is recorded as out of scope —
+  the rung guards created key names, not descriptor-authored ones.
 
 → **P3 NET SCOPE: one `REDACTED`-in-key-field authorization rung (add/rename/set-key +
 template fallback), its tests, and a recorded invariant that the "never saveable as original"
@@ -828,7 +880,9 @@ P6 depends on P2/P3 and on the crypto and convention answers, and needs its own 
 P3 file isolated +27, source_seam +29, io full +111, siblings functional 92 / io 111 /
 web 73 / host 50 / remote 141; `fixtures`/`tool` clean; flutter NOT run —
 `git diff 8f7b139 -- packages/aiset_flutter examples` is EMPTY so the +720/analyze-26/ARB-261
-budget holds by byte-identity). ⚠ The batch commit MUST include the 2 dirty P2 files
+budget holds by byte-identity). **Numbers move again after `bt-fix`** (engine guard + io copy fix +
+  ~8-10 new cases); the FINAL gate is re-measured by the coordinator after bt-fix and the
+  documenter syncs TEST.md from it — this checkpoint records the pre-bt-fix state. ⚠ The batch commit MUST include the 2 dirty P2 files
 (`service.dart`, `opaque_document_test.dart` — they carry the LIB-04 fix that makes
 `298bb30` green again) and `git add` the 2 untracked test files (`source_seam_test.dart`,
 `redaction_marker_p3_test.dart`), or the phase acceptance silently vanishes.

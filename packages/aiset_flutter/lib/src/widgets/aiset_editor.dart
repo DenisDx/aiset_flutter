@@ -66,6 +66,16 @@ import 'dart:async' show Timer, unawaited;
 import 'dart:convert' show jsonDecode, jsonEncode;
 
 import 'package:aiset_core/aiset_core.dart';
+// The rendering layer, for the two selection types
+// `package:flutter/widgets.dart` does not re-export: `RenderParagraph` (whose
+// public `registrar` setter binds one display cell's text to that
+// cell's `SelectableRegion`; see `_AisetCellSelectability` in
+// `editor_rows.dart`) and `SelectionRegistrar` (the type of that setter and
+// of `SelectionContainer.maybeOf`). Neither is a Material type and neither
+// is deprecated; the editor still owns no Material leaf control
+// (`SPEC.md` amendment 17).
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, SelectionRegistrar;
 import 'package:flutter/services.dart'
     show
         Clipboard,

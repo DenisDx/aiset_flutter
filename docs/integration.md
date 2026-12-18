@@ -288,7 +288,16 @@ limit and the revision/CAS protocol are enforced, and the reported validation au
 `none`; every surface that would imply a parse refuses with `UNSUPPORTED_CAPABILITY`.
 `AisetBootstrap` does not register an opaque document — the mode is built by constructing the
 `AisetDocumentRegistration` yourself. The host-facing description is the "Opaque documents"
-section of `README.md`.
+section of `README.md`. Three host-facing facts complete the picture:
+an opaque whole-blob write through the native file adapter **rotates the backup
+chain**, so previous vault blobs persist in the `.back` slots — account for that in your
+retention/trust model; a **durable** byte adapter must answer `revisionConflict` when
+CAS meets an absent document (never seed it — seeding is behavior of the
+in-isolate test double only); and if you wire the adapter's own `lastKnownGood` seam
+into a vault, an oversized or undecodable slot is a case you must handle
+yourself — for an opaque document the service-level `loadLkg` refuses by design
+(bytes are never parsed), so there is no engine fallback story for a vault yet; that belongs
+to the encrypted-vault work, not to this mode.
 
 ## 3. Run the bootstrap
 
@@ -378,7 +387,6 @@ Two integration consequences:
 ```dart
 final controller = AisetEditorController.fromBootstrap(session);
 ```
-
 
 Two options worth knowing at construction: `initialSnapshot:` for a per-principal
 projection you loaded separately, and `locale:` / `translator:` /

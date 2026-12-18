@@ -381,11 +381,18 @@ class _NodeRow extends StatelessWidget {
               // edge.
               padding: EdgeInsets.only(
                   left: depthSlot, top: paint.spacing.micro),
-              child: Text(
-                help,
-                key: ValueKey<String>('row-description:${binding.path}'),
-                style: paint.typography.caption
-                    .merge(TextStyle(color: paint.secondaryText)),
+              // ui-5 (report2/AISET-7): descriptor CONTENT, read-only
+              // display → a selectable cell. The region goes INSIDE the
+              // padding so its box is the line's own box, and
+              // ALIGN-01's shared depth edge therefore cannot move.
+              child: _AisetSelectableCell(
+                selectKey: 'row-select:row-description:${binding.path}',
+                child: Text(
+                  help,
+                  key: ValueKey<String>('row-description:${binding.path}'),
+                  style: paint.typography.caption
+                      .merge(TextStyle(color: paint.secondaryText)),
+                ),
               ),
             ),
           // ALIGN-01: the error chips belong to the row's depth
@@ -939,15 +946,22 @@ class _NodeRow extends StatelessWidget {
   /// when the technical-details disclosure is collapsed
   /// (`proposal_1.md` VISUAL row 2). Search is unaffected: it walks the
   /// controller's authorized model, not the painted text.
+  ///
+  /// ui-5 (report2/AISET-7): the key is exactly the string the report
+  /// asks to be selectable ("so a user can paste a key path"),
+  /// so the cell is selectable while the disclosure is open.
   Widget? _keyText(AppLocalizations chrome, AisetPaint paint) {
     if (!showTechnicalDetails) return null;
     if (binding.key.isEmpty) return null;
     if (_resolvedTitle(controller, binding, chrome) == binding.key) return null;
-    return Text(
-      binding.key,
-      key: ValueKey<String>('row-key:${binding.path}'),
-      style: paint.typography.caption
-          .merge(TextStyle(color: paint.secondaryText)),
+    return _AisetSelectableCell(
+      selectKey: 'row-select:row-key:${binding.path}',
+      child: Text(
+        binding.key,
+        key: ValueKey<String>('row-key:${binding.path}'),
+        style: paint.typography.caption
+            .merge(TextStyle(color: paint.secondaryText)),
+      ),
     );
   }
 
@@ -1019,12 +1033,20 @@ class _NodeRow extends StatelessWidget {
       // label + reason, NO value text and NO reveal affordance — the
       // value is not in this principal's authorized snapshot, and a
       // button never replaces the service check.
-      return Text(
-        _renderLeafValue(chrome, binding,
-            valuesAsText: controller.valuesAsText),
-        key: ValueKey<String>('row-value:${binding.path}'),
-        style: paint.typography.field
-            .merge(TextStyle(color: paint.secondaryText)),
+      //
+      // ui-5: this line IS a read-only value cell, so it is a
+      // selectable one. That discloses nothing: the selectable
+      // string is exactly the painted mask, and amendment 44
+      // never puts the value here for this reader to begin with.
+      return _AisetSelectableCell(
+        selectKey: 'row-select:row-value:${binding.path}',
+        child: Text(
+          _renderLeafValue(chrome, binding,
+              valuesAsText: controller.valuesAsText),
+          key: ValueKey<String>('row-value:${binding.path}'),
+          style: paint.typography.field
+              .merge(TextStyle(color: paint.secondaryText)),
+        ),
       );
     }
     if (binding.maskedSecret) {
@@ -1054,14 +1076,24 @@ class _NodeRow extends StatelessWidget {
         spacing: paint.spacing.chipGap,
         runSpacing: paint.spacing.formGap,
         children: [
-          Text(
-            text,
-            // S4f: the mask/revealed line is PRIMARY text and
-            // paints `fieldText` at the field shape's own size.
-            key: ValueKey<String>('row-value:${binding.path}'),
-            style: paint.typography.field
-                .merge(TextStyle(color: paint.primaryText)),
-            overflow: TextOverflow.ellipsis,
+          // ui-5: the line is selectable exactly as painted, in BOTH
+          // states. That discloses nothing new: amendment 44 put this
+          // reader IN the group that may see the value, the
+          // value is on screen once revealed, and the raw Source
+          // body (selectable since slice 4d, with §3's copy button)
+          // carries the same bytes. While the row is masked the only
+          // selectable string is the mask.
+          _AisetSelectableCell(
+            selectKey: 'row-select:row-value:${binding.path}',
+            child: Text(
+              text,
+              // S4f: the mask/revealed line is PRIMARY text and
+              // paints `fieldText` at the field shape's own size.
+              key: ValueKey<String>('row-value:${binding.path}'),
+              style: paint.typography.field
+                  .merge(TextStyle(color: paint.primaryText)),
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
           _TapArea(
             keyName: 'row-reveal:${binding.path}',
@@ -1086,6 +1118,12 @@ class _NodeRow extends StatelessWidget {
       // seeded with that draft, so a staged value is fixable
       // in place (a later `set` supersedes the earlier one in the
       // batch — the service's own sequential semantics).
+      // ui-5: the echo is the line the user reads before pressing
+      // Apply, so it is a display cell. The region wraps the WHOLE
+      // cell, the `_TapArea` INCLUDED (see
+      // [_AisetSelectableCell] for why the region has to be the
+      // OUTERMOST recognizer): the re-open-the-editor command is
+      // the deeper recognizer and so stays first in the arena.
       final echo = Text(
         staged!.valueText ?? '',
         key: ValueKey<String>('row-staged:${binding.path}'),
@@ -1093,12 +1131,17 @@ class _NodeRow extends StatelessWidget {
             .merge(TextStyle(color: paint.secondaryText)),
         overflow: TextOverflow.ellipsis,
       );
-      if (!_opensScalarEditor()) return echo;
-      return _TapArea(
-        keyName: 'row-edit:${binding.path}',
-        hint: '${chrome.editorHint}: ${binding.path}',
-        onTap: onEdit,
-        child: echo,
+      final Widget echoCell = _opensScalarEditor()
+          ? _TapArea(
+              keyName: 'row-edit:${binding.path}',
+              hint: '${chrome.editorHint}: ${binding.path}',
+              onTap: onEdit,
+              child: echo,
+            )
+          : echo;
+      return _AisetSelectableCell(
+        selectKey: 'row-select:row-staged:${binding.path}',
+        child: echoCell,
       );
     }
     if (binding.absent && binding.node != null && !binding.isContainer) {
@@ -1109,14 +1152,21 @@ class _NodeRow extends StatelessWidget {
       // hints refuse the create (read-only / const / no
       // write permission) the chip stays DISABLED — the row
       // never offers a command the position does not take.
-      final value = Text(
-          _renderLeafValue(chrome, binding,
-              valuesAsText: controller.valuesAsText),
-          key: ValueKey<String>('row-value:${binding.path}'),
-          // S4f: an absent declared key has no value, so its line
-          // is a secondary caption rather than primary field text.
-          style: paint.typography.caption
-              .merge(TextStyle(color: paint.secondaryText)));
+      // ui-5: the absent row's line is read-only
+      // display text (the "not set" caption), so it is
+      // one selectable cell. Both branches below put it FIRST in
+      // their `Wrap`, so the cell covers the create affordance too —
+      // the chip is the deeper recognizer and keeps its tap.
+      final value = _AisetSelectableCell(
+          selectKey: 'row-select:row-value:${binding.path}',
+          child: Text(
+              _renderLeafValue(chrome, binding,
+                  valuesAsText: controller.valuesAsText),
+              key: ValueKey<String>('row-value:${binding.path}'),
+              // S4f: an absent declared key has no value, so its line
+              // is a secondary caption rather than primary field text.
+              style: paint.typography.caption
+                  .merge(TextStyle(color: paint.secondaryText))));
       if (!canAddChild) {
         return Wrap(
           spacing: 6,
@@ -1168,17 +1218,30 @@ class _NodeRow extends StatelessWidget {
               : paint.secondaryText)),
       overflow: TextOverflow.ellipsis,
     );
-    if (!_opensScalarEditor()) {
-      // A non-editable row taps into NOTHING (the indicator chips
-      // state the reason: read-only / const / protected /
-      // not-editable below).
-      return valueText;
-    }
-    return _TapArea(
-      keyName: 'row-edit:${binding.path}',
-      hint: '${chrome.editorHint}: ${binding.path}',
-      onTap: onEdit,
-      child: valueText,
+    // ui-5 (report2/AISET-7): THE value cell of the report's
+    // repro ("drag across a key or value, for example
+    // `width_percent` or `100`"). The region is the OUTERMOST
+    // wrapper of the cell — around the `_TapArea`, never inside
+    // it — because the arena hands a click to its FIRST
+    // (deepest) member: wrapping the inner `Text` instead would put
+    // the selection recognizer below the edit command and the row
+    // would stop opening its editor. UI5SEL-04 pins that, and
+    // its mutation is exactly that wrong nesting.
+    final Widget valueCell = _opensScalarEditor()
+        ? _TapArea(
+            keyName: 'row-edit:${binding.path}',
+            hint: '${chrome.editorHint}: ${binding.path}',
+            onTap: onEdit,
+            child: valueText,
+          )
+        // A non-editable row taps into NOTHING (the indicator chips
+        // state the reason: read-only / const / protected /
+        // not-editable below). It is still read-only
+        // DISPLAY text, so it is still a selectable cell.
+        : valueText;
+    return _AisetSelectableCell(
+      selectKey: 'row-select:row-value:${binding.path}',
+      child: valueCell,
     );
   }
 
@@ -1279,11 +1342,17 @@ class _NodeRow extends StatelessWidget {
   Widget _errorChip(AisetIssue issue, AisetPaint paint) {
     return Padding(
       padding: EdgeInsets.only(top: paint.spacing.formGap),
-      child: Text(
-        '${issue.rule}: ${issue.message}',
-        key: ValueKey<String>('row-error:${binding.path}:${issue.rule}'),
-        style: paint.typography.caption
-            .merge(TextStyle(color: paint.error)),
+      // ui-5: a validation message is the text a user
+      // pastes into a report, so it is a display cell too.
+      child: _AisetSelectableCell(
+        selectKey:
+            'row-select:row-error:${binding.path}:${issue.rule}',
+        child: Text(
+          '${issue.rule}: ${issue.message}',
+          key: ValueKey<String>('row-error:${binding.path}:${issue.rule}'),
+          style: paint.typography.caption
+              .merge(TextStyle(color: paint.error)),
+        ),
       ),
     );
   }
@@ -1369,6 +1438,286 @@ String _typeLabel(_NodeBinding row, AppLocalizations chrome) {
   };
 }
 
+// -- per-cell selection (report2/AISET-7) ---------------------------------------
+
+/// The alpha of the pointer-selection highlight of a read-only display
+/// cell (`local_aiset_bug_report2.md` AISET-7).
+///
+/// It is `paint.accent` at this alpha rather than the framework's
+/// `DefaultSelectionStyle.defaultColor` (a fixed semi-transparent grey):
+/// a selection the reader cannot see is not an affordance, and the grey is
+/// nearly invisible on the shipped dark surface. `accent` is the role this
+/// file already uses for "the pointer is doing something here"
+/// (`_kAisetToggleFillAlpha` is the same idea for the toggle circle),
+/// so no palette entry and no theme token is invented for it.
+const double _kAisetSelectionTintAlpha = 0.3;
+
+/// One read-only DISPLAY cell of a row, made selectable with a pointer
+/// (`local_aiset_bug_report2.md` AISET-7: "read-only technical text in the tree
+/// can be selected and copied, so a user can paste a key path or value
+/// into a report or a search").
+///
+/// [child] is the cell's OWN subtree and keeps its own key
+/// (`row-title:`, `row-value:`, `row-key:`, …): [selectKey] labels only the
+/// region's focus node in the framework's debug output and is never
+/// user-facing. Nothing here adds a visible control, a string or a
+/// semantics node, which is what keeps the ARB/golden/getter
+/// parity untouched.
+///
+/// The four properties this wrapper has to hold AT ONCE, each pinned by
+/// the `UI5SEL:` group of `test/editor_tree_rendering_test.dart`
+/// (and the first of them by the painted-text barrier
+/// `test/theme_painted_text_test.dart` and
+/// `test/theme_resolver_test.dart`):
+///
+///  * DRAG TO SELECT. `SelectableRegion` installs its own recognizers AND is
+///    its own `SelectionRegistrar`: its build wraps the child in
+///    `SelectionContainer(registrar: this, delegate: …)`, so no ancestor
+///    `SelectionArea` is required — which is exactly the report's point
+///    ("a host cannot compensate with one `SelectionArea` around the
+///    editor … selection must be applied per read-only cell"), and why
+///    this is a per-cell wrapper and not a tree-wide one.
+///  * THE CELL'S TEXT STAYS THE TEXT THE BARRIERS READ. A `Text` that
+///    FINDS a live `SelectionContainer` above it renders its line through
+///    the framework's SELECTABLE branch, whose outermost node is a
+///    `MouseRegion` (the text cursor affordance), and the paragraph
+///    moves below it. `Element.renderObject` walks DOWN to the FIRST
+///    render object, so a keyed cell would answer `RenderMouseRegion`
+///    instead of its `RenderParagraph`: the barrier's
+///    `renderObject<RenderParagraph>(key('row-title:…'))` cast throws and
+///    `tester.getSemantics(…)` resolves to an ANCESTOR node instead of the
+///    line's own accessible name. So the region's scope is
+///    BLANKED for the cell subtree by [_AisetCellSelectability] and the
+///    cell's own paragraph is registered with the region
+///    explicitly — which is precisely what
+///    `RichText(selectionRegistrar: …)` does, done one level up
+///    because the keyed widget has to stay a plain `Text`.
+///  * NO TAB STOP. A region is focusable because every selection gesture
+///    starts with `focusNode.requestFocus()` (that is what makes
+///    tap-outside-to-clear work), so a bare region adds one traversal
+///    stop per cell and breaks report2/AISET-9's pinned chrome-only Tab
+///    walk. The caller-owned `FocusNode(skipTraversal: true)` removes the
+///    stop and keeps the selection: `skipTraversal` says "the walk
+///    does not stop HERE", never "this node may not be focused".
+///  * THE CELL'S OWN GESTURES STILL WIN. The region is therefore the
+///    OUTERMOST recognizer of a cell — around the `_TapArea`, not inside
+///    it. `GestureBinding` dispatches a pointer-down along the hit-test path
+///    from the hit target OUTWARD and the arena hands victory to its
+///    FIRST member, so the deeper (inner) recognizers of the cell are added
+///    before the region's and keep their behavior: a click still opens
+///    the inline editor, a held press still raises the §40 help bubble, a
+///    touch drag still scrolls the tree (the region's touch
+///    recognizer is horizontal-only precisely so that it cannot fight an
+///    ancestor viewport).
+///
+/// Why a `StatefulWidget`: the node in point 3 must be SUPPLIED (a
+/// region that owns its own node owns a
+/// traversal-eligible one), and a supplied node needs a lifetime.
+/// One node per cell, created in `initState` and disposed with the cell
+/// state: the rows are built from a `Column` inside one
+/// `SingleChildScrollView` with stable `ValueKey('node-row:…')`
+/// identities, so a row that stays on stage keeps its state and its node,
+/// and a row that leaves the viewport is disposed with it. Rebuilding
+/// the row (a stage, a reveal, an expansion) reuses the SAME
+/// state — `FocusNode` is not part of the widget's `canUpdate`
+/// comparison — so no drag in progress can lose its node to a
+/// rebuild.
+class _AisetSelectableCell extends StatefulWidget {
+  const _AisetSelectableCell({
+    required this.selectKey,
+    required this.child,
+  });
+
+  /// The debug label of this cell's focus node; names the cell and its
+  /// pointer (`row-select:row-value:/ui/volume`).
+  final String selectKey;
+
+  final Widget child;
+
+  @override
+  State<_AisetSelectableCell> createState() =>
+      _AisetSelectableCellState();
+}
+
+class _AisetSelectableCellState extends State<_AisetSelectableCell> {
+  /// The selection controls `SelectableRegion` requires:
+  /// the SDK's own "no controls" instance.
+  ///
+  /// The choice is load-bearing in both directions, against the
+  /// region's `_showToolbar` (`selectable_region.dart:1386`):
+  ///
+  ///  * a controls object that MIXES IN `TextSelectionHandleControls` routes
+  ///    the region into its `widget.contextMenuBuilder!(…)` branch, and this
+  ///    library passes no `contextMenuBuilder` — a touch long-press ending on
+  ///    a cell would throw on that null assertion. A custom
+  ///    `EmptyTextSelectionControls with TextSelectionHandleControls`
+  ///    therefore looked tidy and is WRONG;
+  ///  * `EmptyTextSelectionControls` does not mix it in, so the region takes
+  ///    the plain `SelectionOverlay.showToolbar()` branch whose entry is built
+  ///    by this object's `buildToolbar` — `const SizedBox.shrink()`.
+  ///    Handles likewise: `buildHandle` returns an empty box and
+  ///    `getHandleSize` returns zero, so the entries the region may
+  ///    insert carry no painted surface.
+  ///
+  /// So per-cell selection is deliberately a POINTER capability with
+  /// no floating chrome of its own: drag to highlight, Ctrl/Cmd+C to
+  /// copy (the region's own `CopySelectionTextIntent` action). The
+  /// product's visible "take this text out" affordance remains the §3 copy
+  /// button on the large text surfaces; a per-cell toolbar would be
+  /// new chrome this round does not own, and the ARB/golden/getter parity
+  /// is pinned at 261.
+  ///
+  /// The SDK calls this instance "a placeholder … not practical for
+  /// production" — and says it of a class whose only promise is that it
+  /// offers NO way to ACT on a selection. That is exactly why the
+  /// quote does not condemn this use: acting on a cell's
+  /// selection here is the copy KEY, which the region wires by itself,
+  /// and the product's visible copy command is §3's button. A
+  /// hand-written subclass would reproduce the same three empty builders
+  /// plus an empty toolbar, and the base class's `buildToolbar` is itself a
+  /// deprecated member — the SDK's own no-chrome instance is the
+  /// non-deprecated way to say "paint nothing".
+  static final TextSelectionControls _noChrome =
+      emptyTextSelectionControls;
+
+  late final FocusNode _node =
+      FocusNode(skipTraversal: true, debugLabel: widget.selectKey);
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final paint = AisetPaint.of(context);
+    return SelectableRegion(
+      focusNode: _node,
+      selectionControls: _noChrome,
+      // The `Builder` reads the region's OWN registrar — the region
+      // publishes it as the selection scope of its child — and hands it to
+      // [_AisetCellSelectability] before the scope is blanked for the cell.
+      child: Builder(
+        builder: (BuildContext scope) => _AisetCellSelectability(
+          registrar: SelectionContainer.maybeOf(scope),
+          child: DefaultSelectionStyle.merge(
+            selectionColor:
+                paint.accent.withValues(alpha: _kAisetSelectionTintAlpha),
+            child: SelectionContainer.disabled(child: widget.child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Binds the paragraphs of one [_AisetSelectableCell] to that cell's
+/// [SelectionRegistrar] WITHOUT letting the framework's selection scope reach
+/// the cell's `Text` widgets.
+///
+/// Why the indirection exists. `SelectableRegion` publishes a live
+/// `SelectionContainer` scope over its child, and a `Text` that
+/// FINDS such a scope renders its line through the framework's SELECTABLE
+/// branch — `MouseRegion(cursor: text)` above a `_SelectableTextContainer`
+/// above the paragraph. `Element.renderObject` walks DOWN to the FIRST
+/// render object below the element, so a keyed cell would answer
+/// `RenderMouseRegion` where every painted-text barrier and the §5 landmark
+/// pin read a `RenderParagraph` (and
+/// `tester.getSemantics` starts at that render object and walks up,
+/// so it would report an ANCESTOR node instead of the line's own
+/// accessible name). Both are committed invariants
+/// (`test/theme_painted_text_test.dart`, `test/theme_resolver_test.dart`,
+/// `test/shell_theme_test.dart`, `test/editor_form_layout_test.dart`
+/// FORM-02), so the cell's `Text` must stay on the PLAIN branch.
+///
+/// So this widget does two things and nothing else:
+///
+///  * its child subtree sits under `SelectionContainer.disabled`, the
+///    framework's own "no selection here" scope, which is what puts
+///    the cell's `Text` back on the plain `RichText` branch;
+///  * it then registers the paragraphs of that subtree with the
+///    region's registrar itself, through the public
+///    `RenderParagraph.registrar` setter — which is exactly what
+///    `RichText(selectionRegistrar: …)` does on the selectable branch, done
+///    one level up so the keyed widget can remain a plain `Text`.
+///
+/// The registration is re-asserted after every frame this cell builds
+/// in, because `RichText.updateRenderObject` assigns
+/// `registrar = selectionRegistrar` (null on the plain branch) on every
+/// rebuild of the line: without the re-assert a stage, a reveal or
+/// an expansion would silently switch the cell's text off. The re-assert
+/// is idempotent — the framework's own setter returns immediately when
+/// the value is unchanged — so a settled tree does no work and schedules
+/// no further frame. Disposal needs no counterpart:
+/// `RenderParagraph.dispose` removes its own fragments from its
+/// registrar.
+class _AisetCellSelectability extends StatefulWidget {
+  const _AisetCellSelectability({
+    required this.registrar,
+    required this.child,
+  });
+
+  /// The cell's [SelectableRegion] registrar, or `null` when the
+  /// region published no scope (then nothing is bound).
+  final SelectionRegistrar? registrar;
+
+  final Widget child;
+
+  @override
+  State<_AisetCellSelectability> createState() =>
+      _AisetCellSelectabilityState();
+}
+
+class _AisetCellSelectabilityState extends State<_AisetCellSelectability> {
+  @override
+  void initState() {
+    super.initState();
+    _bindAfterFrame();
+  }
+
+  @override
+  void didUpdateWidget(_AisetCellSelectability oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _bindAfterFrame();
+  }
+
+  /// Binds once the frame is laid out: a paragraph registers its
+  /// fragments when the registrar is set, and the region's own
+  /// delegate folds new selectables in at the end of the frame — the same
+  /// rhythm the framework uses for a `Text` on the selectable branch.
+  void _bindAfterFrame() {
+    if (widget.registrar == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bind());
+  }
+
+  void _bind() {
+    final SelectionRegistrar? registrar = widget.registrar;
+    if (registrar == null || !mounted) return;
+    void visit(Element element) {
+      // Only a `RenderObjectElement` owns the render object
+      // `Element.renderObject` reports for it; for a component element that
+      // getter walks DOWN, so testing it unfiltered would re-visit the
+      // same paragraph once per ancestor.
+      if (element is RenderObjectElement) {
+        final paragraph = element.renderObject;
+        if (paragraph is RenderParagraph &&
+            paragraph.registrar != registrar) {
+          paragraph.registrar = registrar;
+        }
+      }
+      // Never prune: a cell wraps a `Wrap` or a `Row` with several
+      // lines, and each of them has to be bound.
+      element.visitChildren(visit);
+    }
+
+    (context as Element).visitChildren(visit);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 // -- small leaf widgets ---------------------------------------------------------
 
 /// The row's title line, and `proposal_ui_update1.md` §5's
@@ -1442,11 +1791,21 @@ class _RowTitle extends StatelessWidget {
             child: text,
           )
         : text;
-    return AisetChromeTip.attach(
-      context,
-      tip: help,
-      debugName: 'row-title:$path',
-      child: titled,
+    // ui-5 (report2/AISET-7): the title is read-only DISPLAY text, so it
+    // is one selectable cell. The region goes OUTSIDE the §40 tip on
+    // purpose (the doc here names the tip as the outermost wrapper
+    // today): a tip trigger that sits INSIDE the region is the deeper
+    // recognizer, so a held press keeps raising the help bubble
+    // (`editor_chrome_tooltip_test` HLP-02/HLP-10) while a
+    // mouse drag still selects the title.
+    return _AisetSelectableCell(
+      selectKey: 'row-select:row-title:$path',
+      child: AisetChromeTip.attach(
+        context,
+        tip: help,
+        debugName: 'row-title:$path',
+        child: titled,
+      ),
     );
   }
 }

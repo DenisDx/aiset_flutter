@@ -395,7 +395,14 @@ final class AisetOpaqueDocument {
 ///   never an absent document (STO-05).
 /// * [compareAndSwapBytes] writes only while the stored revision is still
 ///   [expectedRevision] and reports [AisetCommitStatus.revisionConflict]
-///   or [AisetCommitStatus.rejected] without touching a byte.
+///   or [AisetCommitStatus.rejected] without touching a byte. An ABSENT
+///   document has no revision to match, so a DURABLE adapter must
+///   answer [AisetCommitStatus.revisionConflict] (or its equivalent
+///   refusal) and never seed the blob on a CAS onto absence —
+///   the initial create is [createIfAbsentBytes]. Seeding on
+///   absence is acceptable only for an in-isolate test
+///   double, and [AisetMemoryOpaqueStorage] documents exactly
+///   that posture.
 /// * [createIfAbsentBytes] stores the initial blob only while the document is
 ///   absent, reporting [AisetCommitStatus.alreadyExists] with the EXISTING
 ///   revision otherwise, exactly as [AisetStorage.createIfAbsent].
@@ -412,6 +419,12 @@ abstract interface class AisetOpaqueStorage {
   Future<AisetOpaqueDocument> readBytes();
 
   /// Writes [bytes] if the stored revision is still [expectedRevision].
+  ///
+  /// An absent document has no revision to match: a durable
+  /// adapter must answer [AisetCommitStatus.revisionConflict]
+  /// (or its equivalent refusal), never seed — see the
+  /// bullet on this interface for the full rule and the
+  /// test-double exception.
   Future<AisetCommitResult> compareAndSwapBytes({
     required String expectedRevision,
     required List<int> bytes,

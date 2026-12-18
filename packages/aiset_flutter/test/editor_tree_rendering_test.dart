@@ -1,6 +1,8 @@
 import 'package:aiset_core/aiset_core.dart';
 import 'package:aiset_flutter/aiset_flutter.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodCall, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'test_utils/l10n_goldens.dart';
@@ -39,8 +41,9 @@ void main() {
     AisetMemoryStorage? store,
     bool wrapMaterial = false,
     Widget Function(BuildContext, String, Widget)? rowDecorator,
+    Size stage = const Size(1200, 4000),
   }) async {
-    tester.view.physicalSize = const Size(1200, 4000);
+    tester.view.physicalSize = stage;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -646,6 +649,455 @@ void main() {
       await tester.pump();
       expect(find.text('Gromkost'), findsOneWidget,
           reason: 'the localized title follows the controller locale');
+    });
+  });
+
+  // -- 8. per-cell selection of read-only display text ---------------
+  //
+  // `local_aiset_bug_report2.md` AISET-7: "read-only technical text in
+  // the tree can be selected and copied, so a user can paste a key path
+  // or value into a report or a search", and — the part that decides
+  // the SHAPE of the fix — "a host cannot compensate with one
+  // `SelectionArea` around the editor because it would also
+  // capture drags over the inline editors and would defeat the
+  // masked-secret rows; selection must be applied per read-only cell".
+  //
+  // So the product owns a per-cell `SelectableRegion`
+  // (`_AisetSelectableCell` in `editor_rows.dart`) and these cases pin
+  // the four things that can go wrong when a text region
+  // is added inside a scrolling tree of controls:
+  //
+  //  * selection actually works (UI5SEL-01);
+  //  * it does not add a Tab stop, which would break report2/AISET-9's
+  //    pinned chrome-only Tab walk (UI5SEL-02);
+  //  * it does not steal the tree's vertical drag
+  //    (UI5SEL-03);
+  //  * it does not swallow the taps of the controls that share a
+  //    cell with the text (UI5SEL-04);
+  //  * and it is applied to read-only DISPLAY text only, never to an
+  //    interactive label (UI5SEL-05).
+  //
+  // OBSERVATION CHANNEL (and why not a screenshot): the region's delegate
+  // is the framework's PUBLIC `SelectionRegistrarScope.registrar` above the
+  // cell, and that object's `getSelectedContent()` is exactly the
+  // `SelectedContent` the region's own copy command reads
+  // (`selectable_region.dart`: `_copy()` →
+  // `_selectable.getSelectedContent()` → `Clipboard.setData`).
+  // UI5SEL-01 additionally drains that selection through a REAL
+  // `Clipboard.setData` so the case pins the report's word "copied",
+  // not merely an internal geometry.
+  //
+  // Every expectation is derived from the TREE (the cell's
+  // own painted `Text.data`), never restated as a literal, so a row whose
+  // text moved cannot leave a green test behind.
+  group('UI5SEL: per-cell selection of read-only display text (AISET-7)', () {
+    /// Records every `Clipboard.setData` call the framework
+    /// sends and answers it so `Clipboard.setData` completes. Installed
+    /// per test (never in `setUp`) so the mock cannot
+    /// reach the cases in this file that do not copy.
+    Future<void> watchClipboard(
+        WidgetTester tester, List<Object?> calls) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform,
+              (MethodCall call) async {
+        if (call.method == 'Clipboard.setData') calls.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => TestDefaultBinaryMessengerBinding
+          .instance
+          .defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+    }
+
+    /// The [SelectableRegion] that owns the cell under [keyName],
+    /// or null when the cell is not a selectable one (UI5SEL-05's
+    /// boundary: an interactive label has no region above it).
+    bool isSelectableCell(WidgetTester tester, String keyName) =>
+        find
+            .ancestor(
+                of: affordance(keyName), matching: find.byType(SelectableRegion))
+            .evaluate()
+            .isNotEmpty;
+
+    /// The selected text of the cell under [keyName], read from
+    /// the region's own delegate, or `null` when nothing is selected.
+    ///
+    /// A display cell has exactly ONE live selection scope above
+    /// it — the region of `_AisetSelectableCell`. The cell wrapper
+    /// deliberately blanks that scope for its own subtree
+    /// (`SelectionContainer.disabled`) so the keyed `Text` keeps the plain
+    /// branch its render object is read through, and re-registers the
+    /// paragraph with the region itself. TWO live scopes would mean
+    /// the blanking is gone: the `Text` would be back on the framework's
+    /// selectable branch, whose outermost node is a `MouseRegion`,
+    /// and the painted-text barrier's
+    /// `renderObject<RenderParagraph>(key('row-title:…'))` cast is broken
+    /// again — which is exactly the regression that made this
+    /// round arrive red.
+    ///
+    /// ZERO live scopes answers `null` rather than failing: that is the
+    /// honest state of a cell with no region at all, and it makes
+    /// the mutation proof of UI5SEL-01 break the SELECTION assertion
+    /// instead of a scaffolding one.
+    String? selectedTextOf(WidgetTester tester, String keyName) {
+      final live = find
+          .ancestor(
+              of: affordance(keyName),
+              matching: find.byType(SelectionRegistrarScope))
+          .evaluate()
+          .map((e) => (e.widget as SelectionRegistrarScope).registrar)
+          .whereType<Object>()
+          .toList();
+      expect(live.length, lessThan(2),
+          reason: 'a display cell carries exactly the one live selection '
+              'scope (the region): ${live.length} means the cell scope '
+              'is no longer blanked and the keyed Text is back on '
+              'the selectable branch');
+      if (live.isEmpty) return null;
+      final delegate = live.single as SelectionContainerDelegate;
+      return delegate.getSelectedContent()?.plainText;
+    }
+
+    /// A MOUSE drag across the cell [keyName], from
+    /// [fromFraction] of its own width to [toFraction].
+    ///
+    /// The mouse device is what the report describes ("drag across a key or
+    /// value") and what the region's
+    /// `TapAndPanGestureRecognizer` answers; a touch pointer is
+    /// deliberately horizontal-only there, which is UI5SEL-03's mechanism.
+    Future<void> dragAcrossCell(WidgetTester tester, String keyName,
+        {double fromFraction = 0.02,
+        double toFraction = 0.98,
+        bool reverse = false}) async {
+      final box = tester.renderObject<RenderBox>(affordance(keyName));
+      expect(box.size.width, greaterThan(20),
+          reason: 'precondition: the cell has a width to drag across '
+              '(a 0 px box would make every selection assertion '
+              'vacuous)');
+      final topLeft = tester.getTopLeft(affordance(keyName));
+      Offset at(double fraction) =>
+          topLeft.translate(box.size.width * fraction, box.size.height / 2);
+      final start = at(reverse ? toFraction : fromFraction);
+      final end = at(reverse ? fromFraction : toFraction);
+      final gesture =
+          await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.moveTo(end);
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      // The region finalises its selection on the drag end; the
+      // 60 ms is the same settle `editor_raw_source_test.dart`'s
+      // copy cases give a pointer gesture.
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+
+    testWidgets('UI5SEL-01 a mouse drag across a read-only value cell '
+        'selects exactly that cell\'s text, and the region\'s copy '
+        'command carries it to the clipboard', (tester) async {
+      // THE REAL EDITOR TREE, BARE — the host every other case in this
+      // file uses. This is the confound guard: an earlier measurement of
+      // this gate produced an EMPTY `SelectedContent` for both
+      // the `skipTraversal` node and a default one, because
+      // the drag ran inside a synthetic focus scaffold rather
+      // than under a rendered `AisetEditor`. Never read selection
+      // off a bare scaffold.
+      await pumpEditor(tester);
+
+      // /ui/voice is the explicit-null leaf: its value line is
+      // the painted caption, long enough that a PARTIAL
+      // drag below proves the selection is per-paragraph and not
+      // "everything under the region".
+      final valueKey = 'row-value:/ui/voice';
+      expect(affordance(valueKey), findsOneWidget);
+      final painted = valueText(tester, '/ui/voice');
+      expect(painted.length, greaterThan(3),
+          reason: 'precondition: the cell paints a readable string');
+      expect(selectedTextOf(tester, valueKey), isNull,
+          reason: 'precondition: nothing is selected before the drag');
+
+      await dragAcrossCell(tester, valueKey);
+      expect(selectedTextOf(tester, valueKey), painted,
+          reason: 'the whole-cell drag selects the cell text verbatim');
+
+      // A partial drag selects a STRICT, non-empty PREFIX:
+      // proves the drag's end position decides the range (a region
+      // that only knew "select all" would pass the line above and
+      // fail here).
+      await dragAcrossCell(tester, 'row-title:/ui', toFraction: 0.4);
+      final partial = selectedTextOf(tester, 'row-title:/ui');
+      final title = tester.widget<Text>(rowTitle('/ui')).data!;
+      expect(partial, isNotNull);
+      expect(partial, isNotEmpty, reason: 'a partial drag selects something');
+      expect(title, startsWith(partial!),
+          reason: 'the partial selection is a prefix of the painted title');
+      expect(partial.length, lessThan(title.length),
+          reason: 'and it is SHORTER than the line: the drag end decided it, '
+              'not the cell boundary');
+
+      // A REVERSED drag (right to left) selects the same range:
+      // the region is not accidentally one-directional.
+      await dragAcrossCell(tester, valueKey, reverse: true);
+      expect(selectedTextOf(tester, valueKey), painted);
+
+      // End-to-end "copied": the region's OWN copy command reads
+      // the SAME `SelectedContent` and puts it on the clipboard —
+      // the report's actual ask. The command is invoked as the
+      // framework's `CopySelectionTextIntent`, i.e. exactly what a
+      // host's `Shortcuts` fires for Ctrl/Cmd+C, so this pins the
+      // real key path rather than a method call the product
+      // never makes. (`SelectableRegionState.copySelection` would
+      // be shorter but is a deprecated member, and this
+      // package's analyze budget is pinned at 26.)
+      final clipboard = <Object?>[];
+      await watchClipboard(tester, clipboard);
+      final cellContext = tester.element(affordance(valueKey));
+      expect(Actions.find<CopySelectionTextIntent>(cellContext), isNotNull,
+          reason: 'precondition: the cell region wires the copy '
+              'intent (a bare tree installs no `Shortcuts`, so the intent '
+              'is dispatched by hand)');
+      Actions.invoke<CopySelectionTextIntent>(
+          cellContext, CopySelectionTextIntent.copy);
+      await tester.pump();
+      expect(clipboard, hasLength(1),
+          reason: 'the copy command reached the platform clipboard');
+      expect((clipboard.single as Map)['text'], painted,
+          reason: 'and it carried the cell text the drag selected');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('UI5SEL-02 the selectable cells add NO Tab stop: the '
+        'chrome-only traversal walk (report2/AISET-9) still holds',
+        (tester) async {
+      await pumpEditor(tester);
+
+      // Non-vacuity, part 1: the cells really are regions
+      // (measured 33 on this fixture tree). Without this the
+      // rest of the case would be trivially green on a region-less tree:
+      // an empty `regionNodes` walks cleanly and leaks nothing. The bound
+      // is a FLOOR rather than an exact count so that a legitimate
+      // change to the row set cannot mask the real claim below.
+      final regions = find.byType(SelectableRegion).evaluate();
+      expect(regions.length, greaterThan(20),
+          reason: 'precondition: the read-only cells of this tree are '
+              'selectable regions at all');
+      final regionNodes = <FocusNode>[
+        for (final element in regions)
+          if ((element.widget as SelectableRegion).focusNode
+              case final FocusNode node)
+            node,
+      ];
+      expect(regionNodes, hasLength(regions.length),
+          reason: 'every cell region runs on the CALLER-SUPPLIED node: '
+              'a region that owns its own node owns a '
+              'traversal-eligible one, and the walk below would gain one '
+              'stop per cell');
+      expect(regionNodes.every((n) => n.skipTraversal), isTrue,
+          reason: 'and every supplied node opts OUT of traversal — '
+              '`skipTraversal` means "the walk does not stop here", never '
+              '"this node may not be focused" (UI5SEL-01 pins that the '
+              'selection still works)');
+
+      // The walk itself: `FocusNode.nextFocus()` is the
+      // very call the framework's `NextFocusAction` makes for Tab, and a
+      // bare tree installs no `Shortcuts` to bind Tab to it (the
+      // AF-03 measurement, `editor_search_accessibility_ui1_test.dart`).
+      final manager = FocusManager.instance;
+      Focus.of(tester.element(affordance('toolbar-validate'))).requestFocus();
+      await tester.pump();
+      final stops = <FocusNode>[];
+      final labels = <String>[];
+      for (var i = 0; i < 60; i++) {
+        final current = manager.primaryFocus;
+        if (current == null) break;
+        final moved = current.nextFocus();
+        await tester.pump();
+        final node = manager.primaryFocus;
+        if (!moved || node == null) break;
+        if (stops.contains(node)) break; // the walk closed its cycle
+        stops.add(node);
+        labels.add(node.debugLabel ?? '<unlabelled>');
+      }
+      expect(stops, isNotEmpty, reason: 'the walk moves at all');
+      expect(labels, contains('search-field'),
+          reason: 'precondition (non-vacuity): the walk really is the '
+              'chrome walk, so it WOULD have noticed a new stop: $labels');
+      expect(
+          stops.where(regionNodes.contains),
+          isEmpty,
+          reason: 'NOT ONE selection region is a traversal stop: '
+              '${labels.where((l) => l.contains('row-select')).toList()} '
+              'leaked into the walk (full walk: $labels)');
+    });
+
+    testWidgets('UI5SEL-03 a vertical drag starting on a text cell '
+        'still scrolls the tree — the region does not own the axis',
+        (tester) async {
+      // A SHORT stage, so the tree genuinely scrolls: on the
+      // file's 4000 px stage nothing can scroll and the case would be
+      // green for the wrong reason.
+      await pumpEditor(tester, stage: const Size(1200, 320));
+      final scroller = find.byType(Scrollable).first;
+      expect(rowTitle('/ui'), findsOneWidget);
+      final before = tester.getTopLeft(rowTitle('/ui')).dy;
+
+      // A TOUCH pointer: exactly the finger drag the
+      // report's user performs on a touch device. The region's touch
+      // recognizer is a `TapAndHorizontalDragGestureRecognizer` — horizontal
+      // by construction, "precisely so that it cannot fight an ancestor
+      // viewport" (`_AisetSelectableCell`'s doc).
+      final cell = rowValue('/ui/volume');
+      await tester.ensureVisible(cell);
+      await tester.pump();
+      await tester.drag(cell, const Offset(0, -120));
+      await tester.pumpAndSettle();
+
+      final after = tester.getTopLeft(rowTitle('/ui')).dy;
+      expect(after, lessThan(before),
+          reason: 'the vertical drag scrolled the tree: $before -> $after');
+      expect(tester.state<ScrollableState>(scroller).position.pixels,
+          greaterThan(0),
+          reason: 'and the viewport itself moved, not just a rebuild');
+      expect(selectedTextOf(tester, 'row-value:/ui/volume'), isNull,
+          reason: 'a scroll must not have turned the cell into a '
+              'selection: the finger wanted the next row, not this line');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('UI5SEL-04 the controls that share a cell with a '
+        'selectable line still activate: the expand toggle, the reveal '
+        'command inside the same Wrap, and the value tap that opens the '
+        'inline editor', (tester) async {
+      await pumpEditor(tester);
+
+      // (a) The EXPAND toggle sits in the same row as the
+      // wrapped title. It is `row-toggle:`, an `_AisetToggle`, never a
+      // wrapped cell itself (UI5SEL-05 pins that). `/ui` ships expanded,
+      // and its child rows are SIBLINGS of the container row, so
+      // the toggle's effect is read through the child's own
+      // value line (the shape
+      // 'a titled object row collapses and reopens on tap' uses).
+      expect(rowValue('/ui/volume'), findsOneWidget,
+          reason: 'precondition: /ui is expanded, so its child leaf row is '
+              'on stage and its tap target exists');
+      await tapToggle(tester, '/ui');
+      expect(rowValue('/ui/volume'), findsNothing,
+          reason: 'the tap COLLAPSED /ui: the region around the sibling '
+              'title did not eat the toggle');
+      await tapToggle(tester, '/ui');
+      expect(rowValue('/ui/volume'), findsOneWidget,
+          reason: 'and the next tap expanded it again (not a one-shot)');
+
+      // (b) The REVEAL command lives in the SAME `Wrap` as the
+      // (now selectable) masked-secret line, on the run below it.
+      // Tapping it must reveal, and must not select the mask.
+      final reveal = affordance('row-reveal:/api/token');
+      await tester.ensureVisible(reveal);
+      await tester.pump();
+      expect(valueText(tester, '/api/token'), AisetEditorStrings.hiddenSecretMask,
+          reason: 'precondition: the secret is masked');
+      await tester.tap(reveal, warnIfMissed: false);
+      await tester.pump();
+      expect(valueText(tester, '/api/token'), '"$kRenderSecretMarker"',
+          reason: 'the reveal command inside the wrapped cell fired');
+
+      // (c) THE DEEPEST CASE: the value cell of an editable leaf
+      // IS a `_TapArea` under the region — clicking the
+      // text must open the inline editor. This is the nesting
+      // constraint (`_AisetSelectableCell` must be the OUTERMOST
+      // recognizer of the cell, around the `_TapArea` and never inside
+      // it): wrapping the inner `Text` instead would put the selection
+      // recognizer BELOW the edit command and the row would stop
+      // opening its editor.
+      await openEditor(tester, '/ui/volume');
+      expect(editorField('/ui/volume'), findsOneWidget,
+          reason: 'a click on a selectable value line still opens the '
+              'editor: the deeper recognizer wins the arena');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('UI5SEL-05 the boundary: read-only display text is '
+        'selectable, interactive labels are not wrapped — and the key path '
+        'the report asks for is one of the selectable cells',
+        (tester) async {
+      await pumpEditor(tester);
+
+      // EVERY read-only display cell of a row is a selectable cell.
+      // The set is the six `Text` producers of `_NodeRow`, and the
+      // report's own words: "a user can paste a key path OR VALUE".
+      await showTechnicalDetails(tester); // the `row-key:` line needs it
+      for (final cell in <String, String>{
+        'row-title:/ui': 'the container title (a section path)',
+        'row-value:/ui/voice': 'a leaf value line',
+        'row-value:/api/token': 'the masked-secret line',
+        'row-key:/ui/volume': 'the STORED KEY TOKEN — the key path itself',
+        'row-description:/ui/voice': 'the descriptor description',
+      }.entries) {
+        expect(affordance(cell.key), findsOneWidget,
+            reason: 'precondition: ${cell.value} is painted');
+        expect(isSelectableCell(tester, cell.key), isTrue,
+            reason: '${cell.key} is read-only DISPLAY text, so it is a '
+                'selectable cell (${cell.value})');
+      }
+
+      // The key token selects for real — the report's
+      // literal repro ("drag across a key … `width_percent`").
+      final keyToken = tester.widget<Text>(affordance('row-key:/ui/volume')).data!;
+      expect(keyToken, 'volume');
+      await dragAcrossCell(tester, 'row-key:/ui/volume');
+      expect(selectedTextOf(tester, 'row-key:/ui/volume'), keyToken,
+          reason: 'a user can paste the KEY PATH out of the tree, which is '
+              'half of what AISET-7 asked for');
+
+      // THE SECURITY HALF. The report rejects a tree-wide
+      // `SelectionArea` partly because it "would defeat the
+      // masked-secret rows", so the per-cell region on a
+      // masked secret must hand out ONLY what is painted:
+      // the fixed mask. The selectable string of a masked row
+      // is the mask, never the value and never its length.
+      expect(valueText(tester, '/api/token'), AisetEditorStrings.hiddenSecretMask,
+          reason: 'precondition: the secret is still masked (this test '
+              'never reveals it)');
+      await dragAcrossCell(tester, 'row-value:/api/token');
+      final masked = selectedTextOf(tester, 'row-value:/api/token');
+      expect(masked, AisetEditorStrings.hiddenSecretMask,
+          reason: 'the masked row selects exactly the mask that is on screen');
+      expect(masked, isNot(contains(kRenderSecretMarker)),
+          reason: 'and the selection discloses nothing of the value');
+
+      // NO interactive label is wrapped: a region around a
+      // control's own label would make the control one pointer with two
+      // behaviors (drag-to-select vs. activate).
+      await tester.tap(rowValue('/ui/volume'), warnIfMissed: false);
+      await tester.pump();
+      expect(editorField('/ui/volume'), findsOneWidget,
+          reason: 'precondition: the inline editor is open, so its field '
+              'and buttons exist');
+      int checked = 0;
+      for (final interactive in <String, String>{
+        'editor-field:/ui/volume': 'the inline editor FIELD (editable)',
+        'row-toggle:/ui': 'the expand/collapse control',
+        'row-reveal:/api/token': 'the reveal command',
+        'chip-const:/pinned': 'an indicator chip (a semantics label)',
+        'chip-secret:/api/token': 'the secret indicator chip',
+        'row-action-add:/tags': 'a structural command',
+        'search-field': 'the search field (editable)',
+        'toolbar-validate': 'a toolbar command',
+        'details-technical-toggle': 'the disclosure control',
+      }.entries) {
+        if (!affordance(interactive.key).evaluate().isNotEmpty) continue;
+        checked++;
+        expect(isSelectableCell(tester, interactive.key), isFalse,
+            reason: '${interactive.key} is ${interactive.value}: '
+                'selection belongs to DISPLAY text only, and wrapping an '
+                'interactive label is what AISET-7 says a host must NOT '
+                'do to the editor either');
+      }
+      expect(checked, greaterThan(5),
+          reason: 'precondition (non-vacuity): the boundary sweep really '
+              'examined the interactive controls, not an empty list');
+      expect(tester.takeException(), isNull);
     });
   });
 }

@@ -180,8 +180,14 @@ are drawn distinctly), validation chips per path, the absent-keys view, search a
 and inline edit / add / rename / move commands. Each row starts with the setting name and
 value; the quieter group beside them shows the type and flags such as *read-only* or
 *protected*, and the raw key and type live under a **technical details** toggle —
-security and error states are never hidden by it. A plain `bool` or `enum` is a
-labeled switch or selector rather than a text field. Every control is keyboard-operable
+security and error states are never hidden by it. Any read-only **display** text in a
+row — the setting name, the value line (a masked secret selects only its mask),
+the stored key path, the descriptor description and a validation message — is
+selectable: drag over it with a mouse and copy with Ctrl/Cmd+C. This is deliberately
+a pointer capability with no per-cell toolbar or handles, so it adds no chrome; touch
+keeps scrolling the tree, and the `⧉` copy affordance and the Source view remain
+available. A plain `bool` or `enum` is a labeled switch or selector rather
+than a text field. Every control is keyboard-operable
 (ENTER or SPACE, with a focus ring drawn from your own theme), and every interactive
 control shows its localized hint as a help bubble on hover and on long press and publishes
 that same string as its accessible name (the two inline text fields publish the name and are
@@ -254,7 +260,11 @@ no registration. `editSource` and `validateSource` (exported from
 and for `editSource` the `operations` batch. `editSource` returns a source-preserving
 `CandidateOutcome`, `validateSource` an `AisetIssueList`; both default to
 `Limits.defaultProfile` and the `kSourceSeamOrigin` origin label. Neither touches a
-storage port and neither needs an `AisetService`. The two entry points mirror
+storage port and neither needs an `AisetService`. Both are for **text** JSON5 documents
+you intend to parse: an opaque (vault) document is not a seam subject — the placeholder
+descriptor is not a "works-with-anything" descriptor, and validating a vault body
+through the seam proves nothing about it. Opaque documents live on the byte port instead
+(see below). The two entry points mirror
 `AisetService.applyOperations(dryRun: true)` and `AisetService.validateDocumentSource`
 and are pinned to agree with them on the shared case matrix.
 
@@ -321,8 +331,10 @@ validate, resolve, project or interpret the opaque body. Every parse-implying su
 `validateOperations` / `setValue` / `validateValue` / `validateDocumentSource` /
 `importDocument` / `exportDocument` / `doctor` / `confirmApplied` / `revisionPair`, and also
 `descriptorSourceOf` / `subscribe` / `loadLkg`) refuses an opaque registration with
-`UNSUPPORTED_CAPABILITY`. The requirement is tracked as **A-P6** of the compatibility
-update (`proposal_aiset_flutter_update1.md`).
+`UNSUPPORTED_CAPABILITY` — and the same guard sits one layer down at the engine's own doors
+(`buildCandidate`, `validateResolved`), so even a public call that bypasses
+`AisetService` cannot make the library parse the vault. The requirement is tracked as
+**A-P6** of the compatibility update (`proposal_aiset_flutter_update1.md`).
 
 ### The `REDACTED` key marker
 
@@ -345,6 +357,19 @@ policy, not an option a host turns on or off. The requirement is tracked as **D4
 the same compatibility update; `ARCHITECTURE.md` §3.2 and §3.3 point at the rungs in
 `packages/aiset_core/lib/src/pipeline/authorization.dart` and in the Import candidate gates
 of `service.dart`.
+
+### Selecting and copying tree text
+
+Read-only display cells of a row are individually selectable — drag across
+the setting name, a value line, a stored key path, a description or a validation message,
+then copy with Ctrl/Cmd+C. Selection is per cell rather than across the whole tree, so it
+adds no toolbar and no new strings, and it does not intercept gestures the tree already
+owns: a touch drag still scrolls, a click still opens the inline editor, a held press still
+raises the help bubble, and a selectable cell adds no keyboard focus stop. A masked
+secret exposes only the mask, never the value behind it. Interactive labels (editor fields,
+toggles, chips, commands, the search field) are deliberately not selectable, because
+selecting a label is not what a user means there. The whole raw source stays separately
+selectable in the **Source** view.
 
 ## Run the examples
 

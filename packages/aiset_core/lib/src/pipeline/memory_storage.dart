@@ -138,6 +138,14 @@ final class AisetMemoryStorage implements AisetStorage {
 /// [Limits.maxFileSize] is enforced by this class itself on every
 /// write: the core has no other reader of that limit, so an opaque
 /// memory store that did not check it would enforce nothing.
+/// Reads do NOT re-check the limit — and they do not need
+/// to for any state this API can produce: every
+/// blob that ENTERED through [compareAndSwapBytes] or
+/// [createIfAbsentBytes] passed the write check on its way
+/// in, so only a host-seeded [initialBytes] above the
+/// limit could make [readBytes] hand back an
+/// oversized blob — test-double territory, and the same
+/// self-enforcing posture the interface documents.
 ///
 /// Byte exactness is structural: no codec is on any path of this
 /// class, so what is written is what [readBytes] hands back. The stored

@@ -27,6 +27,8 @@
 /// Hermetic: no fixture file, no Python clone, no `AISET_PYTHON_BASELINE`.
 library;
 
+import 'dart:async';
+
 import 'package:aiset_core/aiset_core.dart';
 import 'package:test/test.dart';
 
@@ -1111,6 +1113,295 @@ void main() {
       );
     });
   });
+
+  // The engine's own backstop (batch-test BT-01/BT-02, closed in
+  // `bt-fix`). Every case above reaches an opaque document through
+  // `AisetService`, whose `_reload` choke point and three explicit gates
+  // refuse it. That made the invariant SERVICE-level: the
+  // exported engine entry points — `buildCandidate`
+  // (`aiset_core.dart`) and `validateResolved` — ran the full
+  // parse/resolve/validate over an `opaque: true` registration for
+  // any caller who did not go through the service. This is the
+  // batch's own recurring class (a second surface that skipped
+  // the shared gate), so the flag is now enforced where the
+  // parsing actually happens.
+  group('P2: the engine refuses an opaque registration at its own door', () {
+    /// An opaque registration over [store], for the calls that reach
+    /// the engine WITHOUT a service.
+    ///
+    /// Every body these cases pass is a legal TEXT
+    /// document: `b64`-shaped ASCII under the permissive
+    /// placeholder would parse, resolve and validate
+    /// cleanly. Only the guard can refuse it, which is what
+    /// makes each case a pin of the refusal rather than an
+    /// accidental pin of a parse failure.
+    AisetDocumentRegistration engineRegistration(_CountingOpaqueStorage store) =>
+        AisetDocumentRegistration(
+          documentId: 'vault',
+          storage: store as AisetStorage,
+          descriptorSource: kOpaquePlaceholderDescriptor,
+          opaque: true,
+        );
+
+    test(
+      'buildCandidate refuses before parsing anything',
+      () async {
+        final store = _CountingOpaqueStorage(vaultBytes);
+        final failure = await captureFailure(
+          () => buildCandidate(
+            text: '{ vault: "bG9yZW0gaXBzdW0=" }',
+            operations: const [],
+            registration: engineRegistration(store),
+            principal: host,
+            limits: const Limits(),
+          ),
+        );
+        expect(
+          failure.code,
+          AisetErrorCode.unsupportedCapability,
+          reason: 'the engine answers the opaque refusal, never a '
+              'placeholder validation: $failure',
+        );
+        expect(failure.message, contains('opaque'), reason: '$failure');
+        expect(
+          failure.detail,
+          contains('readOpaque'),
+          reason: 'the refusal points at the byte path: ${failure.detail}',
+        );
+        expect(store.portCalls, 0,
+            reason: 'the guard sits above every store read');
+      },
+    );
+
+    test(
+      'buildCandidate refuses a body it must never PARSE',
+      () async {
+        // The decisive half of the case above, and the only
+        // observable of "no parsing happened": a source the JSON5
+        // parser REJECTS. `buildCandidate`'s base
+        // parse is an unguarded Json5Document(text)
+        // line whose failure is a Json5ParseException,
+        // not an AisetFailure. Delete the head-guard and this
+        // call throws a PARSE exception — i.e. the engine
+        // parsed the opaque body — and the expectation below
+        // goes RED on the exact type. This is what makes
+        // the case a pin of no-parse rather
+        // than a pin of the refusal text.
+        final store = _CountingOpaqueStorage(vaultBytes);
+        Object? thrown;
+        try {
+          buildCandidate(
+            text: '{ this is not json5',
+            operations: const [],
+            registration: engineRegistration(store),
+            principal: host,
+            limits: const Limits(),
+          );
+        } on Object catch (error) {
+          thrown = error;
+        }
+        expect(
+          thrown,
+          isA<AisetFailure>().having(
+            (failure) => failure.code,
+            'code',
+            AisetErrorCode.unsupportedCapability,
+          ),
+          reason: 'an opaque registration must never reach '
+              'Json5Document; anything but the typed refusal here is '
+              'the engine parsing the vault: $thrown',
+        );
+        expect(store.portCalls, 0);
+      },
+    );
+
+    test(
+      'buildCandidate refuses a batch too, with the same answer',
+      () async {
+        // The seam route (`editSource` → `buildCandidate`)
+        // and the service's `applyOperations` route both arrive
+        // here; the refusal is the identical
+        // `AisetFailure`, so no caller class gets a softer answer.
+        final store = _CountingOpaqueStorage(vaultBytes);
+        final failure = await captureFailure(
+          () => buildCandidate(
+            text: '{}',
+            operations: const [setOp],
+            registration: engineRegistration(store),
+            principal: host,
+            limits: const Limits(),
+          ),
+        );
+        expect(failure.code, AisetErrorCode.unsupportedCapability);
+        expect(failure.detail, contains('kOpaquePlaceholderDescriptor'));
+        expect(store.portCalls, 0);
+      },
+    );
+
+    test(
+      'validateResolved refuses an opaque registration directly',
+      () async {
+        // The third funnel: `validateResolved` is EXPORTED and is
+        // `_resolveAndValidate`'s CALLEE, so a guard on the
+        // caller alone would leave this door open. Its old
+        // behavior is the exact defect: the placeholder
+        // descriptor accepts anything, so a
+        // `validateResolved` call reported a clean
+        // empty issue list for an opaque body — a partial
+        // check presented as validation.
+        final store = _CountingOpaqueStorage(vaultBytes);
+        final registration = engineRegistration(store);
+        var threw = false;
+        List<AisetIssue>? issues;
+        try {
+          issues = validateResolved(
+            const {'vault': 'bG9yZW0gaXBzdW0='},
+            registration,
+            const Limits(),
+          );
+        } on AisetFailure catch (failure) {
+          threw = true;
+          expect(failure.code, AisetErrorCode.unsupportedCapability);
+          expect(failure.message, contains('opaque'));
+        }
+        expect(
+          threw,
+          isTrue,
+          reason: 'the exported constraint walk must not run the placeholder '
+              'walk over an opaque body: ${issues?.length} issues '
+              'were reported instead of a refusal',
+        );
+        expect(store.portCalls, 0);
+      },
+    );
+
+    test(
+      'importDocument refuses an opaque registration and stores nothing',
+      () async {
+        // The whole-document write route. Its answer is a
+        // THROWN AisetFailure, not the failure
+        // VALUE of an AisetImportResult: the import runs
+        // `validateDocumentSource` first, which reaches the
+        // `_reload` choke point, and `_reload` throws — the
+        // try/catch of `importDocument` wraps only
+        // `registrationOf`. Pinning the actual shape matters: a host
+        // that caught only the result value would let the refusal
+        // escape. The vault bytes are asserted unchanged as
+        // well, which is the half the service group's
+        // port-call counter cannot state for a byte store.
+        final store = AisetMemoryOpaqueStorage(initialBytes: vaultBytes);
+        final service = serviceWith(store);
+        await expectCode(
+          () => service.importDocument(
+            'vault',
+            '{ vault: "bG9yZW0gaXBzdW0=" }',
+            principal: host,
+          ),
+          AisetErrorCode.unsupportedCapability,
+        );
+        expect(sameBytes(store.bytes!, vaultBytes), isTrue,
+            reason: 'the vault is exactly as it was');
+      },
+    );
+
+    test(
+      'the engine refusal is the service refusal, byte for byte',
+      () async {
+        // One invariant, one message. The engine backstop and
+        // the service choke point must not drift into two
+        // different refusals for the same document, because a
+        // host's error handling keys on the code and a
+        // support conversation keys on the text.
+        final store = _CountingOpaqueStorage(vaultBytes);
+        final service = serviceWith(store);
+        final engineFailure = await captureFailure(
+          () => buildCandidate(
+            text: '{}',
+            operations: const [],
+            registration: engineRegistration(store),
+            principal: host,
+            limits: const Limits(),
+          ),
+        );
+        final serviceFailure = await captureFailure(
+          () => service.load('vault', principal: host),
+        );
+        expect(engineFailure.code, serviceFailure.code);
+        expect(engineFailure.message, serviceFailure.message);
+        expect(engineFailure.detail, serviceFailure.detail);
+        // And the shared text is pinned, not merely equal on both
+        // sides: one helper answers both doors, so a
+        // comparison alone would survive a
+        // rewording of that helper. This is the
+        // wire-visible refusal a host's error handling sees,
+        // so it is characterized exactly as the placeholder
+        // revision above is.
+        expect(
+          engineFailure.message,
+          "Document 'vault' is opaque: its bytes are never parsed or validated",
+          reason: engineFailure.message,
+        );
+        expect(
+          engineFailure.detail,
+          'an opaque document (spec_aiset_extensions.md A-P6) is read and '
+              'replaced whole through readOpaque and writeOpaque; its descriptor '
+              'is the placeholder of kOpaquePlaceholderDescriptor and '
+              'validates nothing',
+          reason: engineFailure.detail,
+        );
+      },
+    );
+
+    test(
+      'a TEXT registration still reaches the engine untouched',
+      () async {
+        // The guard must cost the ordinary document nothing: the same
+        // `buildCandidate` call over the same body with
+        // `opaque: false` produces its candidate and reports
+        // the placeholder-free issues it always did.
+        final registration = AisetDocumentRegistration(
+          documentId: 'cfg',
+          storage: AisetMemoryStorage(initialText: '{ a: 1 }'),
+          descriptorSource:
+              '{ descriptor_version: "1.0", project: "p", config_version: "1",'
+              ' root: { type: "object", children: { a: { type: "int" } } } }',
+        );
+        final outcome = buildCandidate(
+          text: '{ a: 1 }',
+          operations: const [
+            AisetOperation(
+                kind: AisetOperationKind.set, path: '/a', valueText: '2'),
+          ],
+          registration: registration,
+          principal: host,
+          limits: const Limits(),
+        );
+        expect(outcome.hasErrors, isFalse, reason: '${outcome.issues}');
+        expect(outcome.candidateText, isNotNull);
+        expect(outcome.candidateText, contains('a: 2'), reason: '${outcome.issues}');
+      },
+    );
+  });
+}
+
+/// The [AisetFailure] [body] throws.
+///
+/// Every engine-guard case below needs the failure's fields, not
+/// only its code, so the shared [failureCode] helper of this
+/// file is not enough here. A body that completes, or throws
+/// anything but an [AisetFailure], fails the case that called it —
+/// which is exactly the difference this group
+/// pins: the guard's answer is a typed refusal,
+/// while an unguarded parse answers a raw
+/// `Json5SourceException`.
+Future<AisetFailure> captureFailure(FutureOr<Object?> Function() body) async {
+  try {
+    final value = body();
+    if (value is Future) await value;
+  } on AisetFailure catch (failure) {
+    return failure;
+  }
+  throw StateError('expected an AisetFailure; nothing was thrown');
 }
 
 /// The opaque memory store with its port calls counted, for the case

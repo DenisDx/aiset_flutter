@@ -243,6 +243,148 @@ void main() {
         expect(File('${dir.path}/vault.bin').existsSync(), isFalse);
       }),
     );
+
+    test(
+      'a caller that scribbles over its own buffer cannot '
+      'desynchronise the revision from the file',
+      () => run((dir) async {
+        // The aliasing contract. The adapter keeps no
+        // reference to the caller's array: it snapshots the
+        // blob at the moment of the call, because
+        // the reported revision is hashed at the END of
+        // _atomicReplace, after every await of the write,
+        // the file sync, the rename and the directory
+        // sync (and after the retry delays). A host that
+        // reuses an encryption scratch buffer therefore must
+        // not be able to change what the revision describes
+        // after the bytes are already committed.
+        //
+        // The decisive pair is the revision the
+        // call REPORTS and the bytes the FILE holds: both
+        // must equal the snapshot of the caller's buffer taken
+        // BEFORE the call, even after the live buffer is
+        // overwritten. An adapter that kept the caller's
+        // `Uint8List` by identity reports a digest of the
+        // scribbled bytes while the file holds the originals.
+        // A plain `List<int>` is the control branch:
+        // that one always copied.
+        final expected = Uint8List.fromList(<int>[
+          for (var i = 0; i < 96; i++) 0x10 + (i % 40),
+        ]);
+        for (final reuseUint8List in const [true, false]) {
+          final name = reuseUint8List ? 'alias.bin' : 'copy.bin';
+          final storage = storageIn(dir, name: name);
+          final created = await storage.createIfAbsentBytes(
+            reuseUint8List ? expected : List<int>.of(expected),
+          );
+          expect(created.isCommitted, isTrue, reason: name);
+
+          // The caller's own buffer, in exactly the type the
+          // branch is about: a `Uint8List` the old code
+          // kept by identity, a plain list it always copied.
+          final live =
+              reuseUint8List ? Uint8List.fromList(expected) : List<int>.of(expected);
+          final result = await storage.compareAndSwapBytes(
+            expectedRevision: created.revision!,
+            bytes: live,
+          );
+          expect(result.status, AisetCommitStatus.committed, reason: name);
+          for (var i = 0; i < live.length; i++) {
+            live[i] = 0xAA;
+          }
+
+          expect(
+            result.revision,
+            revisionOfBytes(expected),
+            reason: 'the reported revision describes the bytes as they were '
+                'when the call was made, not the caller\'s scribbled '
+                'buffer ($name)',
+          );
+          final document = await storage.readBytes();
+          expect(
+            document.bytes,
+            expected,
+            reason: 'the file holds the snapshot ($name)',
+          );
+          expect(
+            document.revision,
+            result.revision,
+            reason: 'one revision describes the stored bytes and nothing '
+                'else ($name)',
+          );
+          expect(
+            File('${dir.path}/$name').readAsBytesSync(),
+            expected,
+            reason: 'the bytes on disk, not the adapter\'s view ($name)',
+          );
+        }
+      }),
+    );
+
+    test(
+      'a mutation MID-COMMIT cannot reach the committed revision either',
+      () => run((dir) async {
+        // THE decisive case, and the reason the adapter snapshots.
+        // The revision a commit reports is hashed at the END of
+        // _atomicReplace — after writeFrom, flush, syncFile,
+        // the rename and the directory sync, plus the retry
+        // delays between attempts. A buffer the adapter
+        // ALIASED can therefore still change after its bytes are in
+        // the file, and the digest would describe bytes the
+        // file does not hold. A scribble AFTER the future
+        // completes cannot do that (the hash already ran), so
+        // this case mutates from inside the commit.
+        //
+        // The durability seam is the adapter's own documented
+        // mid-commit hook — test/durability_seam_test.dart uses
+        // it to observe the sequence — and syncFile
+        // runs strictly after the write and before the
+        // rename, which is exactly the window. On the
+        // identity form the reported revision here is the
+        // digest of the SCRIBBLED bytes while the file holds
+        // the originals; on the snapshot the seam cannot reach
+        // the copy, so all three expectations hold.
+        final atCallTime =
+            Uint8List.fromList(List<int>.generate(48, (i) => 0x20 + (i % 30)));
+        final scribble = Uint8List.fromList(List<int>.filled(atCallTime.length, 0xAA));
+        final live = Uint8List.fromList(atCallTime);
+        final seam = _Scribbler(live);
+        final storage = storageIn(
+          dir,
+          name: 'alias-window.bin',
+          settings: AisetNativeFileSettings(durability: seam),
+        );
+        final seeded = Uint8List.fromList(<int>[0]);
+        await storage.createIfAbsentBytes(seeded);
+        seam.armed = true;
+        final result = await storage.compareAndSwapBytes(
+          expectedRevision: revisionOfBytes(seeded),
+          bytes: live,
+        );
+        expect(result.status, AisetCommitStatus.committed, reason: result.detail);
+        expect(
+          seam.scribbles,
+          1,
+          reason: 'precondition: the mutation really ran inside '
+              'the commit window',
+        );
+        expect(live, scribble, reason: 'the caller buffer was overwritten');
+        expect(
+          result.revision,
+          revisionOfBytes(atCallTime),
+          reason: 'the revision describes the bytes as they were when the call '
+              'was made, not the buffer mid-write',
+        );
+        expect(File('${dir.path}/alias-window.bin').readAsBytesSync(), atCallTime,
+            reason: 'and the file holds exactly those bytes');
+        expect(
+          result.revision,
+          isNot(revisionOfBytes(scribble)),
+          reason: 'the reported revision is never the digest of the mutated '
+              'caller buffer',
+        );
+      }),
+    );
   });
 
   group('P2: the opaque size limit', () {
@@ -488,4 +630,57 @@ void main() {
       }),
     );
   });
+}
+
+/// The durability seam that mutates a caller buffer inside the
+/// commit window.
+///
+/// It exists for one assertion: the bytes a committed
+/// revision describes must be the bytes of the call, not the bytes of
+/// the caller's scratch array at whatever moment the
+/// adapter got around to hashing them. [syncFile] runs strictly
+/// between the write and the rename (pinned by
+/// `durability_seam_test.dart`), so scribbling [target] there is the
+/// real mid-write interleaving, not a race the test hopes to win.
+///
+/// A recorder-style fake: both steps report `fsynced`
+/// without touching a device, exactly like the test
+/// recorder of `durability_seam_test.dart`, so the commit proceeds
+/// normally and the only side effect is the scribble.
+final class _Scribbler implements AisetDurability {
+  /// Creates a disarmed scribbler for [target].
+  _Scribbler(this.target);
+
+  /// The caller's buffer to overwrite once, when armed.
+  final Uint8List target;
+
+  /// Whether the next [syncFile] call performs the scribble.
+  /// Disarmed while the tests seed the file, so the setup
+  /// write is never mutated.
+  bool armed = false;
+
+  /// How many commits were mutated mid-write: the precondition the
+  /// case checks before it trusts any of its expectations.
+  int scribbles = 0;
+
+  /// A recorder notes calls and syncs nothing, so it declares
+  /// `flush_only` while its steps report success.
+  @override
+  AisetDurabilityMode get guaranteedMode => AisetDurabilityMode.flushOnly;
+
+  @override
+  AisetDurabilityResult syncFile(String path) {
+    if (armed) {
+      armed = false;
+      scribbles++;
+      for (var i = 0; i < target.length; i++) {
+        target[i] = 0xAA;
+      }
+    }
+    return const AisetDurabilityResult(AisetDurabilityMode.fsynced);
+  }
+
+  @override
+  AisetDurabilityResult syncDirectory(String path) =>
+      const AisetDurabilityResult(AisetDurabilityMode.fsynced);
 }

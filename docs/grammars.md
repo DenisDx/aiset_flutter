@@ -557,6 +557,14 @@ unclassified comment or unowned comment across the preservation fixtures.
 | a truncated document | a positioned `Json5ParseException`, never a crash |
 | a duplicate key reached through a gap | `{ a : 1, /* lead */ a : 2 }` → `Duplicate object key 'a'` at the key token, not at the trivia |
 
+The **object-key token itself** is always one of exactly two shapes: an unquoted
+identifier run or a quoted string, and its decoded label is a plain `String`. A placeholder is
+never a key: bare `{${V}: 1}` refuses at the `:` (`Expected ':' after an
+object key`), while a quoted `{"${V:-x}": 1}` stays literal key TEXT and never resolves —
+substitution in this grammar is a VALUE position only. (Pinned by the
+`redaction_marker_p3_test.dart` grammar group; the D4 reserved-key rule in
+the pipeline depends on there being no third, template-shaped key.)
+
 The **whitespace set is unchanged**: space, tab, CR, LF, FF, VT, NBSP and BOM — so NBSP is
 ordinary whitespace inside a new gap, while U+2028 and U+2029 are not whitespace in this dialect at all
 and act only inside strings and line comments. The relaxation widened *where* trivia may sit, never *what*

@@ -1153,3 +1153,128 @@ Delivered on `8010468`: AB-05 (outer painted box + CHIP-08), AB-06 (first-line b
 * **UI6B-F13 (info, ACCEPTED):** a no-op mutation (wrong attach site, keys never compare equal) looks identical to a survival — engagement must be PROVEN before interpreting. This is now a standing rule for every future mutation battery.
 
 **ui-6b is CLOSED** (AB-01..09 all delivered; residuals = the two accepted decisions F9/F12). Working tree awaits the user's commit. Next per plan: **ui-5 re-measurement gate** (the `SelectableRegion` confound in this §15), then T-116 docs batch (+T-123), then core per T-115.
+
+### ui-5 (AISET-7, per-cell selection) — delivered and coordinator-verified (2026-12-18)
+
+**Scope as shipped.** Read-only **display** cells of a row — the title, the value
+line (a masked secret line selects exactly its mask), the stored `row-key:` token, the
+descriptor description and the validation message — are each wrapped in
+`_AisetSelectableCell`: a `SelectableRegion` on a **caller-owned** `FocusNode(skipTraversal:
+true)` with `emptyTextSelectionControls`, i.e. a **pointer** capability (mouse-drag to
+highlight, Ctrl/Cmd+C to copy) with **no per-cell toolbar or handles** and **no new
+chrome string**. Interactive labels (inline editor fields, expand toggles, the reveal tap
+area, chips, structural commands, the search field, toolbar commands, the details
+disclosure) are deliberately NOT wrapped. There is no tree-wide `SelectionArea` (the
+report forbids it), the region is the **outermost** recognizer of a cell (never nested inside
+`_TapArea`), and a selectable cell adds **no** focus stop, so the AISET-9 chrome-only Tab walk
+is intact.
+
+**The mechanism that cost a session.** A bare `SelectableRegion` publishes a live
+`SelectionContainer` scope; a `Text` under it takes the framework's **selectable** branch whose
+outermost render object is a `MouseRegion` above the paragraph. `Element.renderObject` resolves
+DOWN to that first render object and `SemanticsController.find` walks UP from it, so a keyed
+cell answered `RenderMouseRegion` where the painted-text barrier
+(`theme_painted_text_test`, `theme_resolver_test`, `shell_theme_test`) and the §5
+landmark read (`editor_form_layout_test` FORM-02) require a `RenderParagraph`. That
+broke **10 committed tests** (`+710 -10`). The fix is in the **wrap structure, not
+the assertions**: the cell blanks the scope for its own subtree (`SelectionContainer.disabled`,
+keeping the plain `Text` branch, its key, its painted style and its own semantics node exactly
+as before) and re-registers that paragraph with the region via the public
+`RenderParagraph.registrar` setter (`_AisetCellSelectability`), re-asserted post-frame because
+`RichText.updateRenderObject` clears the registrar on every rebuild. This needed a
+scoped two-symbol `package:flutter/rendering.dart` import in `aiset_editor.dart`
+(`show RenderParagraph, SelectionRegistrar`) — host neutrality is untouched (no
+Material import added anywhere; the 4 pre-existing ones are unchanged and byte-identical in
+count).
+
+**Routes rejected on measurement (recorded so nobody retries them).** A
+`Text` **subclass**: `find.byType(Text)` compares `runtimeType` exactly, so subclassing would
+silently drop cell text out of the 8 `renderedText()` scans — including the SEC-01
+secret-non-disclosure scan (a **weakened security barrier**, not a test nuisance).
+Per-cell `EditableText`: same finder loss + a caret/Tab stop per cell + a Material leaf control
+(amendment 17). Tree-wide `SelectionArea`: forbidden by the report itself.
+
+**Delivered tests.** `UI5SEL-01..05` in `test/editor_tree_rendering_test.dart` (group prefix
+`UI5SEL-` **deliberately** distinct from the pre-existing, unrelated `UI5-01..04` IDs in
+`editor_ui5_lkg_test.dart` — a numeric collision that briefly made me credit the dead
+session with tests it never wrote; see `memory/history.md` 2026-12-18, rule 51). The observation
+channel is the framework's public `SelectionRegistrarScope.registrar.getSelectedContent()` —
+the same object the region's own copy path reads — plus a **real mocked
+`Clipboard.setData`**, so UI5SEL-01 pins the report's word "copyable" rather than an internal
+geometry. UI5SEL-01 runs on the **bare real `AisetEditor` tree**
+(the confound guard) and asserts: full drag → exactly the cell text (derived from the
+tree, never a restated literal); **40 % partial drag → a strict non-empty prefix** (kills a
+hypothetical select-all-only region); reverse drag → same text; `CopySelectionTextIntent` →
+clipboard equals the cell text. UI5SEL-02: every region runs on the caller-supplied node, all
+`skipTraversal`, and the actual `nextFocus()` walk contains **zero** region nodes, with a
+non-vacuity floor (33 regions on stage, `search-field` present in the walk). UI5SEL-03: a
+**touch** vertical drag on a value cell still scrolls (row `dy` 238.5→138.5,
+`position.pixels > 0`) **and selects nothing**. UI5SEL-04: three shared-cell controls still
+activate — the expand toggle collapses *and* re-expands, the reveal `_TapArea` that lives in
+the **same `Wrap`** as the selectable masked line, and a click on a selectable value line still
+opens the inline editor. UI5SEL-05: the wrapped/not-wrapped boundary (5 display cells wrapped, 9
+interactive controls not) with a `checked > 5` floor, **plus the security half** — dragging a
+masked secret selects only `'••••'` and never `kRenderSecretMarker`.
+
+**Verification (coordinator's own runs, not the coder's).** Full `flutter test`
+**+725 / 0 failures** (flutter's own rc=0; inherited tree was 710/10; 720 committed +
+5 new), the 4 previously failing files isolated **+54 / green**, the delivered file isolated
+**+28** (23 pre-existing + 5 new), `dart analyze` **26 issues / 0 errors / 0 warnings**,
+`UI1-ARB-01` green with parity **261**, `lib/l10n` porcelain EMPTY with both
+`app_localizations*.dart` present after every run (`flutter gen-l10n` never
+needed), examples unchanged at **+47** / **+9**, `fixtures`/`tool` clean, no scratch
+left in the repo. The 4 barrier test files are **byte-identical to HEAD** — no assertion was
+weakened, widened, skipped or deleted anywhere in the round.
+
+**Mutation proofs** (`/tmp/dev-probe/ui5r`, resolution asserted into the COPY path, `[E]`
+matched with no trailing space, **flutter's own rc** captured directly — the coder caught
+itself making the tail-rc error on an exploratory run and discarded those
+numbers): **M1** remove the region → UI5SEL-01 RED (`Expected: 'explicit null' / Actual:
+<null>`); **M2** drop `skipTraversal: true` → UI5SEL-02 RED (`row-select:row-value:/profiles/p1`
+leaked into the walk; and with the precondition-expects stripped the walk claim itself still
+went RED, so the pin is not a restated precondition); **M3** never bind the registrar →
+UI5SEL-01 RED; **M4** remove `SelectionContainer.disabled` → the **committed**
+`theme_painted_text` case RED with `type 'RenderMouseRegion' is not a subtype of type
+'RenderParagraph'` — i.e. M4 **reproduces the inherited failure**, which is the direct
+proof that the new structure (not an assertion edit) is what fixed the 10;
+**M5** move the region **inside** `_TapArea` → UI5SEL-01 **and** UI5SEL-04 both RED. All restores
+byte-exact via `cp`+md5 (never `git checkout`), and the battery was re-run against the final
+bytes.
+
+**Coordinator rulings and corrections.**
+* **F-4 accepted as designed:** per-cell selection is **pointer + Ctrl/Cmd+C**, no per-cell
+  toolbar/handles. A visible per-cell copy affordance would be **new chrome**
+  and would move the 261-key ARB/goldens/getters parity — a **new user requirement** (and a
+  `SPEC_.md` candidate), not a ui-5 gap. Recorded here so a future pass does not
+  "complete" it silently.
+* **F-2 accepted** (out-of-scope-named edit): the `aiset_editor.dart` change is only
+  the 2-symbol scoped import + comment; the file was already permitted by the brief,
+  though the reason differed from the one I gave. Verified +10/−0 by me.
+* **F-3 accepted:** the `search-field` `warnIfMissed` is a **warning**, and it is
+  **pre-existing** — the coder measured 1 warning at HEAD's pristine `editor_rows.dart`
+  and 1 on the fixed tree; the full-suite warning count is identical (9 = 9). The AF-01 tests
+  pass, so this round neither caused nor masked it. (Separately recorded on the
+  standing list: the warning is still a hit-test smell worth its own look.)
+* **F-5 accepted as a real gap the dead round left:** the masked line
+  **is** wrapped, and UI5SEL-05 now pins that it discloses only the mask.
+* **My own error, recorded for the class:** I initially read `grep -c "UI5-"` → 13 hits as the
+  dead session having delivered tests. Those hits were the **tracked** LKG/Doctor file's
+  pre-existing case IDs. The resume brief therefore mandated the `UI5SEL-` prefix and
+  told the coder not to mistake `UI5-01..04` for its own work.
+* **Harness/`pumpEditor` change reviewed and accepted:** one test-suite helper line
+  (`tester.view.physicalSize = const Size(1200, 4000)`) became a **parameterized** form with the
+  **same default value**, because UI5SEL-03 needs a short (320 px) stage to make scrolling
+  observable. The other 23 call sites are byte-identical; this is a test-scaffold
+  extension, **not** a change to any assertion, and the whole suite still measures
+  +725 / 0 with the 4 barrier files unchanged.
+* **Inherited state verified before trusting it:** the dead round's
+  `editor_rows.dart` was +287/−59 with **no** tests (`SelectableRegion`/`SelectedContent` in 0
+  test files), all 6 `ValueKey` templates preserved, and `/tmp/dev-probe/ui5/editor_rows.dart.orig`
+  md5 `f16dbf044dfcea106f2902c04e666d7e` == `git show HEAD:…editor_rows.dart` (recovery anchor real).
+
+**ui-5 is CLOSED.** No STOP-and-report item survived: the reported 10-test conflict was
+reducible inside the wrap. `local_aiset_bug_report2.md` **AISET-7** is fixed. Remaining UI
+queue unchanged: ui-r1a-T (the `+`/`−` toggle's own ≥44 hit needs a `spacing.toggleSlot`
+decision), F-2 §48.1, F-5, T-118/T-122/T-124, and the 3 PROVISIONAL `SPEC_.md`
+ratifications; core spine P1–P3 is complete and the next core phase is
+**P6** (`proposal_aiset_p6_vault.md`, draft — needs the user's approval + D1–D5).

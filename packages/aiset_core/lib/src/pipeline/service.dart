@@ -390,7 +390,12 @@ final class AisetService {
     // new surface can quietly forget to (`spec_aiset_extensions.md`
     // A-P6: the bytes are never parsed). `descriptorSourceOf`,
     // `subscribe` and `loadLkg` read the registration without coming here and
-    // gate explicitly.
+    // gate explicitly. The ENGINE is the backstop behind this
+    // choke point: `candidate.dart`'s `buildCandidate`,
+    // `_resolveAndValidate` and `validateResolved` refuse an opaque
+    // registration at their own head, so a caller that reaches
+    // those public entry points without this service cannot parse one
+    // either.
     if (registration.opaque) _refuseOpaque(registration);
     return _adoptRead(registration, await registration.storage.read());
   }
@@ -400,16 +405,14 @@ final class AisetService {
   /// validate against and no source to hand out, so the
   /// answer is a loud `UNSUPPORTED_CAPABILITY` and never a
   /// partial check presented as one.
-  Never _refuseOpaque(AisetDocumentRegistration registration) {
-    throw AisetFailure(
-      AisetErrorCode.unsupportedCapability,
-      'Document \'${registration.documentId}\' is opaque: its bytes are never '
-          'parsed or validated',
-      detail: 'an opaque document (spec_aiset_extensions.md A-P6) is read and '
-          'replaced whole through readOpaque and writeOpaque; its descriptor '
-          'is the placeholder of kOpaquePlaceholderDescriptor and validates nothing',
-    );
-  }
+  ///
+  /// The refusal text itself is the top-level
+  /// [_refuseOpaqueRegistration] of this library, shared verbatim with the
+  /// engine's own head-guards in `candidate.dart`: one
+  /// message, one code, no drift between the service surface and
+  /// the engine backstop.
+  Never _refuseOpaque(AisetDocumentRegistration registration) =>
+      _refuseOpaqueRegistration(registration);
 
   /// The byte port of [registration], or a loud refusal.
   ///
@@ -3882,6 +3885,28 @@ String? _firstConstDeletion({
   }
 
   return walk(local, candidate, true, '');
+}
+
+/// The A-P6 opaque refusal: one message and one code for
+/// every surface that must not parse or validate an opaque body.
+///
+/// Lives here, at the top level of the same part library, because
+/// the refusal belongs to the INVARIANT and not to one class:
+/// `AisetService`'s instance gate forwards here, and the engine's own
+/// head-guards in `candidate.dart` (`buildCandidate`,
+/// `_resolveAndValidate`, `validateResolved`) call this directly, so the
+/// answer a host gets cannot drift with the door it came
+/// through. Loud by construction: `UNSUPPORTED_CAPABILITY`, never a
+/// partial check presented as validation.
+Never _refuseOpaqueRegistration(AisetDocumentRegistration registration) {
+  throw AisetFailure(
+    AisetErrorCode.unsupportedCapability,
+    'Document \'${registration.documentId}\' is opaque: its bytes are never '
+        'parsed or validated',
+    detail: 'an opaque document (spec_aiset_extensions.md A-P6) is read and '
+        'replaced whole through readOpaque and writeOpaque; its descriptor '
+        'is the placeholder of kOpaquePlaceholderDescriptor and validates nothing',
+  );
 }
 
 /// The Import redaction-marker gate (closing finding R5-01): the outermost

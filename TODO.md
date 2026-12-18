@@ -749,6 +749,12 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       disposition → tester → one documenter pass for P1+P2+P3 (README/ARCHITECTURE
       §3.3+§4/TEST.md +2495~1/+2496/+874/+111 io + coverage rows) → user commit
       (MUST include the 2 dirty P2 files + `git add` the 2 untracked test files).
+      **T-128 (pending approval)**: P6 split into draft
+      `proposal_aiset_p6_vault.md` with measured premises (NO Python implementation of
+      `aiset_vault_v1`/`TokenRemoteAdapter` exists — the oracle cannot watch this phase) and
+      five user decision points D1–D5 (crypto dep, verification method, key interface,
+      partial-save contract, sequencing vs the UI queue). BT-04/BT-08 were routed here as
+      vault-design inputs. Not started — approval required first.
       USER decisions pending at the gate: P3 option (a)
       implemented-vs-(b) defer record; D-A/D-B/D-C internal-shape rulings;
       plus the standing list (ui-5, F-2 §48.1, F-5, T-118/122/124,

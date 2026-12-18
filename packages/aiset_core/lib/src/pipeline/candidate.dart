@@ -131,6 +131,15 @@ CandidateOutcome buildCandidate({
   required Principal principal,
   required Limits limits,
 }) {
+  // The engine's own backstop of the A-P6 invariant
+  // (`spec_aiset_extensions.md`: an opaque body is never parsed or
+  // validated). `AisetService._reload` refuses an opaque registration on
+  // every surface it owns, but this function is PUBLIC
+  // (`aiset_core.dart`) and a host or a future engine caller can reach
+  // it with a registration the service never saw; this line is what
+  // makes "opaque bytes are never parsed" a property of the engine and
+  // not of one class. The refusal precedes the base parse.
+  if (registration.opaque) _refuseOpaqueRegistration(registration);
   final issues = AisetIssueList();
   final base = Json5Document(text, origin: registration.documentId);
   var current = text;
@@ -308,6 +317,15 @@ const String kSourceSeamOrigin = '<source>';
 /// [buildCandidate] it delegates to; a source that parses but is
 /// invalid comes back as error issues instead. [validateSource] is the entry
 /// point that reports a parse refusal as a `parse` issue.
+///
+/// Scope: these seam entries are for TEXT JSON5 documents a
+/// host intends to parse — the opaque placeholder descriptor
+/// [kOpaquePlaceholderDescriptor] is not a "works-with-anything"
+/// descriptor, and validating an opaque or vault body through the
+/// seam proves nothing about it (`spec_aiset_extensions.md`
+/// A-P6: opaque bytes are never validated). Read and write
+/// an opaque document through `AisetService.readOpaque` and
+/// `writeOpaque` over an `opaque: true` registration instead.
 CandidateOutcome editSource({
   required String descriptorSource,
   required String source,
@@ -395,6 +413,15 @@ CandidateOutcome editSource({
 /// secret-projection view, so the issues it returns may QUOTE nothing but
 /// can name a secret PATH; a caller that shows the
 /// issue list to a client must apply the existing view helpers first.
+///
+/// Scope: this entry is for a TEXT JSON5 document a host intends to
+/// parse — the opaque placeholder descriptor
+/// [kOpaquePlaceholderDescriptor] is not a "works-with-anything"
+/// descriptor, and validating an opaque or vault body through the
+/// seam proves nothing about it (`spec_aiset_extensions.md`
+/// A-P6: opaque bytes are never validated). Read and write an
+/// opaque document through `AisetService.readOpaque` and
+/// `writeOpaque` over an `opaque: true` registration instead.
 AisetIssueList validateSource({
   required String descriptorSource,
   required String source,
@@ -600,6 +627,15 @@ List<AisetIssue> _resolveAndValidate(
   AisetDocumentRegistration registration,
   Limits limits,
 ) {
+  // The shared validation funnel: `buildCandidate`, the
+  // service's `validateDocumentSource`/`_revalidateText` recheck and the
+  // Import policy walks of `import_policies.dart` all reach the
+  // descriptor through this line. `buildCandidate` refuses an opaque
+  // registration at its own head; this is the
+  // backstop for the routes that do not pass through it, so no
+  // future caller can validate an opaque body against the
+  // placeholder descriptor by accident.
+  if (registration.opaque) _refuseOpaqueRegistration(registration);
   final out = <AisetIssue>[];
   final layered = applyMountLayers(stored, registration.layers);
   final resolution = buildEffective(
@@ -621,11 +657,20 @@ List<AisetIssue> _resolveAndValidate(
 
 /// The constraint walk over a resolved tree, with the resource limits applied
 /// first (`SPEC.md` amendment 26).
+///
+/// Guarded like [_resolveAndValidate]: this is the funnel
+/// of the snapshot builder (views.dart), and it does not
+/// pass through `_resolveAndValidate` — it is that
+/// function's callee — so a public call of
+/// [validateResolved] with an opaque registration would otherwise run
+/// the placeholder walk. The opaque body has no
+/// resolved tree to check (A-P6): refusal.
 List<AisetIssue> validateResolved(
   Object? effective,
   AisetDocumentRegistration registration,
   Limits limits,
 ) {
+  if (registration.opaque) _refuseOpaqueRegistration(registration);
   final structural = [for (final i in checkLimits(effective, limits: limits)) _asIssue(i)];
   if (structural.isNotEmpty) return structural;
   return [
