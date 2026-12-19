@@ -389,10 +389,10 @@ Dart `packages/aiset_core/lib/src/validator/validate.dart` (~:100-112, :328-360)
 
 Affected: SPEC.md §20 (UI adaptive for compact, medium and expanded widths).
 
-Approval: PROVISIONAL — coordinator decision 2026-12-10 under the user's
-delegation ("Разрешите конфликт так, как считаете более
-правильным, пометив выборы в SPEC_ как предварительные"). Until the user
-ratifies it, this entry takes NO precedence over the baseline.
+Approval: RATIFIED by the user 2026-12-18 ("Ратифицируем всё" — all three PROVISIONAL entries were put to the user with their exact text and are now confirmed). Recorded over the coordinator decision of 2026-12-10, which the user had
+delegated ("Разрешите конфликт так, как считаете более
+правильным, пометив выборы в SPEC_ как предварительные"). This entry now takes
+precedence over the corresponding `SPEC.md` §20 wording.
 
 State: implemented (the re-flow shipped in round ui-r2b; this entry
 records the interpretation of §20 it relies on).
@@ -414,9 +414,11 @@ fallback the user chose 2026-12-09) and §0/R4; finding UIR2B-M4.
 
 Affected: SPEC.md §20 (usable with mouse, keyboard and touch).
 
-Approval: PROVISIONAL — coordinator decision 2026-12-10 under the same
-delegation as the entry above. Until the user ratifies it, this entry takes NO
-precedence over the baseline.
+Approval: RATIFIED by the user 2026-12-18 ("Ратифицируем всё" — all three PROVISIONAL entries were put to the user with their exact text and are now confirmed). Recorded over the coordinator decision of 2026-12-10 (same delegation as
+the entry above). This entry now takes precedence over the corresponding
+`SPEC.md` §20 wording. The substance was already shipped and pinned
+(`chrome_presentation_seam_test.dart` KB-01..KB-12); what the user confirmed is the
+*interpretation* of §20, not new behavior.
 
 State: implemented (round ui-r2b-c, committed `3efa306`): the
 seam's chrome controls are focusable, an open surface takes the keyboard,
@@ -473,10 +475,19 @@ ledger; `packages/aiset_flutter/lib/src/theme/aiset_theme.dart`.
 Affected: SPEC.md §48.1 (a host-supplied `ThemeData` governs standard
 elements).
 
-Approval: PROVISIONAL — coordinator decision 2026-12-10, the accepted
+Approval: RATIFIED by the user 2026-12-18 ("Ратифицируем всё" — all three PROVISIONAL entries were put to the user with their exact text and are now confirmed). Recorded over the coordinator decision of 2026-12-10, which was the accepted
 consequence of the user's adaptive-seam posture of 2026-12-09
-(`proposal_ui_update1.md` §17, "B with nuances"). Until the user ratifies it,
-this entry takes NO precedence over the baseline.
+(`proposal_ui_update1.md` §17, "B with nuances"). This entry now takes precedence over the
+corresponding `SPEC.md` §48.1 wording.
+Scope note verified at ratification time (coordinator, `2049947`): the sentence's
+"TYPOGRAPHY" half is the OUTWARD projection (`AisetTheme.toTextTheme()` at
+`aiset_theme.dart:584`, applied inside `themeDataWith` at `:634`) reaching host-owned
+Material surfaces; the row tree's painted text keeps taking its SHAPES from the
+library theme (`theme_resolve.dart:140`), while its COLORS come from the ambient
+`Theme.of(context).colorScheme` (`theme_resolve.dart:87`, `:99`, `:103`). Reading the host's
+`Theme.textTheme` INTO the row tree is therefore NOT part of this contract, and `AisetTheme
+.fromThemeData` reads only `data.colorScheme` (`aiset_theme.dart:540-542`). The user was
+shown this asymmetry and accepted it as the contract (decision F-2, option (a)).
 
 State: implemented.
 
@@ -722,3 +733,260 @@ Reference: reviewer finding P03R-D5 and coder finding W6-ii of the p0-3 rounds;
 `_appendAfterUnseparated` names the cluster ("that byte-only difference is registered as
 cluster D5, deliberately unresolved here") right after stating the A9 shape the two
 engines DO agree on; Python `src/aiset/jsonsrc.py` at `294f3db`.
+
+## Remote auth: a bearer-token transport integration that never owns a credential
+
+Affected: `SPEC.md` §22 — specifically the bullet assigning "Auth, TLS, CORS and
+CSRF" to "the external host or transport integration". This entry does NOT
+relax or amend that allocation, and it does not touch the §22 sentence about
+credentials in `aiset_remote`'s own doc comments: it
+records which side of that boundary a new component sits on.
+Reference: `spec_aiset_extensions.md` **A-F3** (the token-providing remote adapter).
+
+Approval: user decision 2026-12-18 — the P6 phase was approved ("Да, стартуйте")
+together with its decision points D1–D5, and A-F3 is an expressly-approved
+extension in the reference catalog, which is what satisfies the project's
+Python-first rule for a capability Python does not implement (verified: no
+`TokenRemoteAdapter` implementation exists in `aiset-python/src/`).
+
+State: implemented (sub-phase **P6a**, coordinator-verified on the tree at
+`2049947`; see the verification note below).
+
+Change: `aiset_remote` MAY provide a bearer-token transport integration that supplies
+the host's credential to outgoing requests and reacts to the server's
+refused-credential verdict, WITHOUT ever owning a credential. `AisetStorage`/profile
+behavior is unchanged and the capability is purely additive: the static
+`AisetRemoteConfig.headers` route keeps working. The binding rules:
+
+  * **Zero credential ownership.** The token is read from the host per outgoing
+    request and is held nowhere — no field, no cache, no memoized current value. The
+    value never appears in an error, message, detail, key, `toString()` or any other
+    diagnostic (the same non-disclosure rule that governs secret values). Nothing is
+    persisted; its only mutable state is one boolean (the flow flag). The one other
+    value it retains is the lowercased credential header NAME, which is
+    configuration and carries no credential.
+  * **Omission, not an empty credential.** When the host has no token — including a
+    token spelled as the empty string — the header is OMITTED. It is never sent empty and
+    never as a bare scheme prefix: an unauthenticated request and a request carrying a
+    non-credential are different requests to a server, and A-F3 says the header is
+    omitted when no token exists.
+  * **The scheme is fixed at `Bearer `.** Whatever header name is configured, the value
+    sent is `Bearer <token>`. This bounds the configurable `headerName`: a service
+    that authenticates through a custom header carrying the RAW token cannot be expressed by
+    that knob and must supply its own transport. Whether the knob should grow a
+    configurable scheme (or be dropped as half-speculative) is an OPEN USER DECISION.
+  * **A caller-authenticated request is left alone.** If the request already carries
+    the credential header under any case, it is forwarded verbatim: the host's value is
+    neither overwritten nor duplicated, and the token provider is not consulted for it.
+    Consequence of the existing merge order (recorded, not invented):
+    `sendGuarded` folds `AisetRemoteConfig.headers` into the request before any wrapper sees
+    it, so a statically configured credential outranks a wrapping adapter.
+  * **Only a server verdict triggers the flow.** The comparison is against one exact
+    configured status (default 401), never a status family — 403 is a decision,
+    401 is a credential. A failed round trip (transport error, timeout, cancellation,
+    response-budget refusal) is NOT a status and MUST NOT start the flow: the rule that an
+    unreachable backend is never read as a server verdict extends to refusals.
+  * **Exactly once per session.** One adapter instance IS one session; the reference names
+    no session object and the instance is the smallest holder of the flag. On the verdict the
+    flag is set BEFORE the host flow is awaited (so a re-entrant send from inside the
+    login flow cannot start a second flow, and two CONCURRENT unauthorized answers share
+    one flow because the check-and-set has no await inside it), the flow is awaited, and the
+    request is resent once through the same supplying path. The retry is not re-checked.
+    There is deliberately NO public reset, so the named consequence is
+    load-bearing for a host: after the flow has run ONCE, this instance never runs it
+    again for the rest of its lifetime, and a credential that expires a second time
+    in that period surfaces as a plain unauthorized answer until the host
+    builds a new adapter. Out-of-band refresh still works, because the provider is
+    re-read on every request and the cap bounds the FLOW, not the token.
+    Whether "session" should instead mean a login epoch (re-arming after a
+    host-notified re-login, or after a completed non-401 answer) is
+    an OPEN USER DECISION: A-F3 leaves "session" undefined, and a re-arm rule would
+    contradict the pinned case "a 401 later in the same session, after successes in between,
+    does not re-trigger the flow", which is currently an interpretation
+    of the reference rather than a requirement it states.
+  * **Host failures propagate.** A throwing token provider or a throwing login flow is not
+    the server's verdict and MUST NOT be converted into a transport outcome or a silent
+    success; a broken login step surfaces as itself.
+  * **Platform.** The integration is pure Dart over the existing transport interface, so
+    it compiles into a browser build and wraps whatever transport that build injects. It cannot
+    make a transport that throws by design work; wrapping preserves the inner behavior.
+
+Verification note (what is and is not pinned, to keep a later audit from
+over-reading this): the behavior above is pinned by
+`packages/aiset_remote/test/token_remote_adapter_test.dart` (46 cases, 53 executions;
+42 before the review round), anti-vacuity-proven by 39 mutation runs across the two
+rounds (the coordinator independently reproduced 10 of them: 7 kills plus one CLAIMED
+SURVIVAL in the first round, then in the review round the decisive concurrency
+control — a flow started per unauthorized REQUEST reddens exactly ONE
+of 53 cases, the new concurrent pin, while all six sequential cap pins stay green — and the
+added-field control, which reddens exactly the copy-completeness pin).
+Two honest limits:
+(i) the `transportCompleted` half of the unauthorized test is DEFENSIVE and NOT killable,
+because the seam cannot express "no server answered with status 401" (`RemoteResponse.failed`
+always carries status 0 and the private constructor is unreachable) — so that
+clause is belt-and-braces, not a pinned behavior; (ii) a REAL browser run of the wrapper over a
+host `fetch` transport is unverified (the container has no Chrome), and the web path
+is established by compilation only.
+
+Reference: `proposal_aiset_p6_vault.md` (sub-phase P6a; D1–D5 rulings);
+`packages/aiset_remote/lib/src/token_remote_adapter.dart`; `spec_aiset_extensions.md` A-F3.
+
+## §40 amendment: a focusable text input may satisfy the help-affordance rule through its accessible name
+
+Affected: `SPEC.md` §40 (the help bubble / hint rule for controls),
+`SPEC.md` §20 (usable with mouse, keyboard and touch); the
+icon-only-quick-button §40 amendment already recorded in this overlay.
+
+Approval: user decision 2026-12-18 (question T-118, option (c)) — the user chose the
+interpretation reading over adding a hover/long-press tip to the two inline text-INPUT
+sites, after being shown that the alternative conflicts with text selection: a
+long-press help trigger competes with the caret/selection drag on exactly those fields.
+
+State: confirmed requirement (the rule); the SECOND of the two fields did
+not yet satisfy its precondition, and that half is delivered as
+code in the same round, not assumed.
+
+Change: for a FOCUSABLE `EditableText` inside the editor, publishing its
+hint as the field's ACCESSIBLE NAME satisfies §40's intent for that control, and no
+hover/long-press help bubble is required or added. This narrows the literal clause
+"Every interactive control MUST expose a localized platform tooltip on long press and
+hover and publish its hint to accessibility" (`SPEC.md` §40) in exactly one
+direction, and preserves the other half of it: the **tooltip duty** (long press +
+hover) is waived for these two fields, while the **accessibility duty** ("publish its hint
+to accessibility") is not merely kept but strengthened — the hint must be the field's
+accessible NAME, not merely present somewhere in the subtree. Preconditions that make the
+reading honest, all three required and pinned per field:
+  * the field is keyboard-reachable and focusable (it is, by §20);
+  * the hint string is the field's accessible NAME (an outer `Semantics(label:)` that merges onto
+    the `EditableText` node, the established `editor_search.dart:168-170` pattern), so a screen
+    reader reaching the input hears the hint rather than nothing;
+  * the visible hint is not announced twice — where a hint is also rendered as a sibling `Text`, that
+    sibling is excluded from semantics (`ExcludeSemantics`, the same file's precedent).
+Measured at ratification time (coordinator, `2049947`): the structural form
+field already met the precondition (`editor_rows.dart:2841`, comment at
+`:2836-2840`), while the scalar editor's field did NOT — its hint is a sibling
+`Text` keyed `editor-hint:` (`:2378-2382`) and its `EditableText` (`:2394`) carries no
+label wrapper, and no test pinned that field's accessible name. The
+precondition is therefore established by the code round, and the
+rule is not treated as satisfied until it is.
+Consequence for §40 conformance tests: for these two fields the assertion is on the
+accessible NAME, not on a tip trigger; adding a tip to a focusable text input would
+require a new user decision, because it re-opens the selection conflict this
+reading exists to avoid.
+
+Reference: `TODO.md` T-118 (options (a)/(b)/(c) as filed); `proposal_ui_update1.md`
+§15 (ui-5/§40 ledger); `packages/aiset_flutter/lib/src/widgets/editor_rows.dart`,
+`editor_search.dart`.
+
+## UI chrome: the always-pinned command row count is a budget, and new chrome goes inside the band
+
+Affected: `SPEC.md` §20 (adaptive widths) as narrowed by the re-flow entry above;
+`proposal_ui_update1.md` §15 (the reserve ladder and the pinned-chrome predicate).
+
+Approval: user decision 2026-12-18 (question T-124, option (a)), taken after being
+shown the measurement.
+
+State: confirmed requirement (a design constraint on future work; it requires no code today).
+
+Change: the editor's reserve for the pinned command chrome is a FINITE
+BUDGET, and at the current shipped row count the slack is nearly spent: worst-case
+headroom X-min is 11.08 px (it was 56.08 px before `ui-3`), and 2 of 63
+(width × text-scaler) cells already exceed the RUNG alone by 4.92 and
+0.74 px. Adding one more always-pinned row of the same size makes X negative in 6 of 63
+cells (worst ≈ −33 px at 500×1.0), and the consequence is NOT an overflow but
+`_aisetUsePinnedChrome` STOPPING the pin on those desktop surfaces — i.e. losing the pinned
+chrome and the height-stability property that §20's interpretation in this overlay relies on.
+Therefore: future chrome MUST be placed inside the capped, self-scrolling band rather than
+added to the always-pinned rows; the number of always-pinned rows is FROZEN at what `ui-3`
+shipped; re-measuring `_kAisetChromeReserveRungs` is a separate decision because it
+costs fallbacks in the compact cells. The 44 px hit-target floor is NOT tradeable
+against any of this. Its authority is the user's report
+`local_aiset_bug_report2.md` **AISET-8** (≥44×44 logical px, or a transparent hit area
+of that size), which round **ui-r1a** implemented via `_MinHitTarget`/`minHitTarget`
+(the row chips; `ui-4` was later CLOSED by that same verification),
+and `ui-3` applied to its two quick-command buttons, and
+which this overlay's icon-only §40 amendment condition 3 treats as standing; the condition is
+mutation-pinned on BOTH surfaces that carry it — `MUT-DEFECT` (`minHit=zero`) turns
+HT-01/HT-02/HT-03 RED for the chips (`proposal_ui_update1.md` §15, round ui-r1a), and
+`U3-QB-01` fails for the quick-command pair when its `minHitTarget` is removed (round
+ui-3; `TODO.md` T-124 names that mutation `MUT-i`, and the ledger records the
+coordinator reproducing it by hand at §15 line ~1034 with md5 before→after). Note that `SPEC.md` §40 itself fixes
+no hit-target SIZE — it governs tooltips, labels and semantics — so the
+floor must be cited to AISET-8 and this overlay, never to §40 alone.
+
+Reference: `TODO.md` T-124 (`UI3-F4`); `proposal_ui_update1.md` §15
+(rounds ui-3, ui-r2b reserve measurements).
+
+## The `+/−` toggle's own hit rect stays below the 44 px floor as an accepted, explicitly deferred decision
+
+Affected: the ≥44 logical px touch floor, whose authority is the user's own
+report `local_aiset_bug_report2.md` **AISET-8** ("every interactive chip has a
+usable target (at least 44×44 logical pixels, or a transparent hit area of that size
+around the painted chip)") as implemented through the `minHitTarget` /
+`_MinHitTarget` mechanism; the floor is referenced as a standing requirement by this
+overlay's icon-only §40 amendment, condition 3.
+NOT `SPEC.md` §40 itself: §40 governs localization, tooltips, visible labels and
+semantics, and specifies no hit-target size (verified against §40's text at
+`2049947`). This entry therefore records a shortfall against AISET-8 and the
+overlay's condition 3, not a deviation from a protected §40 clause.
+
+Approval: user decision 2026-12-18 (question ui-r1a-T) — DEFERRED, deliberately not
+closed in this cycle.
+
+State: confirmed requirement, NOT satisfied by the code (recorded as an
+accepted gap so it is never mistaken for conformance).
+
+Change: the row `+`/`−` expand/collapse toggle's OWN hit rect is smaller than
+44 px, because enlarging it means moving the theme token `spacing.toggleSlot`
+(`aiset_theme.dart:241`, `_kToggleSlot = 26.0`) to 44 px. Measured blast radius
+(coordinator, `2049947`), stated so the decision is priced honestly rather than
+by how scary it sounds. **Only one test pins the literal value**
+(`test/theme_aiset_test.dart:142` `expect(theme.spacing.toggleSlot, 26.0)`); the
+other three consumers read the token and so follow it automatically
+(`editor_row_alignment_test.dart`, `editor_row_layout_ui2_test.dart`,
+`ui01_breakpoint_test.dart`). The cost is therefore NOT a pile of literal edits —
+it is that **`toggleSlot` is load-bearing for far more than the toggle**, so moving it is a
+restyle, not a hit-area patch:
+  * **row geometry** — content becomes 18 px wider at every depth, moving the
+    value-column x (pinned formula `contentLeft(depth) + toggleSlot + 260 + gap`, with a
+    FIXED 260 px name column — `editor_row_alignment_test.dart:401`, and the same
+    arithmetic re-derived in `ui01_breakpoint_test.dart:264-266, 438-440`);
+  * **painted glyph size, in two places** — the row toggle's circle
+    diameter is `toggleSlot − glyphGap` (`editor_rows.dart:717`) and the toolbar's
+    quick-command glyph square is deliberately the *same* expression
+    (`editor_toolbar.dart:1024-1041`, so that the two "read as one family");
+    at 26 they are 16 px, at 44 they would become **34 px**;
+  * **the export panel's switch box**, which borrows the token to stay on the
+    row grid (`export_panel.dart:615`).
+Avoiding the glyph resize would need a separate token for the hit slot, which
+`proposal_ui_update1.md` §15 already ruled out for the toolbar's sake
+("No new spacing token (§15 rules out `spacing.toggleSlot` surgery…)").
+A full re-measurement across the width ladder has NOT been performed, because this
+decision is deferred; when it is taken up, that measurement is the first step and must
+include whether the narrowest supported editor width still fits a row. The row-action CHIPS reached ≥44×44 in round
+**ui-r1a** (`proposal_ui_update1.md` §15 round table: "report2/AISET-8 **chip** hit targets
+≥44×44"; pinned by `test/editor_row_hit_targets_test.dart`, whose header reads "ui-r1a
+regression"; `ui-4` was subsequently CLOSED by that same verification with no
+new dispatch), and the existing `_MinHitTarget`/`minHitTarget` mechanism is untouched by this
+deferral. That mechanism cannot simply be reused on the toggle, and the reason is
+recorded so no future round re-derives it: a chip's transparent hit box works because
+it grows **in flow** inside the action line, which has room for a larger layout box
+while the painted chip keeps its density-token size (`_MinHitTarget`,
+`editor_rows.dart:2148-2162`, which also proves the alternative does not work:
+a 44 px box that merely OVERFLOWED a 26 px slot reports 44 to `getSize` while
+taps outside the 26 px fall through, because every `RenderBox.hitTest` on the way down
+gates on its own `size` — verified by execution there). The toggle's flow width is
+pinned by the slot itself — both the container and non-container branches
+return `SizedBox(width: paint.spacing.toggleSlot)` (`:702-710`) — and that
+slot is deliberately the tree's shared leading-edge alignment (`ALIGN-02`), the same
+token the name-column and value-column formulas add into. So **within the existing row
+structure**, a live ≥44 hit area means `spacing.toggleSlot` = 44 and therefore moves
+that geometry (`editor_rows.dart:697-701`). This is a claim about the shipped
+structure, not a proof of impossibility: a hit area that ignores the slot would have to
+be hoisted into a row-level stacking context, which is a redesign of the
+alignment the token exists to guarantee — a larger change than the token
+one, and not what this deferral contemplates. Hence a theme-token decision. This is the only known, user-accepted AISET-8 shortfall of the shipped
+editor and it is listed here rather than in a test, so that a future audit reads it as a
+decision and not as an oversight.
+
+Reference: `proposal_ui_update1.md` §15 (ui-r1a-T), `ROADMAP.md`.

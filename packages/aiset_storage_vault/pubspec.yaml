@@ -1,0 +1,24 @@
+name: aiset_storage_vault
+description: >-
+  Encrypting storage codec for the Aiset pipeline: the aiset_vault_v1 envelope
+  (scrypt + AES-256-GCM) that turns source text into armored envelope text and
+  back, with a host-supplied key that never reaches our layer or the server.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+
+# Pure Dart (`SPEC.md` LIB-03): no Flutter, no `dart:io`, no native or
+# FFI crypto, so the same codec compiles into a browser build
+# (`aiset_storage_web` is a hard web target). `pointycastle` is the
+# approved dependency (proposal_aiset_p6_vault.md D1); an FFI package would
+# break that constraint.
+dependencies:
+  aiset_core:
+    path: ../aiset_core
+  pointycastle: ^4.0.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0

@@ -438,7 +438,7 @@ theme-token decision with wide test-geometry blast radius); it does not block th
 | round | content | depends on | protected-spec touch |
 |---|---|---|---|
 | **ui-r1a** ✅ DONE | §6 **visual** round +/− circle + report2/AISET-8 **chip** hit targets ≥44×44 | ui-2 committed | none |
-| **ui-r1a-T** ⏸ deferred | the SAME ≥44 hit-target mechanism applied to the +/− toggle itself | `spacing.toggleSlot` 26→44 (a theme-token surgery) | **a theme-token decision** — the token is also `export_panel.dart:601`'s checkbox indent AND every test pin that hardcodes 26 (`theme_aiset_test.dart:142`, all `editor_row_alignment_test` / ui-2 `layout_ui2` name/value-x assertions) |
+| **ui-r1a-T** ⏸ deferred | the SAME ≥44 hit-target mechanism applied to the +/− toggle itself | `spacing.toggleSlot` 26→44 (a theme-token surgery) | **a theme-token decision** — DEFERRED by the user 2026-12-18 and registered in `SPEC_.md`. Cost re-measured then (my earlier text here said "every test pin that hardcodes 26" and named `export_panel.dart:601`: both wrong — the consumer is `:615`, and exactly ONE test pins the literal (`theme_aiset_test.dart:142`) while `editor_row_alignment_test` / `layout_ui2` / `ui01_breakpoint_test` read the token). The real cost is a **restyle**: row content widens 18 px at every depth (value-x = `contentLeft + toggleSlot + 260 + gap`), and BOTH glyph sizes derive `toggleSlot − glyphGap` (`editor_rows.dart:717`, `editor_toolbar.dart:1024-1041`), so the 16 px circle and quick-command square become **34 px**; the export panel's switch box (`:615`) follows too. |
 | **ui-r1b** ✅ DONE (committed `51a0c37`) | §3 copy affordance (Unicode **glyph** `⧉` inside a `Semantics(label: chrome.copyAll)` wrapper) on every large read-only text surface — `source-body`, `descriptor-body`, the Import raw candidate, the Doctor report | ui-r1a | **§40 interpretation, NOT a violation**: the product's precedent for a "small control" is a **text glyph + a semantics label** (`+`/`−` toggle is `Text(chrome.glyphExpanded/Collapsed)` + `Semantics(label: hint)` = the round's `_ToggleCircle` we just added ships the exact same pattern). A **Material `Icons.copy`** (a widget, not a `Text`) WOULD be an icon-only control and would require a `SPEC_.md` §40 amendment + `material.dart` import (a 27th `deprecated_member_use`, forbidden by the round's baseline-26 invariant). The path chosen is the one that honors §40 without amending it. |
 
 | **ui-r1c** ✅ DONE (committed `eab9f69`) | §4 action chips → right side of first line (currently on their own second `Wrap` line); wrap right-biased, no overflow, ui-2 value-x preserved | ui-r1a, ui-r1b | none (the ui-2 value-x tests are the guard) |
@@ -1273,6 +1273,12 @@ bytes.
   md5 `f16dbf044dfcea106f2902c04e666d7e` == `git show HEAD:…editor_rows.dart` (recovery anchor real).
 
 **ui-5 is CLOSED.** No STOP-and-report item survived: the reported 10-test conflict was
+
+**RULING on F-4 (user, 2026-12-18, question 13 — "делаем как Вы рекомендуете"):**
+per-cell selection stays **pointer + Ctrl/Cmd+C with NO visible per-cell
+affordance**, exactly as shipped. A visible copy control on tree cells would be NEW
+chrome and would re-open the pinned-chrome reserve budget (see the `SPEC_.md`
+entry for T-124), so it is not a ui-5 gap and is not added.
 reducible inside the wrap. `local_aiset_bug_report2.md` **AISET-7** is fixed. Remaining UI
 queue unchanged: ui-r1a-T (the `+`/`−` toggle's own ≥44 hit needs a `spacing.toggleSlot`
 decision), F-2 §48.1, F-5, T-118/T-122/T-124, and the 3 PROVISIONAL `SPEC_.md`

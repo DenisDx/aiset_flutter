@@ -159,9 +159,14 @@ nature of the bytes from a toggle it saw earlier.
 
 ## Document operations
 
-Four operations live in the editor's overflow menu. They share one rule: **no seam, no
-command.** Where an operation needs something only the host can provide, the entry is rendered
-disabled with a hint naming what is missing — never enabled and dead, never simulated.
+The editor's overflow menu, **`Tools…`**, holds nine entries: five document commands
+(Source, Export, Import, Doctor, Last known good) and four view commands (expand all,
+collapse all, show or hide absent values, show values as a tree or as text). They share one
+rule: **no seam, no command.** Where an operation needs something only the host can provide,
+the entry is rendered disabled with a hint naming what is missing — never enabled and dead,
+never simulated. The four view commands are the deliberate exception: they change only how
+the document is rendered, touch no stored data, and so are always enabled — including
+on a dirty draft, which the raw-source *edit* path is not (see "Raw source view" below).
 
 - **Export** hands a copy of the saved version to a host-provided **sink** (a native save
   dialog, a share sheet, a browser download). The library never opens a file or a
@@ -203,10 +208,16 @@ import preserved secrets when the flag was off.
 
 ## Raw source view
 
-The editor can show the document's actual source text, and its descriptor, read-only. Both buffers
-exist only while that panel is open and are dropped when it closes, so no document bytes linger in
-widget state after the user hides the view. A principal that may not read the
-source gets an honest "withheld" panel instead of a partial copy.
+The editor can show the document's actual source text, and its descriptor. The descriptor is
+display-only; the source became a raw editor. Its `Edit` control makes the same panel
+editable, `Validate` runs the real dry-run pipeline, and `Save` replays the candidate
+that was actually reviewed as a whole-document replacement — through the same conditional,
+revision-checked write gate as any other commit, never a separate one. Raw editing is refused
+while an edit draft is staged, because a raw save replaces the whole document and silently
+discarding staged work is not an option. Both buffers exist only while that panel is open and
+are dropped when it closes, so no document bytes linger in widget state after the user hides the
+view. A principal that may not read the source gets an honest "withheld" panel instead of a
+partial copy.
 
 ## Localization and help
 

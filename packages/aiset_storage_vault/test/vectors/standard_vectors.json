@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "generator": "test/vectors/generate_vectors.py",
+    "sources": {
+      "rfc7914.txt": "sha256:df55932f8b6a5d271f36a634d91a25903724e189ba6c120bf7257cd47f10b197",
+      "gcm.txt": "sha256:6534b44db964f449f257d8420129ae0c8bf020bd67759ca3aa872de87fa3e8ff"
+    },
+    "gcmCaseSelection": {
+      "aes256EncryptCasesInSourceFile": 6,
+      "keptWith96BitIv": 4,
+      "skippedIvWidthsBytes": [
+        8,
+        60
+      ]
+    },
+    "nistNumberingNote": "The pre-P6b planning note cites these AES-256 examples as NIST SP 800-38D Appendix C cases 14/15/16. That example NUMBER was not re-derived in this round (the container has no PDF text extractor, and the fetched SP 800-38D PDF yields no extractable appendix text), so this package cites the fetched public file, its SHA-256, and the independent OpenSSL re-computation instead of relying on a numbering it could not verify here.",
+    "note": "Every expected value was parsed from the cited public source text and then re-computed by an independent implementation named on the vector itself. No digest in this file was typed by hand, and no value was produced by the Dart code under test."
+  },
+  "scrypt": [
+    {
+      "id": "rfc7914-s12-1",
+      "citation": "RFC 7914 section 12, vector 1 of 4, parsed from the fetched text",
+      "passwordHex": "",
+      "saltHex": "",
+      "n": 16,
+      "r": 1,
+      "p": 1,
+      "dkLen": 64,
+      "expectedHex": "77d6576238657b203b19ca42c18a0497f16b4844e3074ae8dfdffa3fede21442fcd0069ded0948f8326a753a0fc81f17e8d3e0fb2e0d3628cf35e20c38d18906",
+      "crossCheckedWith": "CPython hashlib.scrypt"
+    },
+    {
+      "id": "rfc7914-s12-2",
+      "citation": "RFC 7914 section 12, vector 2 of 4, parsed from the fetched text",
+      "passwordHex": "70617373776f7264",
+      "saltHex": "4e61436c",
+      "n": 1024,
+      "r": 8,
+      "p": 16,
+      "dkLen": 64,
+      "expectedHex": "fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b3731622eaf30d92e22a3886ff109279d9830dac727afb94a83ee6d8360cbdfa2cc0640",
+      "crossCheckedWith": "CPython hashlib.scrypt"
+    },
+    {
+      "id": "rfc7914-s12-3",
+      "citation": "RFC 7914 section 12, vector 3 of 4, parsed from the fetched text",
+      "passwordHex": "706c656173656c65746d65696e",
+      "saltHex": "536f6469756d43686c6f72696465",
+      "n": 16384,
+      "r": 8,
+      "p": 1,
+      "dkLen": 64,
+      "expectedHex": "7023bdcb3afd7348461c06cd81fd38ebfda8fbba904f8e3ea9b543f6545da1f2d5432955613f0fcf62d49705242a9af9e61e85dc0d651e40dfcf017b45575887",
+      "crossCheckedWith": "CPython hashlib.scrypt"
+    },
+    {
+      "id": "rfc7914-s12-4",
+      "citation": "RFC 7914 section 12, vector 4 of 4, parsed from the fetched text",
+      "passwordHex": "706c656173656c65746d65696e",
+      "saltHex": "536f6469756d43686c6f72696465",
+      "n": 1048576,
+      "r": 8,
+      "p": 1,
+      "dkLen": 64,
+      "expectedHex": "2101cb9b6a511aaeaddbbe09cf70f881ec568d574a2ffd4dabe5ee9820adaa478e56fd8f4ba5d09ffa1c6d927c40f4c337304049e8a952fbcbf45c6fa77a41a4",
+      "crossCheckedWith": "CPython hashlib.scrypt"
+    }
+  ],
+  "aes256Gcm": [
+    {
+      "id": "aes256-gcm-1",
+      "citation": "AES-256-GCM encrypt case 1 of 4 (file order) with a 12-byte IV, in the fetched public test file `Testvals/gcm.1` compiled by B. R. Gladman; see provenance.sources for its SHA-256",
+      "keyHex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "nonceHex": "000000000000000000000000",
+      "aadHex": "",
+      "plaintextHex": "",
+      "ciphertextHex": "",
+      "tagHex": "530f8afbc74536b9a963b4f1c4cb738b",
+      "crossCheckedWith": "Node crypto (OpenSSL) aes-256-gcm"
+    },
+    {
+      "id": "aes256-gcm-2",
+      "citation": "AES-256-GCM encrypt case 2 of 4 (file order) with a 12-byte IV, in the fetched public test file `Testvals/gcm.1` compiled by B. R. Gladman; see provenance.sources for its SHA-256",
+      "keyHex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "nonceHex": "000000000000000000000000",
+      "aadHex": "",
+      "plaintextHex": "00000000000000000000000000000000",
+      "ciphertextHex": "cea7403d4d606b6e074ec5d3baf39d18",
+      "tagHex": "d0d1c8a799996bf0265b98b5d48ab919",
+      "crossCheckedWith": "Node crypto (OpenSSL) aes-256-gcm"
+    },
+    {
+      "id": "aes256-gcm-3",
+      "citation": "AES-256-GCM encrypt case 3 of 4 (file order) with a 12-byte IV, in the fetched public test file `Testvals/gcm.1` compiled by B. R. Gladman; see provenance.sources for its SHA-256",
+      "keyHex": "feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308",
+      "nonceHex": "cafebabefacedbaddecaf888",
+      "aadHex": "",
+      "plaintextHex": "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255",
+      "ciphertextHex": "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662898015ad",
+      "tagHex": "b094dac5d93471bdec1a502270e3cc6c",
+      "crossCheckedWith": "Node crypto (OpenSSL) aes-256-gcm"
+    },
+    {
+      "id": "aes256-gcm-4",
+      "citation": "AES-256-GCM encrypt case 4 of 4 (file order) with a 12-byte IV, in the fetched public test file `Testvals/gcm.1` compiled by B. R. Gladman; see provenance.sources for its SHA-256",
+      "keyHex": "feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308",
+      "nonceHex": "cafebabefacedbaddecaf888",
+      "aadHex": "feedfacedeadbeeffeedfacedeadbeefabaddad2",
+      "plaintextHex": "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39",
+      "ciphertextHex": "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662",
+      "tagHex": "76fc6ece0f4e1768cddf8853bb2d551b",
+      "crossCheckedWith": "Node crypto (OpenSSL) aes-256-gcm"
+    }
+  ]
+}

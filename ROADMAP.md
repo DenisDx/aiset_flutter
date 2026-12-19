@@ -353,6 +353,12 @@ research or idea tracks (unchanged from the previous version):
 - **Descriptor and extension grammar reference** in `docs/`, generated from the compiler.
 - **Performance baseline harness**.
 - **Native HTTP server adapter** as an optional Dart package.
+- **The `+/−` toggle's own ≥44 hit rect** (`ui-r1a-T`): deferred by the user
+  2026-12-18 and registered as an accepted shortfall in `SPEC_.md`. It needs
+  `spacing.toggleSlot` 26→44, which is a theme-token restyle, not a widget patch — see
+  that entry for the measured blast radius (row geometry plus two
+  glyph sizes that derive from the token). First step when taken up: re-measure the width
+  ladder, including whether the narrowest supported editor width still fits a row.
 
 ## 8. Risks tracked at roadmap level
 

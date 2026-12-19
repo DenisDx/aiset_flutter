@@ -49,7 +49,10 @@
 /// Dart-side HTTP SERVER (`SPEC.md` amendment 22 puts it out of
 /// scope). Auth/TLS/CORS/CSRF belong to the transport
 /// integration (amendment 22): a host
-/// authenticates through [AisetRemoteConfig.headers] or its own
+/// authenticates through [AisetRemoteConfig.headers], through
+/// [TokenRemoteAdapter] (reference A-F3: a bearer token supplied per
+/// request plus the once-per-session unauthorized flow — the adapter
+/// holds no credential of its own), or through its own
 /// [RemoteTransport] implementation.
 library;
 
@@ -87,3 +90,10 @@ export 'src/remote_transport.dart'
         RemoteTransport,
         kRemoteResponseTooLarge;
 export 'src/service_profile_storage.dart' show AisetRemoteServiceStorage;
+export 'src/token_remote_adapter.dart'
+    show
+        RemoteTokenProvider,
+        RemoteUnauthorizedHandler,
+        TokenRemoteAdapter,
+        kRemoteAuthorizationHeader,
+        kRemoteUnauthorizedStatus;

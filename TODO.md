@@ -595,7 +595,19 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       contention produces phantom failures) — the order above is also a serialization constraint.
 
 ## ui-r2c residuals (2026-12-11)
-- [ ] **T-118 (USER DECISION, §40 interpretation)** The two inline text-INPUT sites
+- [ ] **T-118 (RULED 2026-12-18: option (c); precondition HALF-UNMET — see below)**
+      Chosen reading recorded in `SPEC_.md` BEFORE code (the ui-r3 precedent): a
+      FOCUSABLE `EditableText` whose hint is its accessible name satisfies §40 for inputs, so
+      NO hover/long-press tip is added to these fields. Measured at
+      ruling time (coordinator, `2049947`): `_InlineStructuralForm._field`
+      **already** meets it (`editor_rows.dart:2841` `Semantics(label: hint)`,
+      search-field pattern); `_InlineScalarEditor` does **NOT** — its hint is a
+      sibling `Text` keyed `editor-hint:` (`:2378-2382`) and its `EditableText`
+      (`:2394`) has no label wrapper; no test pins that field's accessible name
+      (`grep` in `test/` = 0). REMAINING WORK: label the scalar field with its hint
+      (`ExcludeSemantics` on the visible sibling so it is not announced twice) and pin
+      BOTH fields' accessible names. Original finding text follows.
+      The two inline text-INPUT sites
       (`_InlineScalarEditor`'s `EditableText`, `editor_rows.dart:~1786`; the `_field` helper of
       `_InlineStructuralForm`, `~:2296`, hints `hintFormKey`/`hintFormValue`) publish their hints to
       semantics but are NOT hover/long-press tip-wired (finding UIR2C-F1; `grep
@@ -749,13 +761,18 @@ from the seed). This is the user's original "no design" complaint, STILL OPEN.
       disposition → tester → one documenter pass for P1+P2+P3 (README/ARCHITECTURE
       §3.3+§4/TEST.md +2495~1/+2496/+874/+111 io + coverage rows) → user commit
       (MUST include the 2 dirty P2 files + `git add` the 2 untracked test files).
-      **T-128 (pending approval)**: P6 split into draft
+      **T-128 (APPROVED 2026-12-18, in progress)**: P6 split into the draft
       `proposal_aiset_p6_vault.md` with measured premises (NO Python implementation of
       `aiset_vault_v1`/`TokenRemoteAdapter` exists — the oracle cannot watch this phase) and
       five user decision points D1–D5 (crypto dep, verification method, key interface,
       partial-save contract, sequencing vs the UI queue). BT-04/BT-08 were routed here as
-      vault-design inputs. Not started — approval required first.
-      USER decisions pending at the gate: P3 option (a)
-      implemented-vs-(b) defer record; D-A/D-B/D-C internal-shape rulings;
-      plus the standing list (ui-5, F-2 §48.1, F-5, T-118/122/124,
-      3 PROVISIONAL SPEC_ entries).
+      vault-design inputs. **D1–D5 RULED by the user 2026-12-18**
+      (`pointycastle` approved; verification = standard vectors with the honest
+      "documented envelope shape, not reference byte-parity" claim; raw key callback;
+      `retrySafe` partial-save contract; four work streams in ONE batch with a SINGLE
+      combined verification). Order: P6a → P6b → P6c → T-118 precondition code
+      → docs → T-122 browser pass.
+      Also ruled the same day: the 3 `SPEC_.md` PROVISIONAL entries are
+      RATIFIED; T-118 = option (c); T-124 = option (a); F-2 = option (a); ui-r1a-T
+      stays DEFERRED; T-122 browser verification AUTHORIZED; the two
+      `docs/overview.md` stale lines are to be FIXED.
