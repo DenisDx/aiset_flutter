@@ -238,31 +238,66 @@ void main() {
         () => expectRefused('short payload', envelopeWith(ciphertext: 'AAAAAAAA'),
             inDetail: 'cipher.ciphertext'));
 
-    test('S11 a non-canonical base64 spelling is refused even though it decodes to '
-        'the right number of bytes', () async {
-      // The last quartet of `AwMDAwMDAwMDAwMDAwMDAw==` carries two SLACK
-      // BITS that decode to nothing: `D` and `w` are different texts,
-      // both 16 characters of alphabet, both "valid base64". Only one
-      // of them is the canonical encoding of those bytes.
+    test('S11 a non-canonical base64 spelling is refused, and the '
+        'GUARD-ONLY spellings are named separately from the ones the SDK '
+        'decoder already rejects', () async {
+      // MEASURED split of the work (the battery's m11
+      // mutation is what forced this split to be stated
+      // honestly rather than assumed):
       //
-      // Refusing the other is what makes the framing binding: the
-      // authenticated value is the canonical re-encoding, so without
-      // this check two stored texts would describe one
-      // envelope and a rewrite between them would be invisible
-      // to the tag.
+      // * `dart:convert`'s own decoder rejects
+      //   non-zero SLACK BITS ("Invalid encoding before
+      //   padding"), unpadded input, a wrong pad count and
+      //   embedded whitespace. Those spellings are refused
+      //   whether or not the canonical re-encode guard exists, so a
+      //   list of ONLY them would leave the guard unpinned.
+      // * The canonical re-encode guard additionally
+      //   refuses the URL-SAFE alphabet, which
+      //   `dart:convert` accepts and decodes to the very
+      //   same bytes. Those are the lines below marked
+      //   GUARD-ONLY, and they are what makes the
+      //   framing binding rather than merely tidy: two
+      //   stored texts, one byte string, one framing.
       const canonical = 'AwMDAwMDAwMDAwMDAwMDAw==';
       expect(decodeVaultBase64(canonical), hasLength(16));
-      for (final spelling in [
-        'AwMDAwMDAwMDAwMDAwMDAx==', // SAME 16 bytes, non-zero slack bits
+
+      // GUARD-ONLY: the SDK decoder ACCEPTS these and they decode
+      // to a full 16 bytes, so without the canonical re-encode
+      // check they would be a valid envelope field and the
+      // framing would silently disagree with the stored
+      // text. `decodeVaultBase64` must refuse
+      // them, and this is the case mutation m11 dies on.
+      const guardOnly = [
+        '_____________________w==', // URL-safe spelling of 16 x 0xFF
+        '____', // URL-safe spelling of 3 x 0xFF
+        '_____w==', // URL-safe spelling of 4 x 0xFF
+      ];
+      for (final spelling in guardOnly) {
+        expect(decodeVaultBase64(spelling), isNull,
+            reason: 'GUARD-ONLY refusal: $spelling');
+      }
+      // The positive control for the same bytes: the canonical
+      // spelling of 16 x 0xFF IS accepted, so the refusals above are
+      // about spelling and not about the value.
+      expect(decodeVaultBase64('/////////////////////w=='), hasLength(16));
+
+      // REFUSED BY THE SDK DECODER TOO (kept for defence in
+      // depth: they document the whole refusal surface a hostile
+      // peer can aim at, even though the guard is
+      // not what catches them).
+      const decoderRejects = [
+        'AwMDAwMDAwMDAwMDAwMDAD==', // non-zero slack bits
+        'AwMDAwMDAwMDAwMDAwMDAx==',
         'AwMDAwMDAwMDAwMDAwMDAy==',
         'AwMDAwMDAwMDAwMDAwMDAz==',
-        'AwMDAwMDAwMDAwMDAwMDAD==', // different bytes, non-canonical text
+        'AwMDAwMDAwMDAwMDAwMDAE==',
         'AwMDAwMDAwMDAwMDAwMDAX==',
         'AwMDAwMDAwMDAwMDAwMDAw', // unpadded
         'AwMDAwMDAwMDAwMDAwMDAw=', // wrong pad count
         'AwMD AwMDAwMDAwMDAwMDA==', // embedded whitespace
-        'AwMDAwMDAwMDAwMDAwMDA_==', // URL-safe alphabet
-      ]) {
+        'AwMDAwMDAwMDAwMDAwMDA_==', // URL-safe char in a padded tail
+      ];
+      for (final spelling in [...guardOnly, ...decoderRejects]) {
         expect(decodeVaultBase64(spelling), isNull, reason: '$spelling must be refused');
         final codec = testCodec();
         final envelope = await codec.encode('{a: 1}', key: availableKey);

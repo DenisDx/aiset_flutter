@@ -1,15 +1,20 @@
 # aiset_storage_vault
 
-The `aiset_vault_v1` envelope codec: it turns plaintext source text
-into one line of armored envelope text, and turns it back.
-`spec_aiset_extensions.md` A-F2.
+Two components, one format:
 
-The codec is a **pure text transform**. It does not
-implement `AisetStorage`, does not compute a revision token, does not
-declare capabilities and does not know what a document id is. The
-encrypting storage decorator that wraps it is a separate
-component; the codec is deliberately shaped so that decorator can be
-thin plumbing (see [For the storage decorator](#for-the-storage-decorator)).
+* **`AisetVaultCodec`** — the `aiset_vault_v1` envelope
+  codec. A pure text transform: plaintext source text in, one
+  line of armored envelope text out, and the way back.
+* **`AisetVaultStorage`** — the encrypting
+  `AisetStorage` **decorator** built on that codec. It wraps any
+  text-port adapter, so the store behind it (a file, a browser, a
+  remote document API) only ever holds envelope text while the
+  settings engine above only ever sees the plaintext the host edits.
+
+Together they are `spec_aiset_extensions.md` A-F2. Kept apart
+deliberately: the codec holds every crypto policy decision, so the
+decorator is thin plumbing about revisions, provenance, quota and
+capabilities.
 
 What the server or file behind that decorator ever sees is this:
 
@@ -331,45 +336,154 @@ twice, or an in-limit document is refused for no stated
 reason. `Z03`/`Z05` (`envelope_shape_test.dart`) pin that both directions of the gate refuse
 before the host is consulted and before anything is derived.
 
-## For the storage decorator
+## The storage decorator (`AisetVaultStorage`)
 
-Half 2 of P6b wraps `AisetStorage` with this codec. Nothing here
-has to change for that, and these members exist for it:
+`AisetVaultStorage(inner:, codec:, key:, limits:)` implements the
+`AisetStorage` text port and stores nothing but envelope
+text. It is the component a host wires, and the
+settings engine above it never learns an envelope exists.
 
-* `envelopeTextBytesFor` / `fitsBudget` — the quota answer above;
-* `AisetVaultCipher` and `AisetVaultKeyDerivator` — seams the
-  decorator's tests can count;
-* `AisetVaultEnvelope` — the parsed shape, if a decorator wants to
-  inspect an envelope without opening it;
-* the three failure kinds, which map onto the contract's required
-  separation of **absence** (`NOT_FOUND` from the inner adapter,
-  propagated unchanged), **unavailability** (`STORAGE_ERROR`),
-  **non-decryptability** (`integrity`) and **rejection of a
-  hostile envelope** (`envelopeShape`) — four outcomes that must not be
-  collapsed into one another;
-* `encode` returning different text per call is what makes
-  `sourceRevisionOfText(envelopeText)` correct and non-stale
-  (`R04` in `integrity_test.dart` pins the eight-distinct-texts property
-  the revision depends on, and `R06`/`K01`/`K02` in the same file pin
-  that a revision-bearing write, an absent key and a wrong key are
-  three different outcomes).
+```dart
+final vault = AisetVaultStorage(
+  inner: AisetNativeFileStorage(path),   // any AisetStorage
+  codec: AisetVaultCodec(allowList: AisetVaultKdfAllowList.referenceOnly),
+  key: (challenge) => host.keychain.unlock(),
+);
+// The pipeline / bootstrap / editor take `vault` exactly as they
+// would take the unwrapped adapter.
+```
 
-## Not in this package
+The five things it owns, each pinned by name in
+`test/vault_storage_contract_test.dart`:
 
-Deliberately out of scope, so that a reader does not look for it here:
+1. **The revision is the inner adapter's, forwarded verbatim in both
+   directions.** The decorator never hashes, re-derives
+   or rewrites a revision token. This is not a style choice: the
+   built-in adapters do not share one derivation rule — memory
+   hashes the text, the native file hashes the raw bytes, the remote
+   `document_api` profile hashes the response bytes on read and takes the
+   server's `ETag` on write — so a local recomputation would
+   create a second token space that desynchronises from the CAS the inner
+   adapter actually executes. Pins: the token a commit
+   reports equals the next `read().revision`; a stale token conflicts and
+   the inner current token is reported; eight writes of the
+   SAME plaintext yield eight different
+   tokens (only observable if the token tracks the envelope); and
+   identical behaviour over a server-token store.
+   `VST-REV-01..05`, and the same property over the shipped remote
+   profile in `VST-E2E-RMT-01..02`.
 
-* the `AisetStorage` decorator, its capability declarations,
-  its `loadedFrom` token and its revision rule (P6b half 2);
-* re-arming or a cipher/KDF "scheme knob": both are pending
-  user decisions and nothing here pre-commits to either. The
-  cipher and KDF are **fixed words** in the format and any
-  future negotiation must keep the current
-  default;
-* opaque-byte storage (A-P6). That is an orthogonal feature,
-  not this codec's target; A-F2 encrypts **source
-  text** on the text port;
-* any claim about the Python engine, which implements neither
-  this envelope nor its primitives.
+2. **`loadedFrom` is a composed `vault_<inner>` token, and `metadata` is
+   forwarded plus marked.** `AisetStoredDocument.loadedFrom`
+   **defaults to `'file'`**, and the io adapter relies on that default,
+   so a decorator that simply forgot the argument compiles clean and
+   silently reports `file` for a document read through
+   memory, a browser or a server. The token is therefore passed
+   explicitly at every construction site and composed from the
+   inner one: `vault_memory`, `vault_file`,
+   `vault_remote`. Inner metadata tags are kept (they
+   describe the host's own store) and one value-free marker
+   (`vault: aiset_vault_v1`) is added. `VST-SRC-01..04`.
+
+3. **The quota is measured over the envelope.** `Limits.maxFileSize`
+   is the limit of the STORED representation, matching
+   every built-in adapter, so the usable plaintext budget is
+   strictly smaller (about 6 MiB of text under the default 8 MiB
+   quota). The check runs BEFORE encoding, from the exact
+   envelope width, so a too-large document is refused without drawing
+   randomness, waking the keychain or deriving anything. An
+   over-quota write answers `AisetCommitStatus.rejected`
+   with a size-only detail (`SEC-01`); an over-quota read answers
+   `PAYLOAD_TOO_LARGE`, the code the io read already
+   uses. `VST-QUOTA-01..08`, plus `VST-E2E-IO-02/03`
+   over a real file.
+
+4. **Absence, unavailability and non-decryptability stay three
+   different answers.** An absent document propagates the inner
+   `NOT_FOUND` unchanged and is never turned into an
+   empty plaintext — and the store is asked
+   before the host is, so reading nothing never wakes a
+   keychain prompt. A stored-but-undecryptable envelope
+   is never `NOT_FOUND`: a wrong key or a rewritten byte is
+   `integrity`, a hostile or corrupt shape is
+   `envelopeShape`, an unavailable keychain is
+   `keyUnavailable`. Whatever the inner adapter throws propagates
+   as the same object. `VST-FAIL-01..08`, and over a real
+   file in `VST-E2E-COR-01/02`.
+   A stored PLAINTEXT document — what a host gets by
+   pointing a vault at a store it used unencrypted — is an
+   `envelopeShape` refusal, not a plaintext read and
+   not absence: a pass-through would let a peer who can rewrite
+   stored text turn any vault document into an
+   unauthenticated read. Adopting a vault over an existing
+   store is therefore an explicit migration.
+
+5. **Capability honesty is this layer's own problem.** Seven flags
+   (`mode`, `persistent`, `conditionalWrite`,
+   `crossContextConcurrency`, `backup`, `history`,
+   `changeNotifications`) are re-READ from the inner adapter on
+   every access — forwarding `backup`/`history` is truthful
+   because rotation happens under the envelope, at byte
+   level, so a chain of N backups is a chain of N envelopes.
+   Four are this decorator's own declarations:
+   `sourcePreservation: true` (the stored artifact is opaque
+   text, never a rebuilt map, and the plaintext round-trips
+   byte-exactly — with the BOM exception below),
+   `validationAuthority: none` (A-F2; the envelope is
+   meaningless to a backend, and the shape check is the
+   host's thin validator, not authority inside the engine),
+   `supportsOpaque: false` (no byte port here, so the
+   pipeline's opaque gate refuses an opaque registration over
+   a vault document instead of quietly routing it through the text
+   port), and **`loadLkg: false` even where the inner
+   adapter says `true`.** That last one is a withheld
+   capability, not an oversight: auto-restoring an older
+   ENCRYPTED revision is a design question with real
+   security consequences and is pending a user decision, and the
+   shipped editor disables the command from this flag, so a
+   truthful `false` is the only honest answer today. The inner
+   chain itself is untouched and reachable through the public
+   `inner` field. `VST-CAPS-01..08`, and
+   `VST-E2E-IO-04/05` prove both withheld flags
+   are LIVE pipeline gates over the io adapter that declares them.
+
+**Commit statuses are forwarded, never remapped.** `committed`,
+`revisionConflict`, `rejected`, `alreadyExists` and `uncertain` come back
+as the same `AisetCommitResult` object the inner adapter returned,
+detail included. An `uncertain` landing is neither upgraded to a
+commit nor retried: exactly one conditional write leaves this
+layer (`VST-FWD-01`, and the same outcome reached through real wire
+behaviour in `VST-E2E-RMT-02`).
+
+**The key posture.** The decorator holds the callback and
+nothing else: no field for key bytes, no derived-key cache, nothing
+persisted. `VST-KEY-01..05` pin the observable
+consequences — five operations are five challenges, revoking
+the key fails the next operation, the host's own array is
+not zeroed by this layer, and no `toString`,
+failure message, `detail` or `toEnvelope()`
+carries plaintext, key or stored content. The wipe claim is
+exactly the codec's and no stronger: this layer allocates no key
+buffer, so it can only say that the buffers
+the codec layer allocated are zeroed. There is
+no runtime pin for the wipe and none is faked here.
+
+### A measured limit: a byte order mark does not survive the vault
+
+`AisetVaultCodec.decode` opens the payload with a text
+decoder, and `dart:convert`'s `utf8.decode`
+consumes a leading U+FEFF. A document whose source
+text begins with a BOM therefore comes back one code unit
+short. Pinned as `VST-CAPS-04b` rather than papered over.
+
+It matters at this boundary specifically because the io adapter
+keeps a BOM inside `sourceText` on purpose (the A42 rule in
+`packages/aiset_storage_io/lib/src/io_bytes.dart`), and
+`sourcePreservation` is the flag that says the original
+source text is what comes back. The claim is true for comments,
+exact integer spelling, unicode, escapes, placeholder syntax and
+whitespace, and it is NOT true of a leading byte order mark. The fix
+belongs to half 1's decode step, which is frozen for this round.
 
 ## Layout
 
@@ -395,19 +509,31 @@ dart test                  # VM
 dart test -p node          # the web path, without a browser
 ```
 
-Regenerating the standard vectors (the fetched sources go to
-scratch, not into the repository):
+Regenerating the standard vectors. The fetched source texts go to
+scratch OUTSIDE the repository — they are third-party data, and the
+hygiene scan walks `packages/`:
 
 ```bash
-mkdir -p /tmp/vault-vectors && cd /tmp/vault-vectors
+# 1. fetch the two published sources into a scratch directory
+mkdir -p ../vault-vectors && cd ../vault-vectors
 curl -sO https://www.rfc-editor.org/rfc/rfc7914.txt
 curl -sL -o gcm.txt \
   https://raw.githubusercontent.com/weidai11/cryptopp/master/TestVectors/gcm.txt
-python3 .../test/vectors/generate_vectors.py --rfc rfc7914.txt --gcm gcm.txt \
-    --out .../test/vectors/standard_vectors.json
-python3 .../test/vectors/emit_dart.py .../test/vectors/standard_vectors.json \
-    .../test/vectors/standard_vectors.dart
+
+# 2. regenerate BOTH artefacts FROM THE REPOSITORY ROOT
+#    (root-relative paths, the convention tool/generate_corpus.dart uses)
+cd ../../
+python3 packages/aiset_storage_vault/test/vectors/generate_vectors.py \
+    --rfc ../vault-vectors/rfc7914.txt --gcm ../vault-vectors/gcm.txt \
+    --out packages/aiset_storage_vault/test/vectors/standard_vectors.json
+python3 packages/aiset_storage_vault/test/vectors/emit_dart.py \
+    packages/aiset_storage_vault/test/vectors/standard_vectors.json \
+    packages/aiset_storage_vault/test/vectors/standard_vectors.dart
 ```
+
+Step 1 re-checks every value against CPython and OpenSSL and
+refuses to write on any disagreement, so a run that prints
+"all cross-checked" is the evidence, not the file on disk.
 
 Platform notes for the suite itself:
 

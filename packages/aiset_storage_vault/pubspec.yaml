@@ -20,5 +20,19 @@ dependencies:
   pointycastle: ^4.0.0
 
 dev_dependencies:
+  # Two SHIPPED adapters, as dev-dependencies only, so the
+  # decorator's end-to-end suite drives it over a real file
+  # (`aiset_storage_io`) and the real remote `document_api` profile
+  # (`aiset_remote`) instead of over hand-written ports of the
+  # `AisetStorage` contract. This adds no edge to a published
+  # library: `dependencies` above stays `aiset_core` +
+  # `pointycastle`, and a test import is not a package
+  # dependency. The cross-adapter functional matrices in
+  # `aiset_functional` are deliberately NOT joined here — that join is a
+  # scheduled separate cross-package round.
+  aiset_remote:
+    path: ../aiset_remote
+  aiset_storage_io:
+    path: ../aiset_storage_io
   lints: ^6.0.0
   test: ^1.26.0

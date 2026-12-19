@@ -774,7 +774,11 @@ behavior is unchanged and the capability is purely additive: the static
     sent is `Bearer <token>`. This bounds the configurable `headerName`: a service
     that authenticates through a custom header carrying the RAW token cannot be expressed by
     that knob and must supply its own transport. Whether the knob should grow a
-    configurable scheme (or be dropped as half-speculative) is an OPEN USER DECISION.
+    configurable scheme is RULED by the user 2026-12-19: a configurable
+    scheme is ADDED (the coordinator's recommendation, chosen from
+    add-scheme / drop-the-knob / keep-as-documented). Until that lands, the
+    shipped behavior remains `Bearer ` always, which is what this
+    entry and the tests currently describe.
   * **A caller-authenticated request is left alone.** If the request already carries
     the credential header under any case, it is forwarded verbatim: the host's value is
     neither overwritten nor duplicated, and the token provider is not consulted for it.
@@ -800,10 +804,14 @@ behavior is unchanged and the capability is purely additive: the static
     re-read on every request and the cap bounds the FLOW, not the token.
     Whether "session" should instead mean a login epoch (re-arming after a
     host-notified re-login, or after a completed non-401 answer) is
-    an OPEN USER DECISION: A-F3 leaves "session" undefined, and a re-arm rule would
-    contradict the pinned case "a 401 later in the same session, after successes in between,
-    does not re-trigger the flow", which is currently an interpretation
-    of the reference rather than a requirement it states.
+    a decision the user was asked about on 2026-12-18 and RULED on 2026-12-19:
+    "пока оставляем" — the instance-as-session reading STANDS and no re-arm rule is
+    added. Recorded honestly: A-F3 leaves "session" undefined, so this
+    remains OUR interpretation of the reference rather than a requirement it states, and
+    the pinned case "a 401 later in the same session, after successes in between, does not
+    re-trigger the flow" encodes that interpretation. If a future reading changes this,
+    it is a requirements change that edits a passing assertion, and must come back
+    to the user rather than being adjusted to match code.
   * **Host failures propagate.** A throwing token provider or a throwing login flow is not
     the server's verdict and MUST NOT be converted into a transport outcome or a silent
     success; a broken login step surfaces as itself.
@@ -830,6 +838,123 @@ is established by compilation only.
 
 Reference: `proposal_aiset_p6_vault.md` (sub-phase P6a; D1–D5 rulings);
 `packages/aiset_remote/lib/src/token_remote_adapter.dart`; `spec_aiset_extensions.md` A-F3.
+
+## Composed configuration: one whole-config descriptor, validation over the COMPOSED tree, and an honest degraded view when the remote leg is unavailable
+
+Affected: `SPEC.md` §22 (local and remote MUST use one `EditorSession`
+contract; "in remote mode the backend is authoritative and client-side
+validation MUST NOT substitute for server validation; an incomplete local
+check is marked advisory"); the storage port's `STO-05` rule
+("a failure to reach the store is a thrown `AisetFailure` with
+`STORAGE_ERROR`, never an empty document — an unavailable backend is not
+an absent document", `storage.dart:271-276`); reference A-F1 (composed
+`AppConfig` with a remote branch).
+
+Approval: user decision 2026-12-19 — option (b) together with the
+degradation posture recommended by the coordinator ("По вопросу один
+следуем Вашей рекомендации (b)"), chosen after being shown the
+measurement below.
+
+State: confirmed requirement, NOT YET IMPLEMENTED (sub-phase P6c).
+Recorded before the code, per the ui-r3 precedent.
+
+Change: the composed configuration is served by TWO sessions,
+one per leg (vault and remote branch), behind a router that presents ONE
+document to the editor. This shape is forced rather than chosen:
+`AisetDocumentRegistration` binds exactly one document to one `storage`
+and one compiled `descriptor` (`principal.dart:122-160`), so no single
+registration can span two storages. Over those two legs:
+
+  * ONE whole-config descriptor governs the composed document.
+  * Validation runs against the COMPOSED tree, never against one leg in
+    isolation. Measured reason: validation is performed over the
+    stored value (`candidate.dart:456`,
+    `_resolveAndValidate(candidate.storedValue(), ...)`), and a
+    declared-but-absent required child is a `required` validation error
+    (`validate.dart:252-256`). Validating the vault leg alone against the
+    whole-config descriptor would therefore refuse a correct split
+    configuration whenever the branch subtree is declared `required`,
+    because that subtree lives in the OTHER document by design.
+  * Composed validation MUST NOT be presented as server validation for the
+    branch. Per §22 the backend stays authoritative for the branch subtree:
+    a locally composed check that passes does not license a branch write,
+    and an incomplete local check is marked advisory instead of
+    substituting for the server's verdict.
+  * An unavailable remote leg is NEVER treated as an absent branch
+    (`STO-05`). The editor opens on the local content only, WITH an explicit
+    statement that the branch is unavailable, and MUST NOT render the
+    branch's declared values as simply missing.
+  * While the branch is unavailable, an edit addressed under the branch path
+    is REFUSED with a reason naming the unavailable branch. It MUST NOT be
+    routed into the vault leg, MUST NOT be silently dropped, and MUST NOT be
+    reported as saved. The host-visible shape stays "no seam, no command": a
+    branch-dependent affordance is disabled with a hint naming what is
+    missing, never enabled and dead.
+  * A save over the composed document keeps the D4 contract: which leg
+    committed, each with its own post-write revision token, the failure of
+    the leg that did not commit, and `retrySafe` only where replaying the
+    committed leg is provably a no-op. Partial success is never
+    reported as plain success.
+
+Observable acceptance for the eventual round: a configuration whose branch
+subtree exists ONLY in the remote document validates, renders and applies as
+one document; the same whole-config descriptor applied to the vault document
+alone does NOT gate the composed behavior (it fails `required` — precisely
+why composition precedes validation); with the remote leg made unreachable,
+the editor still opens on local content with the degraded statement present,
+a branch-path edit is refused naming the branch, and a local-path
+edit still commits.
+
+Reference: `proposal_aiset_p6_vault.md` (sub-phase P6c; the D4 ruling);
+`spec_aiset_extensions.md` A-F1 and D3; `TODO.md` T-128.
+
+## Vault storage declares last-known-good recovery OFF, as an explicitly deferred decision
+
+Affected: the `loadLkg` capability of `AisetStorageCapabilities`
+(`storage.dart:89-90`, "whether a last known good version can be
+loaded") and the editor's five-outcome last-known-good behavior. Precedents
+for declaring the truth instead of imitating the feature: the io adapter
+declares it CONDITIONALLY on its chain actually existing
+(`backup: keepsChain, loadLkg: keepsChain`, `native_file_storage.dart:184,211,214`),
+and the remote `document_api` profile declares
+`backup/history/loadLkg` all `false` because no such route exists in that
+wire shape and amendment 11 forbids imitating one from a local cache
+(`document_profile_storage.dart:169-173`).
+
+Approval: user decision 2026-12-19 — DEFERRED ("Во второму - отсрочка"),
+taking the coordinator's option (a): confirm the deferral rather than
+order a recovery phase.
+
+State: implemented as a DECLARATION (the vault storage reports
+`loadLkg: false`); no recovery code exists, deliberately. The deferral
+itself is the requirement.
+
+Change: the encrypting vault storage declares `loadLkg: false`
+**even when the storage it wraps declares `true`**, and its
+capability `note` states in host-facing terms that the vault does not
+offer last-known-good recovery of encrypted documents. Because the flag is
+false, the editor offers no such command for a vault document at
+all — the "no seam, no command" rule applied honestly, rather than a live
+button over a fallback that cannot be validated.
+
+Reason, recorded so this is not re-litigated as an oversight: last-known-good
+recovery is defined by the predicate "the recovered copy is
+valid". For an encrypted document that predicate can be evaluated
+only by decrypting an OLDER revision with the current key and
+surfacing it — that is an automatic rollback of the user's newest work — and a
+wrong key makes "a copy exists but is unusable" indistinguishable
+from "no copy exists at all". Both are user-visible security decisions, not
+storage mechanics.
+
+If recovery is ever wanted, it is a SEPARATE approved phase whose design must
+include at minimum: an explicit confirmation step; disclosure of
+size, revision and date ONLY (never envelope or plaintext content, SEC-01);
+a distinct outcome for undecryptable-versus-absent; and a stated answer to
+which key decrypts a historical copy after the current key has changed.
+
+Reference: `proposal_aiset_p6_vault.md` (sub-phase P6b half 2 — the posture was
+fixed by the coordinator before dispatch and is confirmed deferred by this
+entry); `ROADMAP.md` §7.
 
 ## §40 amendment: a focusable text input may satisfy the help-affordance rule through its accessible name
 

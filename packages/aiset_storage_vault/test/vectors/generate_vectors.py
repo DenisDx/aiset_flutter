@@ -32,20 +32,26 @@ came from.
 
 USAGE
 -----
-Fetch the two source texts OUTSIDE the repository — they are third-party
-data, not project source, and the hygiene scan walks `packages/`:
+Fetch the two source texts OUTSIDE the repository first — they are
+third-party data, not project source, and the repository hygiene scan
+walks `packages/`:
 
-    mkdir -p /tmp/vault-vectors && cd /tmp/vault-vectors
+    mkdir -p ../vault-vectors && cd ../vault-vectors
     curl -sO https://www.rfc-editor.org/rfc/rfc7914.txt
     curl -sL -o gcm.txt \\
       https://raw.githubusercontent.com/weidai11/cryptopp/master/TestVectors/gcm.txt
-    python3 ../../workspace/aiset-flutter/packages/aiset_storage_vault/test/vectors/generate_vectors.py \\
-        --rfc rfc7914.txt --gcm gcm.txt \\
-        --out .../test/vectors/standard_vectors.json
-    python3 .../test/vectors/emit_dart.py .../standard_vectors.json \\
-        .../test/vectors/standard_vectors.dart
 
-The two artefacts in `test/vectors/` are reproducible: regenerating
+Then, FROM THE REPOSITORY ROOT (paths are root-relative, the same
+convention `tool/generate_corpus.dart` uses), write the two artefacts:
+
+    python3 packages/aiset_storage_vault/test/vectors/generate_vectors.py \\
+        --rfc ../vault-vectors/rfc7914.txt --gcm ../vault-vectors/gcm.txt \\
+        --out packages/aiset_storage_vault/test/vectors/standard_vectors.json
+    python3 packages/aiset_storage_vault/test/vectors/emit_dart.py \\
+        packages/aiset_storage_vault/test/vectors/standard_vectors.json \\
+        packages/aiset_storage_vault/test/vectors/standard_vectors.dart
+
+The two artefacts under `test/vectors/` are reproducible: regenerating
 them from the same source texts yields byte-identical files (the
 provenance records the SHA-256 of each source, so a
 substituted text is detectable).

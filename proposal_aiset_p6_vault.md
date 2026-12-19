@@ -247,20 +247,43 @@ Four contracts a text-port encrypting decorator can get
 quietly wrong. Fixed before dispatch so the round builds to a decision
 instead of inventing one:
 
-- **`revision` is an opaque token to the pipeline, so it must be computed over
-  what is STORED.** Nothing in `packages/aiset_core/lib/src/pipeline/` re-derives a
-  revision from text (grep for `sourceRevisionOf*` there = 0 hits); the service only
-  plumbs it (`service.dart:570` `sourceRevision: stored.revision`, `:572`, `:3095`
-  `expectedRevision: current.revision`). Adapters are the only computors
-  (`memory_storage.dart:23,73`; io at `:281,371,404,410,473,652`), and
-  `document_profile_storage.dart:48-49` states the rule for the wire shape: the token is
-  `sha256:` of the stored BYTES, BOM included. Therefore the vault adapter reports
-  `sourceRevisionOfText(envelopeText)`. It MUST NOT forward the inner adapter's revision as
-  if it were the plaintext's, and MUST NOT create a second revision space.
-  Pinned consequences: the revision a write reports equals the next `read().revision`;
-  a CAS carrying the previous revision conflicts even when the plaintext difference is
-  invisible; two encryptions of the SAME plaintext (different salt/nonce) yield different
-  revisions.
+- **`revision` is an opaque token — the vault decorator MUST forward the
+  inner adapter's token, not compute its own.**
+  *(CORRECTED 2026-12-19: this entry earlier prescribed
+  `sourceRevisionOfText(envelopeText)`. That was WRONG and would have broken CAS;
+  the correction is kept visible because the reasoning error is
+  instructive.)*
+  What is true: nothing in `packages/aiset_core/lib/src/pipeline/` re-derives a revision
+  from text (grep `sourceRevisionOf*` there = 0 hits); the service only plumbs
+  `stored.revision` (`service.dart:570`, `:572`, `:3095`). What my prescription got wrong
+  is that the three text-port adapters **do not share one derivation rule**, measured:
+  * memory hashes the TEXT (`memory_storage.dart:73`
+    `sourceRevisionOfText(sourceText)`);
+  * io hashes the raw BYTES (`native_file_storage.dart:281`
+    `sourceRevisionOfBytes(bytes)`), and its read keeps the BOM inside
+    `sourceText` via `_decodeText` (`:1023-1033`), so text- and byte-encodings are
+    not interchangeable;
+  * remote `document_api` uses TWO derivations inside one adapter: on read it hashes the
+    response bytes (`document_profile_storage.dart:352`, with the ETag serving only as a
+    cross-check that the body was not altered in transit, `:353-365`), while on write it
+    takes the SERVER's token verbatim (`:387-398`, `revision = etag`). No local digest
+    reproduces both.
+  Moreover the CAS is executed by the INNER adapter against
+  `expectedRevision` (memory `:66-71`, io `:287-289`), and the decorator hands it the
+  **envelope as `sourceText`** — so the inner revision already IS the identifier of the
+  stored envelope, which is the very property my rule was trying to obtain. Re-hashing in the
+  decorator would create a second, desynchronizable token space: the bug I wrote the
+  contract to prevent.
+  DECISION, replacing the earlier text: **forward `AisetStoredDocument.revision` and the
+  inner `AisetCommitResult.revision` VERBATIM, and treat the revision as opaque — the vault
+  layer never interprets, rewrites or re-derives it.** Pins that keep this honest:
+  (i) the revision a write reports equals the next `read().revision`; (ii) a CAS carrying the
+  PREVIOUS revision conflicts even when the plaintext difference is invisible; (iii) two
+  encryptions of the SAME plaintext under the SAME key yield DIFFERENT revisions — only
+  observable if the token tracks the envelope, so (iii) is the pin that detects a
+  decorator that hashed the plaintext; (iv) the decorator behaves identically
+  over an ETag-style adapter, which fails loudly if any local digest is being
+  substituted.
 - **`loadedFrom` must name the composed store, not the inner adapter.**
   `storage.dart:184-192` (`DECISION(loaded-from-precise-token)`) makes it a
   per-load token that is stable for a backend and copied verbatim onto the snapshot, and
@@ -271,6 +294,20 @@ instead of inventing one:
   token of the form `vault_<inner>` and a pin that it stays identical across repeated
   loads. (The shipped token vocabulary is `memory`, `remote`,
   `host`, `web_indexed_db`, `web_local_storage`, plus engine-side `empty`/`invalid`/`lkg`.)
+
+  TRAP MEASURED 2026-12-19 (this is what makes the contract easy to violate silently):
+  `AisetStoredDocument.loadedFrom` has a DEFAULT VALUE of `'file'` (`storage.dart:169-176`),
+  and the io adapter RELIES on that default — its `read()` never passes the parameter
+  (`native_file_storage.dart:279-283`). So a decorator that builds
+  `AisetStoredDocument(...)` and forgets `loadedFrom` does not fail to compile:
+  it SILENTLY REPORTS `file` while reading through memory, remote or any other
+  store. Half 2 MUST therefore (a) pass `loadedFrom` explicitly at every
+  construction site, and (b) pin that a vault over a NON-file inner adapter
+  never answers `file`.
+  Related, must not be left accidental: `metadata`. io sets
+  `{'storage': 'native_file'}` (`:282`) and its backup read adds `backupLevel` (`:761`). The
+  decorator has to decide explicitly whether an inner provenance tag is forwarded,
+  replaced, or paired with a vault marker — it is host-visible.
 - **Quota (closes the open half of BT-04).** `Limits.maxFileSize` defaults to
   8 MiB and is host-overridable (`validator/limits.dart:20-36,65`); on the text
   port the limit is enforced over the raw bytes of the stored text
@@ -327,7 +364,13 @@ semantics differ" but "a profile that has no verdict vocabulary yet".
 | P6A-01 | med | **FIXED (accepted).** Concurrent-401 pin, exactly as specified (three assertions: `flowRuns==1`, `isNot(2)`, `requests==3`). |
 | P6A-02 | med | **FIXED (accepted, reframed).** Service-profile composition case, because the reviewer is right that this is where "resend once" re-issues a command-bearing POST. Given no 401 vocabulary exists in that profile, the honest assertion is the transport-level shape (one flow, two requests, the server's own answer returned) plus the profile's existing classification of that answer — NOT a new commit-status claim. |
 | P6A-03 | med | **DOC HALF FIXED; behavior = USER DECISION.** The failure mode is now stated in the library doc, not just the recovery action. Whether "session" means instance or login epoch is a requirement reading of A-F3, which is the user's call, not mine or the coder's. |
-| P6A-04 | med | **DOC HALF DONE; THE KNOB IS A USER DECISION.** My earlier text here claimed the configurable scheme was "the accepted fix, chosen by me" — that contradicted the dispatch limits I wrote for the same finding, and the coder correctly followed the LIMITS and reported the conflict instead of implementing my contradiction (finding P6A04-F1). Shipped today: one library-doc sentence stating the `Bearer ` prefix is ALWAYS applied under any configured header name, which bounds what `headerName` can express. Still open for the user: (i) add a configurable scheme (my recommendation), (ii) drop `headerName` as half-speculative, (iii) keep as documented. |
+| P6A-04 | med | **DOC HALF DONE; THE KNOB IS A USER DECISION.** My earlier text here claimed the configurable scheme was "the accepted fix, chosen by me" — that contradicted the dispatch limits I wrote for the same finding, and the coder correctly followed the LIMITS and reported the conflict instead of implementing my contradiction (finding P6A04-F1). Shipped today: one library-doc sentence stating the `Bearer ` prefix is ALWAYS applied under any configured header name, which bounds what `headerName` can express. Still open for the user: (i) add a configurable scheme (my recommendation), (ii) drop `headerName` as half-speculative, (iii) keep as documented.
+  **USER RULED 2026-12-19: option (i) — add a configurable `scheme`**
+  ("по вопросу 2: добавить scheme (Ваша рекомендация)"), approved as a follow-up
+  round in `aiset_remote`; default stays `Bearer ` so the shipped contract does not
+  change. The session-boundary question was answered the same day with
+  "по вопросу 1 - пока оставляем" = the instance-as-session reading STANDS, no re-arm rule
+  (recorded in `SPEC_.md` as our interpretation of A-F3, not as a stated requirement). |
 | P6A-05 | med | **DEFERRED, not rejected.** Documentation is deliberately withheld to a single documenter pass at the END of the batch, per the user's batching ruling (D5) — P6b/P6c will change the same four rows (README auth paragraph, TEST.md count + coverage tables, ARCHITECTURE package row). Doing it now guarantees a second edit. This is the reviewer's most useful standing observation and it is recorded as a rule, not dismissed. |
 | P6A-06 | low | **FIXED (accepted).** Both constructor preconditions become runtime validation. The reviewer's argument is the one that holds: not "asserts are wrong in general" but "the same package validates public config at runtime (`config.dart:24-31`) and asserts internal invariants (`transport_io.dart:83`)". |
 | P6A-07 | low | **FIXED AS A TWO-HALF PIN.** The silent-field-drop risk is real. My wording here ("a compile-time-exhaustive pin") was IMPOSSIBLE as written, and the coder refuted it by measurement (finding P6A07-F1): a typedef over a constructor is only SUBSET-assignable, so an ADDED named parameter analyzes CLEAN — I reproduced this independently (a 3-param ctor assigned to a 2-param typedef: `No issues found!`, and the extra field arrived `null` at runtime). Delivered instead: a typedef half that does catch renamed/retyped/removed parameters at compile time, plus a RUNTIME half that enumerates the constructor's own signature via `runtimeType.toString()` and `Function.apply`, with every probe value chosen to differ from its default so a dropped field cannot hide. I independently reproduced the decisive control (adding `brandNewField` to `RemoteRequest` reddens EXACTLY the one pin, 0 collateral, with a named StateError). REJECTED for this round, as stated: `RemoteRequest.copyWith`, which would edit a file outside the write scope for a hazard that is not live today. |

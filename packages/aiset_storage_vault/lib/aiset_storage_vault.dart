@@ -1,9 +1,12 @@
 /// The public surface of `aiset_storage_vault`: the `aiset_vault_v1`
-/// envelope codec.
+/// envelope codec and the encrypting storage decorator built on it.
 ///
-/// One entry point, [AisetVaultCodec], plus the policy objects a host
-/// configures it with, the seams it can replace, and the constants of the
-/// envelope format.
+/// Two entry points. [AisetVaultCodec] is the pure text
+/// transform, plus the policy objects a host configures it with, the seams
+/// it can replace, and the constants of the envelope format.
+/// [AisetVaultStorage] is the `AisetStorage` decorator that puts that
+/// codec in front of any store, so the store holds only envelope text and
+/// the settings engine keeps reading and writing ordinary source text.
 ///
 /// ```dart
 /// final codec = AisetVaultCodec(
@@ -19,12 +22,22 @@
 ///   envelope,
 ///   key: (challenge) => hostVaultKey(),
 /// );
+///
+/// // Or hand the codec to the storage port and forget about
+/// // envelopes: the store below never sees the plaintext.
+/// final storage = AisetVaultStorage(
+///   inner: AisetNativeFileStorage(path),
+///   codec: codec,
+///   key: (challenge) => hostVaultKey(),
+/// );
 /// ```
 ///
-/// The codec never stores a key and never learns where the envelope
-/// lives: it is a pure text transform. The `AisetStorage` decorator that
-/// wraps it — the store plumbing, revisions, capabilities — is a
-/// separate component.
+/// Neither class stores a key: the codec holds no key material in
+/// any field and the decorator holds only the host's
+/// callback. What the decorator adds on top of the codec is the store
+/// plumbing — the inner revision forwarded verbatim, the `vault_*`
+/// provenance token, the envelope-sized quota and the
+/// capability declaration.
 library;
 
 export 'src/vault_codec.dart'
@@ -55,3 +68,4 @@ export 'src/vault_codec.dart'
         encodeVaultBase64,
         vaultAadFraming,
         wipeVaultBuffer;
+export 'src/vault_storage.dart' show AisetVaultStorage;
